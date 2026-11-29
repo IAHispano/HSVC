@@ -1,13 +1,13 @@
-\documentclass[11pt,a4paper]{article}
+\documentclass{article}
 
-% --- Typography & Layout ---
-\usepackage[margin=0.95in]{geometry}
-\usepackage[T1]{fontenc}
+\usepackage{arxiv}
+
+% --- Typography & Encoding ---
 \usepackage[utf8]{inputenc}
-\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage{url}
+\usepackage{nicefrac}
 \usepackage{microtype}
-\usepackage{setspace}
-\setstretch{1.08}
 \emergencystretch=1.5em
 
 % --- Math & Theorems ---
@@ -21,46 +21,56 @@
 \usepackage{array}
 \usepackage{subcaption}
 \usepackage{xcolor}
-\usepackage[most]{tcolorbox}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 \usepackage{enumitem}
-\usepackage{fancyhdr}
-\usepackage{titlesec}
 
 % --- Citations & Hyperlinks ---
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage[colorlinks=true,linkcolor=hsvcblue,citecolor=hsvcblue,urlcolor=hsvcblue]{hyperref}
 \usepackage[nameinlink,noabbrev]{cleveref}
 
-% --- Color Palette (Colorblind-Safe Academic Navy / Teal / Slate) ---
+% --- Color Palette (for Architecture Diagram & Subtle Links) ---
 \definecolor{hsvcblue}{RGB}{12, 74, 132}
 \definecolor{hsvcteal}{RGB}{0, 128, 108}
 \definecolor{hsvcorange}{RGB}{196, 86, 16}
 \definecolor{hsvcslate}{RGB}{55, 65, 81}
 \definecolor{hsvclight}{RGB}{244, 247, 251}
-\definecolor{hsvcborder}{RGB}{203, 213, 225}
 
-% --- Section Styling ---
-\titleformat{\section}{\large\bfseries\color{hsvcblue}}{\thesection}{0.75em}{}[\vspace{-0.4em}\rule{\textwidth}{0.4pt}]
-\titleformat{\subsection}{\normalsize\bfseries\color{hsvcslate}}{\thesubsection}{0.6em}{}
-\titleformat{\subsubsection}{\small\bfseries\color{hsvcslate}}{\thesubsubsection}{0.5em}{}
+% --- arXiv Template Header & Metadata (same public arxiv.sty as Fish-Speech) ---
+\renewcommand{\headeright}{Technical Report}
+\renewcommand{\undertitle}{Technical Report}
+\renewcommand{\shorttitle}{HSVC: Harmonic-Spectral Voice Conversion}
 
-% --- Header / Footer ---
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\footnotesize\textcolor{hsvcslate}{\textit{HSVC: Harmonic-Spectral Voice Conversion Technical Report}}}
-\fancyhead[R]{\footnotesize\textcolor{hsvcslate}{\textit{AI Hispano}}}
-\fancyfoot[C]{\footnotesize\thepage}
-\renewcommand{\headrulewidth}{0.3pt}
-\renewcommand{\footrulewidth}{0pt}
+\title{HSVC: Harmonic-Spectral Voice Conversion\\for Real-Time Universal Multi-Sample-Rate\\48\,kHz Synthesis}
+
+\author{
+  Pascal Aznar \\[1ex]
+  AI Hispano \\[0.5ex]
+  \texttt{\href{mailto:blaise@applio.org}{blaise@applio.org}} \\[1.5ex]
+  {\normalfont\small
+    \textbf{Package:} \href{https://github.com/IAHispano/HSVC}{\texttt{github.com/IAHispano/HSVC}} \quad|\quad
+    \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M}{\texttt{HF/HSVC-Base-48k\_v2\_21M}}
+  } \\
+  {\normalfont\small
+    \textbf{Benchmark:} \href{https://github.com/IAHispano/vc-benchmark}{\texttt{github.com/IAHispano/vc-benchmark}} \quad|\quad
+    \textbf{Studio:} \href{https://github.com/IAHispano/Applio}{\texttt{github.com/IAHispano/Applio}}
+  }
+}
+
+\date{}
+
+\hypersetup{
+  pdftitle={HSVC: Harmonic-Spectral Voice Conversion for Real-Time Universal Multi-Sample-Rate 48 kHz Synthesis},
+  pdfsubject={HSVC Technical Report},
+  pdfauthor={Pascal Aznar},
+  pdfkeywords={Voice Conversion, Singing Voice Conversion, Harmonic-Spectral Synthesis, Real-Time Audio, Multi-Sample-Rate Vocoder},
+}
 
 % --- Theorem Environments ---
-\newtheoremstyle{hsvcthm}%
-  {6pt}{6pt}{\itshape}{}{\bfseries\color{hsvcblue}}{.}{0.5em}{}
-\theoremstyle{hsvcthm}
+\theoremstyle{plain}
 \newtheorem{theorem}{Theorem}[section]
 \newtheorem{proposition}[theorem]{Proposition}
 \newtheorem{corollary}[theorem]{Corollary}
@@ -88,47 +98,17 @@
 
 \begin{document}
 
-% =============================================================================
-% TITLE BLOCK
-% =============================================================================
-\thispagestyle{empty}
-\begin{center}
-  {\Large\bfseries\color{hsvcblue} HSVC: Harmonic-Spectral Voice Conversion\\[0.15em]
-  for Real-Time Universal Multi-Sample-Rate 48\,kHz Synthesis\par}
-  \vspace{1.0em}
-  {\large\bfseries Pascal Aznar\par}
-  \vspace{0.25em}
-  {\normalsize AI Hispano\par}
-  {\small\texttt{\href{mailto:blaise@applio.org}{blaise@applio.org}}\par}
-  \vspace{0.85em}
-  {\small
-    \textbf{Package:} \href{https://github.com/IAHispano/HSVC}{\texttt{github.com/IAHispano/HSVC}} \quad|\quad
-    \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M}{\texttt{HF/HSVC-Base-48k\_v2\_21M}}\\[0.15em]
-    \textbf{Benchmark:} \href{https://github.com/IAHispano/vc-benchmark}{\texttt{github.com/IAHispano/vc-benchmark}} \quad|\quad
-    \textbf{Studio:} \href{https://github.com/IAHispano/Applio}{\texttt{github.com/IAHispano/Applio}}
-  }
-\end{center}
-\vspace{0.4em}
+\maketitle
 
-\begin{tcolorbox}[
-  colback=hsvclight,
-  colframe=hsvcblue,
-  boxrule=0.7pt,
-  arc=3pt,
-  left=10pt,right=10pt,top=8pt,bottom=8pt,
-  title={\bfseries Abstract},
-  coltitle=white,
-  fonttitle=\small\bfseries
-]
-\small
+\begin{abstract}
 Open-source voice conversion (VC) and singing voice conversion (SVC) remain heavily reliant on transposed-convolution raw-waveform vocoders such as VITS/NSF-HiFiGAN (e.g., RVC v2). While effective, transposed-convolution architectures suffer from five structural limitations: (i) checkerboard aliasing and stride-locked sampling rates requiring separate pretrained models per target rate; (ii) unmodulated additive biases that inject $-31$ to $-48$\,dBFS noise during silent pauses; (iii) stationary hop-rate comb artifacts when naive spectral residuals are used; (iv) static single-vector speaker embeddings that degrade across expressive vocal registers; and (v) high consumer-GPU fine-tuning overhead ($>100$\,M combined generator--discriminator parameters).
 
 We present \textbf{HSVC} (\emph{Harmonic-Spectral Voice Conversion}), a compact 21.33M-parameter, real-time-capable 48\,kHz voice conversion architecture operating directly in the harmonic-spectral Short-Time Fourier Transform (STFT) domain without transposed convolutions. HSVC integrates six mathematically grounded mechanisms: (1) an exact $\mathcal{O}(C)$ closed-form raised-cosine bandlimited harmonic pulse synthesizer with 7-class golden-ratio residue phase scattering ($-3.63$\,dB crest-factor reduction at identical RMS and provably zero Nyquist aliasing); (2) a precomputed linear minimum-phase real-cepstrum Equivalent Rectangular Bandwidth (ERB) filter basis requiring zero per-frame Hilbert FFTs; (3) strictly source-modulated synthesis (\texttt{use\_spec\_res=False}) with triple multiplicative energy gating, provably eliminating $200$\,Hz stationary STFT comb artifacts and achieving a $-240.0$\,dBFS pure digital silence floor ($-108.5$ to $-120.7$\,dBFS in live streaming); (4) a differentiable \emph{Neural Timbre Memory Bank} of 16 phoneme- and register-aware prototypes per speaker alongside a one-shot reference encoder; (5) \emph{Universal Multi-Sample-Rate Invariance} via constant-Hz bin-spacing prefix slicing ($\Delta f = 23.4375$\,Hz) and $\sqrt{f_s / f_{\mathrm{ref}}}$ source density scaling, enabling a single 48\,kHz checkpoint to adapt zero-shot across 24, 32, 40, 44.1, and 48\,kHz within $\pm 0.16$\,dB RMS ($r \ge 0.994$ sub-Nyquist PSD correlation); and (6) a 756-hour, 15-language, 9-phonetic-family native fullband lossless FLAC pretraining recipe using XLS-R temperature sampling, utterance-level gradient reversal, SpecAugment-hardened speaker critics, and a hinged frozen ContentVec phonetic anchor.
 
 Evaluated on consumer hardware (NVIDIA RTX 3060 Ti, 8\,GB VRAM) across 2,430 runs on 9 strictly disjoint unseen speech and singing corpora under 5 acoustic conditions and a 3-track controlled fine-tuning showdown against RVC v2, HSVC achieves 1.9--2.0$\times$ faster fine-tuning, $\sim$1.4\,GB lower peak VRAM, 26--36\% lower multi-resolution STFT error, 2.0--3.7$\times$ lower 10\,ms RMS dynamics error, 16.7\,ms end-to-end live streaming latency, and lossless FP16 compression (42.7\,MB, 57.67\,dB SNR). All code, standalone package (\texttt{hsvc}), pretrained weights, and benchmark scripts are released open source.
-\end{tcolorbox}
+\end{abstract}
 
-\vspace{0.3em}
+\keywords{Voice Conversion \and Singing Voice Conversion \and Harmonic-Spectral Synthesis \and Real-Time Audio \and Multi-Sample-Rate Vocoder}
 
 % =============================================================================
 % 1. INTRODUCTION
@@ -178,7 +158,7 @@ Differentiable Digital Signal Processing (DDSP)~\citep{engel2020ddsp} and Neural
 Given an input audio waveform at arbitrary sampling rate, HSVC extracts five 100\,Hz ($10$\,ms hop) control streams: (i) linearly upsampled 768-d ContentVec embeddings $\bm{C} \in \R^{T \times 768}$ (from 50\,Hz), (ii) RMVPE fundamental frequency $\bm{f}_0 \in \R_{\ge 0}^{T}$ (with $f_0 = 0$ on unvoiced frames), (iii) voiced/unvoiced salience confidence $\bm{v} \in [0, 1]^{T}$, (iv) full-band 10\,ms log-RMS energy $\bm{E} \in \R^{T}$ in dBFS, and (v) high-frequency ($>3$\,kHz) log-RMS energy $\bm{E}_{\mathrm{hf}} \in \R^{T}$ in dBFS. At target sampling rate $f_s$ (default $48{,}000$\,Hz, $H_{\mathrm{in}} = 480$ samples/frame), the generator maps these controls and a target speaker identity $s$ (or one-shot reference timbre) to a mono waveform $\hat{\bm{y}} \in [-1, 1]^{T H_{\mathrm{in}}}$. \Cref{fig:architecture} illustrates the complete signal flow.
 
 % --- FIGURE 1: NATIVE TIKZ ARCHITECTURE DIAGRAM ---
-\begin{figure*}[t]
+\begin{figure}[t]
 \centering
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
@@ -261,7 +241,7 @@ Given an input audio waveform at arbitrary sampling rate, HSVC extracts five 100
 }
 \caption{End-to-end architecture of \textbf{HSVC}. Linguistic content and continuous prosody fuse with per-speaker prototypes in a bounded-lookahead ConvNeXt-FiLM backbone, predicting 256-band minimum-phase harmonic and complex aperiodic filters applied directly in the 2048-point STFT domain to alias-free closed-form excitations. No transposed convolutions or additive STFT residuals are used.}
 \label{fig:architecture}
-\end{figure*}
+\end{figure}
 
 \subsection{Speaker-Invariant Content Bottleneck and 19-d Prosody Frontend}
 \label{sec:frontend}
@@ -420,12 +400,12 @@ HSVC synthesizes two parallel harmonic channels: an aligned impulse-like channel
 \end{corollary}
 
 % --- FIGURE 2: SOURCE & MIN-PHASE ---
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_source_minphase.pdf}
   \caption{\textbf{Empirical verification of Theorems~\ref{thm:bandlimited} and~\ref{thm:minphase}.} (a) Aligned vs.\ 7-class golden-ratio scattered bandlimited pulses ($f_0=150$\,Hz, $f_s=48$\,kHz): identical RMS ($0.2473$) with $-3.63$\,dB lower crest factor. (b) Spectrum near 24\,kHz Nyquist showing the exact 800\,Hz raised-cosine taper and zero aliasing above $f_{\mathrm{top}}=23.76$\,kHz. (c) Causal minimum-phase ERB vocal-tract impulse response (concentrated at $t \ge 0$) vs.\ acausal zero-phase pre-ringing.}
   \label{fig:source-minphase}
-\end{figure*}
+\end{figure}
 
 \subsection{Linear Minimum-Phase Cepstral ERB Basis}
 \label{sec:proof-minphase}
@@ -542,12 +522,12 @@ Thus both harmonic and aperiodic spectral energy densities below $f_s/2$ are inv
 \Cref{fig:multi-sr} and \Cref{tab:multi-sr} empirically validate Theorem~\ref{thm:multisr} on the released \texttt{HSVC-Base-48k\_v2\_21M} checkpoint across five sampling rates: zero-shot sub-Nyquist Welch PSD correlation exceeds $0.994$ and full-band RMS deviation stays within $\pm 0.16$\,dB all the way down to 24\,kHz while throughput increases from $168.7\times$ to $194.9\times$\,RT.
 
 % --- FIGURE 3: UNIVERSAL MULTI-SR ---
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=0.96\textwidth]{figures/fig_multi_sr.pdf}
   \caption{\textbf{Empirical verification of Theorem~\ref{thm:multisr} (Universal Multi-Sample-Rate Invariance)} using the single \texttt{HSVC-Base-48k\_v2\_21M} checkpoint with zero retraining. (a) Overlaid Welch power spectral densities across 24, 32, 40, 44.1, and 48\,kHz align almost identically up to each rate's Nyquist cutoff. (b) Zero-shot RMS error remains within $\le 0.16$\,dB while generator speed scales up to $195\times$\,RT on an RTX 3060 Ti.}
   \label{fig:multi-sr}
-\end{figure*}
+\end{figure}
 
 \begin{table}[t]
 \centering
@@ -621,12 +601,12 @@ Because raw studio hours are heavily skewed toward English ($450.55$\,h vs.\ $5.
 As shown in \Cref{fig:corpus-xlsr}, this reduces English share from $55.6\%$ to $29.7\%$ while elevating all 14 non-English languages (Spanish, Mandarin, Russian, Tamil, Hindi, Turkish, Vietnamese, Arabic, Korean, Portuguese, French, Italian, German, Japanese) to $70.3\%$ combined training weight.
 
 % --- FIGURE 6: CORPUS & XLSR ---
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=0.98\textwidth]{figures/fig_corpus_xlsr.pdf}
   \caption{\textbf{756-hour native fullband multilingual corpus and XLS-R sampling.} (a) Training hours across 15 languages and 9 phonetic families split by speech and singing. (b) Temperature rebalancing ($\alpha=0.5$, 75\% speech / 25\% singing) prevents English dominance and strengthens multilingual and singing phonetic coverage.}
   \label{fig:corpus-xlsr}
-\end{figure*}
+\end{figure}
 
 \subsection{Multi-Objective Reconstruction, Disentanglement, and Cross-Speaker Swap}
 \label{sec:losses}
@@ -677,7 +657,7 @@ To ensure reproducible, statistically rigorous evaluation free of training leaka
 Metrics include: (i) active-frame ContentVec phonetic cosine similarity (\texttt{CV Phonetic}); (ii) Pitch F1 at 50 cents and median cents error; (iii) 10\,ms log-RMS Pearson correlation (\texttt{RMS Corr}); (iv) independent pretrained WavLM-SV~\citep{chen2022wavlm} target similarity (\texttt{SV Target}) and net identity shift (\texttt{SV Shift} $= \text{SV}_{\mathrm{tgt}} - \text{SV}_{\mathrm{src}}$); (v) $200$\,Hz STFT comb prominence; and (vi) a transparent 0--100 composite \texttt{VC Score} ($35\%$ CV Phonetic, $25\%$ Pitch F1@50c, $15\%$ RMS Corr, $25\%$ SV Target) reported with 1,000-resample bootstrap 95\% confidence intervals and pairwise two-sided Wilcoxon signed-rank tests with Holm--Bonferroni correction~\citep{holm1979bonferroni} ($\alpha = 0.05$).
 
 % --- TABLE 4: MAIN LEADERBOARD ---
-\begin{table*}[t]
+\begin{table}[t]
 \centering
 \caption{Main \texttt{vc-benchmark} leaderboard across 9 strictly disjoint unseen corpora $\times$ 5 acoustic conditions ($N = 2{,}430$ evaluations, RTX 3060 Ti). Brackets indicate 1,000-resample bootstrap 95\% CIs.}
 \label{tab:vc-bench}
@@ -693,7 +673,7 @@ HSVC-Base-48k v2 (Stream 80ms) & 70.0 [69.0, 71.0] & 0.861 & 0.779 & 14.8 & \tex
 \bottomrule
 \end{tabular}%
 }
-\end{table*}
+\end{table}
 
 As shown in \Cref{tab:vc-bench} and \Cref{fig:bench-matrix}:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
@@ -703,12 +683,12 @@ As shown in \Cref{tab:vc-bench} and \Cref{fig:bench-matrix}:
 \end{itemize}
 
 % --- FIGURE 5: BENCHMARK MATRIX ---
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_benchmark_matrix.pdf}
   \caption{\textbf{Reproducible \texttt{vc-benchmark} results ($N=2{,}430$ evaluations).} (a) Per-corpus VC Score across 9 strictly disjoint unseen speech, expressive, and singing corpora. (b) Clean vs.\ degraded recording robustness with 95\% bootstrap confidence intervals.}
   \label{fig:bench-matrix}
-\end{figure*}
+\end{figure}
 
 \subsection{Controlled Fine-Tuning Showdown vs.\ RVC v2}
 \label{sec:showdown}
@@ -716,7 +696,7 @@ As shown in \Cref{tab:vc-bench} and \Cref{fig:bench-matrix}:
 To directly evaluate HSVC against Applio's production baseline (\textbf{RVC v2 48\,kHz official pretrained}), we ran a controlled 3-track fine-tuning benchmark on unseen target voices spanning English speech (\texttt{VCTK p225}, 7.2\,min, 800 steps), Spanish soprano singing (\texttt{GTSinger ES-Soprano}, 14.4\,min, 800 steps), and extreme low-resource singing (\texttt{VocalSet male9}, 1.1\,min, 8 clips, 400 steps). \Cref{tab:showdown} and \Cref{fig:finetune-latency} report all metrics.
 
 % --- TABLE 5: SHOWDOWN VS RVC V2 ---
-\begin{table*}[t]
+\begin{table}[t]
 \centering
 \caption{Controlled 3-track single-speaker fine-tuning comparison between official \textbf{RVC v2 (48\,kHz)} and \textbf{HSVC (48\,kHz)} on an RTX 3060 Ti (8\,GB). Lower is better ($\downarrow$) for wall time, VRAM, MR-STFT, Mel L1, RMS MAE, F0 RMSE, and Silence dBFS; higher is better ($\uparrow$) for RMS Corr and CV Sim.}
 \label{tab:showdown}
@@ -740,7 +720,7 @@ To directly evaluate HSVC against Applio's production baseline (\textbf{RVC v2 4
 \bottomrule
 \end{tabular}%
 }
-\end{table*}
+\end{table}
 
 HSVC outperforms RVC v2 decisively across every efficiency and spectral-fidelity axis:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
@@ -752,12 +732,12 @@ HSVC outperforms RVC v2 decisively across every efficiency and spectral-fidelity
 \end{itemize}
 
 % --- FIGURE 7: FINETUNE & LATENCY ---
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_finetune_latency.pdf}
   \caption{\textbf{HSVC vs.\ RVC v2 efficiency, spectral fidelity, and live real-time latency (RTX 3060 Ti).} (a) 1.9--2.0$\times$ faster fine-tuning across all 3 tracks. (b) 26--36\% lower held-out multi-resolution STFT error. (c) Faster end-to-end live \texttt{VoiceChanger} p50 latency across RMVPE, FCPE, and SwiftF0.}
   \label{fig:finetune-latency}
-\end{figure*}
+\end{figure}
 
 \subsection{Spectrogram Diagnostics, Live Real-Time Latency, and Precision Parity}
 \label{sec:realtime}
@@ -765,12 +745,12 @@ HSVC outperforms RVC v2 decisively across every efficiency and spectral-fidelity
 \Cref{fig:spec-silence} shows a 48\,kHz log-magnitude spectrogram of real speech interleaved with a 1-second digital silence pause alongside measured silence floors across pipelines, while \Cref{tab:realtime} details end-to-end live \texttt{VoiceChanger} benchmarks (including audio I/O buffering, pitch extraction, ContentVec, and synthesis) and streaming seam continuity.
 
 % --- FIGURE 4: SPECTROGRAM & SILENCE FLOOR ---
-\begin{figure*}[t]
+\begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_spectrogram_silence.pdf}
   \caption{\textbf{48\,kHz spectrogram reconstruction and silence-floor diagnostics.} (a--b) Source speech with an inserted 1\,s digital silence interval ($t \in [3, 4]$\,s) vs.\ \texttt{HSVC-Base-48k v2} output: clean harmonic tracks extend seamlessly to 24\,kHz while the silent gap drops to absolute digital silence. (c) Measured silence floors across offline and live real-time pipelines confirm a 76--89\,dB noise-floor reduction over RVC v2.}
   \label{fig:spec-silence}
-\end{figure*}
+\end{figure}
 
 % --- TABLE 6: REALTIME BENCHMARK ---
 \begin{table}[t]
@@ -802,7 +782,7 @@ In isolated generator streaming benchmarks (80\,ms blocks), HSVC's \texttt{float
 
 \Cref{tab:ablation} traces our controlled architectural progression on the multi-speaker benchmark suite (same dataset, same evaluation protocol) from RVC v2 baselines through iterative HSVC prototypes (\texttt{Proto v1}--\texttt{v4}).
 
-\begin{table*}[t]
+\begin{table}[t]
 \centering
 \caption{Controlled architectural ablation progression (RTX 3060 Ti). \texttt{Proto v1}: baseline 1D+2D ERB harmonic-spectral generator; \texttt{v2}: adds minimum-phase cepstral basis + silence augmentation + 400\,ms disc crop; \texttt{v3}: adds Neural Timbre Memory Bank + Utterance GRL; \texttt{v4}: adds SpecAugment-hardened critic + EMA.}
 \label{tab:ablation}
@@ -822,7 +802,7 @@ HSVC Proto v4 (6.0k)    & 16.0 / 11.0 & 2.45\,GB & 24.5 & \textbf{1.012} & \text
 \bottomrule
 \end{tabular}%
 }
-\end{table*}
+\end{table}
 
 Two findings stand out clearly: (1) even from scratch with $2.4\times$ fewer generator parameters and $6.5\times$ fewer discriminator parameters, HSVC converges dramatically faster than RVC v2 (which fails to converge from scratch in 2.5k steps: CV $0.105$ vs.\ HSVC's $0.877$--$0.905$); and (2) adding minimum-phase ERB filtering, the Neural Timbre Memory Bank, and silence augmentation simultaneously drives speech Mel L1 from $1.162 \to 1.012$, boosts 10\,ms RMS correlation from $0.783 \to 0.909$, pushes silence below $-100$\,dBFS, and shifts cross-speaker conversion margin positive ($-0.141$ RVC v2 $\to +0.016$ HSVC) at $3.0\times$ faster 5\,s inference ($24.5$ vs.\ $73.6$\,ms).
 
@@ -861,7 +841,7 @@ We presented \textbf{HSVC}, a compact 21.33M-parameter 48\,kHz Harmonic-Spectral
 % =============================================================================
 % REFERENCES
 % =============================================================================
-\bibliographystyle{plainnat}
+\bibliographystyle{unsrtnat}
 \bibliography{references}
 
 % =============================================================================
@@ -911,7 +891,7 @@ EMA Decay (Pretrain / Fine-Tune) & 0.9995 / 0.995 & 0.999 / 0.995 \\
 \section{Released Artifact Registry and Checksums}
 \label{app:checksums}
 
-All official \texttt{HSVC-Base-48k\_v2\_21M} checkpoints (step 156,000) are hosted on Hugging Face (\href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M}{\texttt{IAHispano/HSVC-Base-48k\_v2\_21M}}) and automatically verified via SHA-256 by \texttt{hsvc.hub}:
+All official \texttt{HSVC-Base-48k\_v2\_21M} checkpoints (step 156,000) are hosted on Hugging Face (\href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M}{\texttt{IAHispano/\allowbreak HSVC-Base-48k\_v2\_21M}}) and automatically verified via SHA-256 by \texttt{hsvc.hub}:
 
 \begin{table}[h]
 \centering
