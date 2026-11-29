@@ -1,0 +1,128 @@
+"""Tests for HSVCGenerator, multi-SR adaptation, checkpoint export/load, silence floor, and ReferenceEncoder."""
+
+import numpy as np
+import pytest
+import torch
+
+from hsvc import (
+    HSVCConfig,
+    HSVCGenerator,
+    HSVCReferenceEncoder,
+    HSVCReferenceEncoderConfig,
+    is_hsvc_checkpoint,
+)
+
+
+def _tiny_config(sr: int = 48000) -> HSVCConfig:
+    stft = HSVCConfig.stft_params_for_sr(sr, ref_sr=48000)
+    return HSVCConfig(
+        sample_rate=stft["sample_rate"],
+        ref_sample_rate=48000,
+        hop_in=stft["hop_in"],
+        hop_dec=stft["hop_dec"],
+        win_dec=stft["win_dec"],
+        n_fft_dec=stft["n_fft_dec"],
+        n_erb_bands=64,
+        erb_2d_bins=32,
+        num_speakers=8,
+        content_dim=768,
+        bottleneck_dim=64,
+        hidden_dim=64,
+        spk_dim=64,
+        num_protos=4,
+        n_enc_layers=2,
+        n_dec_1d_layers=2,
+        n_spec_2d_layers=2,
+        spec_2d_channels=16,
+        use_spec_res=False,
+    )
+
+
+def _make_dummy_inputs(batch: int = 2, frames: int = 24, voiced: bool = True):
+    content = torch.randn(batch, frames, 768)
+    f0 = torch.full((batch, frames), 220.0 if voiced else 0.0)
+    vuv = torch.full((batch, frames), 0.95 if voiced else 0.0)
+    energy = torch.full((batch, frames), -18.0 if voiced else -95.0)
+    hf_energy = torch.full((batch, frames), -28.0 if voiced else -95.0)
+    sid = torch.zeros(batch, dtype=torch.long)
+    return content, f0, vuv, energy, hf_energy, sid
+
+
+def test_generator_forward_and_bottleneck():
+    cfg = _tiny_config(48000)
+    model = HSVCGenerator(cfg).eval()
+    content, f0, vuv, energy, hf, sid = _make_dummy_inputs(batch=2, frames=20)
+    with torch.no_grad():
+        wav, z, final_turns = model(content, f0, vuv, energy, hf, sid, return_bottleneck=True)
+    assert wav.shape == (2, 1, 20 * cfg.hop_in)
+    assert z.shape == (2, 20, cfg.bottleneck_dim)
+    assert final_turns.shape == (2, 1)
+    assert torch.isfinite(wav).all()
+    assert torch.isfinite(final_turns).all()
+
+
+def test_generator_silence_floor_below_100dbfs():
+    cfg = _tiny_config(48000)
+    model = HSVCGenerator(cfg).eval()
+    content, f0, vuv, energy, hf, sid = _make_dummy_inputs(batch=1, frames=30, voiced=False)
+    with torch.no_grad():
+        wav = model(content, f0, vuv, energy, hf, sid)
+    rms = float(torch.sqrt(wav.pow(2).mean() + 1e-24))
+    dbfs = 20.0 * np.log10(max(rms, 1e-12))
+    assert dbfs < -100.0, f"Expected digital silence <-100 dBFS, got {dbfs:.2f} dBFS"
+
+
+@pytest.mark.parametrize("target_sr", [24000, 32000, 40000, 44100, 48000])
+def test_universal_multi_sr_adaptation(target_sr: int):
+    cfg = _tiny_config(48000)
+    model = HSVCGenerator(cfg).eval()
+    model.adapt_sample_rate(target_sr)
+    assert model.config.sample_rate == target_sr
+    content, f0, vuv, energy, hf, sid = _make_dummy_inputs(batch=1, frames=16)
+    with torch.no_grad():
+        wav = model(content, f0, vuv, energy, hf, sid)
+    assert wav.shape == (1, 1, 16 * model.config.hop_in)
+    assert torch.isfinite(wav).all()
+
+
+@pytest.mark.parametrize("fp16", [False, True])
+def test_package_export_and_reload(tmp_path, fp16: bool):
+    cfg = _tiny_config(48000)
+    model = HSVCGenerator(cfg).eval()
+    pkg_path = tmp_path / f"tiny_{'fp16' if fp16 else 'fp32'}.pth"
+    speaker_map = {"alice": 0, "bob": 1}
+    model.export_package(str(pkg_path), speaker_map=speaker_map, fp16=fp16, metadata={"epoch": 5, "step": 100})
+
+    raw = torch.load(str(pkg_path), map_location="cpu", weights_only=True)
+    assert is_hsvc_checkpoint(raw)
+    assert not is_hsvc_checkpoint({"architecture": "rvc"})
+
+    loaded, loaded_map = HSVCGenerator.from_package(str(pkg_path), device="cpu", target_sr=32000)
+    assert loaded.config.sample_rate == 32000
+    assert loaded_map == speaker_map
+
+
+def test_reference_encoder_one_shot_integration(tmp_path):
+    cfg = _tiny_config(48000)
+    gen = HSVCGenerator(cfg).eval()
+    ref_cfg = HSVCReferenceEncoderConfig(
+        sample_rate=48000, n_mels=80, channels=64, spk_dim=cfg.spk_dim, num_protos=cfg.num_protos
+    )
+    enc = HSVCReferenceEncoder(ref_cfg).eval()
+    ref_wav = np.random.randn(48000).astype(np.float32) * 0.05
+    global_emb, proto_vals = enc.encode_audio(ref_wav, 48000)
+    assert global_emb.shape == (1, cfg.spk_dim)
+    assert proto_vals.shape == (1, cfg.num_protos, cfg.spk_dim)
+
+    content, f0, vuv, energy, hf, sid = _make_dummy_inputs(batch=1, frames=16)
+    with torch.no_grad():
+        out = gen(content, f0, vuv, energy, hf, sid, ref_timbre=(global_emb, proto_vals))
+    assert out.shape == (1, 1, 16 * cfg.hop_in)
+    assert torch.isfinite(out).all()
+
+    enc_path = tmp_path / "ref_enc.pth"
+    enc.export_package(str(enc_path))
+    enc2 = HSVCReferenceEncoder.from_package(str(enc_path), device="cpu")
+    g2, p2 = enc2.encode_audio(ref_wav, 48000)
+    assert torch.allclose(global_emb, g2, atol=1e-5)
+    assert torch.allclose(proto_vals, p2, atol=1e-5)

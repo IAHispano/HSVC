@@ -1,0 +1,307 @@
+"""Audio DSP helpers for HSVC: GPU energy extraction, soft noise gate, and optional denoising."""
+
+from __future__ import annotations
+
+import math
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+from typing import Optional, Tuple
+
+import numpy as np
+from scipy.signal import resample_poly
+import soundfile as sf
+import torch
+import torch.nn.functional as F
+
+from hsvc.hub import download_file, get_cache_dir
+
+DFN_VERSION = "0.5.6"
+DFN_MODEL_REVISION = "d375b2d8309e0935d165700c91da9de862a99c31"
+DFN_MODEL_HASH = "c94d91f70911001c946e0fabb4aa9adc37045f45a03b56008cb0c8244cb63616"
+DFN_RUNTIMES = {
+    ("Windows", "x86_64"): (
+        "deep-filter-0.5.6-x86_64-pc-windows-msvc.exe",
+        "75e11fa16445f560cb6b021521ddb89e89270d13b83089705d98776f58fd7915",
+    ),
+    ("Darwin", "aarch64"): (
+        "deep-filter-0.5.6-aarch64-apple-darwin",
+        "4601e7f4e4c03e59a4c5b5000216ef3add3e808799cfccd95e14e83ea4611081",
+    ),
+    ("Darwin", "x86_64"): (
+        "deep-filter-0.5.6-x86_64-apple-darwin",
+        "d3be84003acb7c23e738ad7f70a158ec779a8d233a82e7fa3e717d112eb5b50f",
+    ),
+    ("Linux", "x86_64"): (
+        "deep-filter-0.5.6-x86_64-unknown-linux-musl",
+        "70775e251eee44c0f2451a1e833326cf8bcbbe304d3e7cd12851e6fce72ef7da",
+    ),
+    ("Linux", "aarch64"): (
+        "deep-filter-0.5.6-aarch64-unknown-linux-gnu",
+        "14e02a1c0028f3ca0bdf83b62b3336e56ba0556894ef295a95e8573f06557166",
+    ),
+}
+
+
+def _hz_to_mel_slaney(frequencies: np.ndarray | float) -> np.ndarray:
+    f_sp = 200.0 / 3.0
+    min_log_hz = 1000.0
+    min_log_mel = min_log_hz / f_sp
+    logstep = math.log(6.4) / 27.0
+    freqs = np.asarray(frequencies, dtype=np.float64)
+    mels = freqs / f_sp
+    return np.where(
+        freqs >= min_log_hz,
+        min_log_mel + np.log(np.maximum(freqs, min_log_hz) / min_log_hz) / logstep,
+        mels,
+    )
+
+
+def _mel_to_hz_slaney(mels: np.ndarray | float) -> np.ndarray:
+    f_sp = 200.0 / 3.0
+    min_log_hz = 1000.0
+    min_log_mel = min_log_hz / f_sp
+    logstep = math.log(6.4) / 27.0
+    mels_arr = np.asarray(mels, dtype=np.float64)
+    freqs = f_sp * mels_arr
+    return np.where(
+        mels_arr >= min_log_mel,
+        min_log_hz * np.exp(logstep * (mels_arr - min_log_mel)),
+        freqs,
+    )
+
+
+def mel_frequencies(n_mels: int = 128, fmin: float = 0.0, fmax: float = 11025.0) -> np.ndarray:
+    """Compute Slaney-scale Mel center frequencies in Hz (exact librosa-compatible formula)."""
+    min_mel = float(_hz_to_mel_slaney(fmin))
+    max_mel = float(_hz_to_mel_slaney(fmax))
+    mels = np.linspace(min_mel, max_mel, int(n_mels), dtype=np.float64)
+    return _mel_to_hz_slaney(mels)
+
+
+def mel_filterbank(
+    sr: int,
+    n_fft: int,
+    n_mels: int = 128,
+    fmin: float = 0.0,
+    fmax: Optional[float] = None,
+) -> np.ndarray:
+    """Build a Slaney-normalized triangular Mel filterbank matrix of shape ``[n_mels, n_fft // 2 + 1]``."""
+    if fmax is None:
+        fmax = float(sr) / 2.0
+    weights = np.zeros((int(n_mels), 1 + int(n_fft) // 2), dtype=np.float64)
+    fftfreqs = np.fft.rfftfreq(n=int(n_fft), d=1.0 / float(sr))
+    mel_f = mel_frequencies(int(n_mels) + 2, fmin=float(fmin), fmax=float(fmax))
+    fdiff = np.diff(mel_f)
+    ramps = np.subtract.outer(mel_f, fftfreqs)
+    for i in range(int(n_mels)):
+        lower = -ramps[i] / fdiff[i]
+        upper = ramps[i + 2] / fdiff[i + 1]
+        weights[i] = np.maximum(0.0, np.minimum(lower, upper))
+    enorm = 2.0 / (mel_f[2 : int(n_mels) + 2] - mel_f[: int(n_mels)])
+    weights *= enorm[:, np.newaxis]
+    return weights.astype(np.float32)
+
+
+@torch.no_grad()
+def compute_energy_100hz_torch(
+    wav: torch.Tensor, sr: int, n_frames: int
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Pure-PyTorch 100 Hz RMS ``energy_db`` and >3 kHz ``hf_energy_db`` extractor (GPU or CPU)."""
+    if wav.dim() == 1:
+        wav = wav.unsqueeze(0)
+    wav_f = wav.float()
+    hop = max(1, sr // 100)
+    win = hop * 2
+    pad = hop // 2
+    needed = (n_frames - 1) * hop + win
+    w_pad = F.pad(wav_f, (pad, max(0, needed - wav_f.shape[-1] - pad + hop)))
+    frames = w_pad.unfold(-1, win, hop)[:, :n_frames, :]
+    rms = torch.sqrt(frames.pow(2).mean(dim=-1) + 1e-12)
+    energy_db = 20.0 * torch.log10(rms.clamp_min(1e-6))
+
+    n_fft = 1024 if sr >= 32000 else 512
+    win_stft = min(n_fft, win)
+    window = torch.hann_window(win_stft, device=wav.device, dtype=torch.float32)
+    spec = torch.stft(
+        wav_f, n_fft=n_fft, hop_length=hop, win_length=win_stft, window=window, center=True, return_complex=True
+    ).abs()
+    hf_bin = int(round(3000.0 * n_fft / float(sr)))
+    hf_spec = spec[:, hf_bin:, :n_frames]
+    if hf_spec.shape[-1] < n_frames:
+        hf_spec = F.pad(hf_spec, (0, n_frames - hf_spec.shape[-1]), mode="replicate")
+    scale = float(n_fft) / 2.0
+    hf_rms = torch.sqrt((hf_spec / scale).pow(2).mean(dim=1) + 1e-12)
+    hf_energy_db = 20.0 * torch.log10(hf_rms.clamp_min(1e-6))
+    return energy_db, hf_energy_db
+
+
+def apply_soft_noise_gate(
+    audio: np.ndarray,
+    sample_rate: int,
+    threshold_db: float = -100.0,
+    knee_db: float = 6.0,
+    max_attenuation_db: float = 45.0,
+    attack_ms: float = 15.0,
+    release_ms: float = 120.0,
+    hold_ms: float = 40.0,
+) -> np.ndarray:
+    """Smooth soft-knee background noise gate (safe for both speech and singing).
+
+    Attenuates quiet background room noise / hum below ``threshold_db`` before
+    feature extraction so it does not turn metallic during conversion.
+    Returns ``audio`` unchanged when ``threshold_db <= -95.0``.
+    """
+    threshold_db = float(threshold_db)
+    if not math.isfinite(threshold_db) or threshold_db <= -95.0:
+        return audio
+    original = np.asarray(audio)
+    if original.size == 0:
+        return audio
+    data = original.astype(np.float32, copy=False)
+    mono = data.mean(axis=1) if data.ndim == 2 else data
+
+    hop = max(1, int(sample_rate) // 100)
+    win = hop * 2
+    n_samples = len(mono)
+    n_frames = max(1, (n_samples + hop - 1) // hop)
+    pad = hop // 2
+    needed = (n_frames - 1) * hop + win
+    padded = np.pad(mono, (pad, max(0, needed - n_samples - pad)), mode="constant")
+    frames = np.lib.stride_tricks.sliding_window_view(padded, win)[::hop][:n_frames]
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64) + 1e-18)
+    frame_db = (20.0 * np.log10(np.maximum(frame_rms, 1e-9))).astype(np.float32)
+
+    lookahead = np.concatenate([frame_db[1:], frame_db[-1:]])
+    peak_db = np.maximum(frame_db, lookahead)
+    hold_frames = max(1, int(round(hold_ms / 10.0)))
+    if hold_frames > 1 and n_frames > hold_frames:
+        held = peak_db.copy()
+        for k in range(1, hold_frames):
+            held[k:] = np.maximum(held[k:], peak_db[:-k])
+        peak_db = held
+
+    alpha_atk = 1.0 - math.exp(-10.0 / max(1.0, float(attack_ms)))
+    alpha_rel = 1.0 - math.exp(-10.0 / max(1.0, float(release_ms)))
+    env_db = np.empty_like(peak_db)
+    cur = float(peak_db[0])
+    for i in range(n_frames):
+        val = float(peak_db[i])
+        a = alpha_atk if val > cur else alpha_rel
+        cur = cur + a * (val - cur)
+        env_db[i] = cur
+
+    knee = max(2.0, float(knee_db))
+    below = (threshold_db + 0.25 * knee) - env_db
+    att_db = np.zeros_like(env_db)
+    in_knee = (below > 0.0) & (below < knee)
+    att_db[in_knee] = (below[in_knee] ** 2) / (2.0 * knee) * 4.0
+    deep = below >= knee
+    att_db[deep] = (knee / 2.0) * 4.0 + (below[deep] - knee) * 4.0
+    att_db = np.clip(att_db, 0.0, float(max_attenuation_db))
+
+    gain_frames = (10.0 ** (-att_db / 20.0)).astype(np.float32)
+    frame_centers = (np.arange(n_frames, dtype=np.float32) + 0.5) * hop
+    sample_idx = np.arange(n_samples, dtype=np.float32)
+    gain_samples = np.interp(sample_idx, frame_centers, gain_frames).astype(np.float32)
+
+    if data.ndim == 2:
+        return (data * gain_samples[:, None]).astype(data.dtype, copy=False)
+    return (data * gain_samples).astype(data.dtype, copy=False)
+
+
+def _dfn_assets(cache_dir: Optional[str] = None) -> Tuple[Path, Path]:
+    machine = platform.machine().lower()
+    arch = "aarch64" if machine in ("arm64", "aarch64") else ("x86_64" if machine in ("amd64", "x64") else machine)
+    key = (platform.system(), arch)
+    if key not in DFN_RUNTIMES:
+        raise RuntimeError(f"Speech cleanup (DeepFilterNet3) is unavailable for {key[0]} {key[1]}. Use mode='light'.")
+    filename, digest = DFN_RUNTIMES[key]
+    root = get_cache_dir(cache_dir) / "audio-cleanup" / DFN_VERSION
+    exe = download_file(
+        f"https://github.com/Rikorose/DeepFilterNet/releases/download/v{DFN_VERSION}/{filename}",
+        root / filename,
+        sha256=digest,
+    )
+    model = download_file(
+        f"https://raw.githubusercontent.com/Rikorose/DeepFilterNet/{DFN_MODEL_REVISION}/models/DeepFilterNet3_onnx.tar.gz",
+        root / "DeepFilterNet3_onnx.tar.gz",
+        sha256=DFN_MODEL_HASH,
+    )
+    if os.name != "nt":
+        exe.chmod(exe.stat().st_mode | 0o100)
+    return exe, model
+
+
+def cleanup_audio(
+    audio: np.ndarray,
+    sample_rate: int,
+    mode: str = "off",
+    strength: float = 12.0,
+    cache_dir: Optional[str] = None,
+) -> np.ndarray:
+    """Optional local audio denoising (``'off'``, ``'light'`` FFmpeg, or ``'speech'`` DeepFilterNet3)."""
+    if mode == "off":
+        return audio
+    if mode not in ("light", "speech"):
+        raise ValueError(f"Unknown cleanup mode '{mode}'. Choose from: off, light, speech")
+    strength = float(strength)
+    if not math.isfinite(strength) or not 1.0 <= strength <= 30.0:
+        raise ValueError("Cleanup strength must be between 1 and 30 dB")
+    data = np.asarray(audio, dtype=np.float32)
+    if data.size == 0 or not data.any():
+        return data
+
+    rate = 48000
+    common = math.gcd(int(sample_rate), rate)
+    work = resample_poly(data, rate // common, int(sample_rate) // common, axis=0) if sample_rate != rate else data
+    length = len(work)
+
+    with tempfile.TemporaryDirectory(prefix="hsvc-cleanup-") as directory:
+        folder = Path(directory)
+        source, target = folder / "input.wav", folder / "output.wav"
+        if mode == "light":
+            ffmpeg = shutil.which("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+            if not ffmpeg:
+                raise RuntimeError("Light cleanup requires FFmpeg on PATH.")
+            sf.write(source, work, rate, subtype="FLOAT")
+            filters = (
+                f"apad=pad_dur=0.05,afftdn=nr={strength:g}:nf=-65:tn=1:gs=8,"
+                f"atrim=start_sample=1200:end_sample={length + 1200},asetpts=PTS-STARTPTS"
+            )
+            res = subprocess.run(
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(source), "-af", filters, "-c:a", "pcm_f32le", str(target)],
+                capture_output=True,
+                text=True,
+                timeout=max(120, int(length / rate * 2) + 60),
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"FFmpeg cleanup failed: {(res.stderr or res.stdout)[-1000:]}")
+        else:
+            exe, model = _dfn_assets(cache_dir=cache_dir)
+            padding = ((0, 4800),) + ((0, 0),) * (work.ndim - 1)
+            sf.write(source, np.pad(work, padding), rate, subtype="FLOAT")
+            out_dir = folder / "enhanced"
+            out_dir.mkdir()
+            res = subprocess.run(
+                [str(exe), "-m", str(model), "-D", "-a", "100", "-o", str(out_dir), str(source)],
+                capture_output=True,
+                text=True,
+                timeout=max(120, int(length / rate * 2) + 60),
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"DeepFilterNet3 cleanup failed: {(res.stderr or res.stdout)[-1000:]}")
+            target = out_dir / source.name
+
+        cleaned, _ = sf.read(target, dtype="float32", always_2d=(work.ndim == 2))
+        cleaned = cleaned[:length]
+        if mode == "speech":
+            original_mix = 10.0 ** (-strength / 20.0)
+            cleaned = work * original_mix + cleaned * (1.0 - original_mix)
+
+    if sample_rate != rate:
+        cleaned = resample_poly(cleaned, int(sample_rate) // common, rate // common, axis=0)
+    return cleaned[: len(data)].astype(np.float32)

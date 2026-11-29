@@ -1,0 +1,317 @@
+"""End-to-end audio-to-audio inference, GPU tensor feature extraction, FAISS retrieval & streaming for HSVC."""
+
+from __future__ import annotations
+
+import glob
+import os
+from typing import List, Optional, Tuple, Union
+
+import numpy as np
+import soundfile as sf
+import soxr
+import torch
+import torch.nn.functional as F
+
+from hsvc.audio import apply_soft_noise_gate, cleanup_audio, compute_energy_100hz_torch
+from hsvc.hub import download_rmvpe, load_embedder, resolve_model_path
+from hsvc.model import HSVCGenerator
+from hsvc.predictors.rmvpe import RMVPE0Predictor
+from hsvc.speaker_encoder import HSVCReferenceEncoder
+from hsvc.streaming import HSVCStreamer
+
+AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a")
+
+
+class HSVCPipeline:
+    """Complete universal multi-sample-rate voice conversion pipeline for HSVC.
+
+    Accepts either a local ``.pth`` checkpoint path or an official pretrained variant
+    name (``"v2"``, ``"v2-fp16"``) which is downloaded and cached automatically.
+    RMVPE and ContentVec weights are also downloaded automatically when omitted.
+    """
+
+    def __init__(
+        self,
+        model_path: str = "v2",
+        device: Optional[str] = None,
+        embedder_name: str = "contentvec",
+        rmvpe_path: Optional[str] = None,
+        index_path: Optional[str] = None,
+        target_sr: Optional[int] = None,
+        ref_encoder_path: Optional[str] = None,
+        cache_dir: Optional[str] = None,
+    ):
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.cache_dir = cache_dir
+
+        resolved_model = resolve_model_path(model_path, cache_dir=cache_dir)
+        self.model_path = resolved_model
+        self.model, self.speaker_map = HSVCGenerator.from_package(
+            resolved_model, device=self.device, target_sr=target_sr
+        )
+        self.sr = self.model.config.sample_rate
+        self.hop = self.model.config.hop_in
+        self.streamer = HSVCStreamer(self.model, device=self.device)
+
+        resolved_rmvpe = (
+            rmvpe_path
+            if (rmvpe_path and os.path.isfile(rmvpe_path))
+            else download_rmvpe(cache_dir=cache_dir)
+        )
+        self.rmvpe = RMVPE0Predictor(resolved_rmvpe, device=self.device)
+        self.contentvec = load_embedder(embedder_name, cache_dir=cache_dir).to(self.device).eval()
+
+        self.ref_encoder: Optional[HSVCReferenceEncoder] = None
+        if ref_encoder_path and os.path.isfile(ref_encoder_path):
+            self.load_reference_encoder(ref_encoder_path)
+
+        self.faiss_index = None
+        self.faiss_feats = None
+        if index_path and os.path.isfile(index_path):
+            self.load_index(index_path)
+
+    @classmethod
+    def from_pretrained(
+        cls,
+        variant: str = "v2",
+        device: Optional[str] = None,
+        target_sr: Optional[int] = None,
+        embedder_name: str = "contentvec",
+        cache_dir: Optional[str] = None,
+    ) -> "HSVCPipeline":
+        """Create an ``HSVCPipeline`` backed by an official pretrained HSVC checkpoint."""
+        return cls(
+            model_path=variant,
+            device=device,
+            embedder_name=embedder_name,
+            target_sr=target_sr,
+            cache_dir=cache_dir,
+        )
+
+    def load_reference_encoder(self, ref_encoder_path: str) -> None:
+        """Load an optional one-shot ``HSVCReferenceEncoder`` sidecar checkpoint."""
+        self.ref_encoder = HSVCReferenceEncoder.from_package(ref_encoder_path, device=self.device)
+
+    @torch.inference_mode()
+    def extract_reference_timbre(
+        self, ref_audio: Union[str, Tuple[np.ndarray, int]]
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Extract one-shot ``(global_emb, proto_values)`` from a reference clip."""
+        if self.ref_encoder is None:
+            raise RuntimeError(
+                "One-shot conversion requires a loaded HSVCReferenceEncoder (pass ref_encoder_path / --ref-encoder)."
+            )
+        if isinstance(ref_audio, str):
+            wav, sr = sf.read(ref_audio, dtype="float32")
+        else:
+            wav, sr = ref_audio
+        return self.ref_encoder.encode_audio(wav, sr)
+
+    def load_index(self, index_path: str) -> None:
+        """Load a FAISS ``.index`` file and cache its feature vectors for retrieval."""
+        try:
+            import faiss
+        except ImportError as exc:
+            raise ImportError(
+                "FAISS index retrieval requires faiss-cpu. Install with: pip install 'hsvc[faiss]'"
+            ) from exc
+
+        self.faiss_index = faiss.read_index(index_path)
+        self.faiss_feats = self.faiss_index.reconstruct_n(0, self.faiss_index.ntotal)
+
+    def list_speakers(self) -> List[Tuple[str, int]]:
+        """Return ``(speaker_name, speaker_id)`` pairs sorted by ID."""
+        return sorted(self.speaker_map.items(), key=lambda kv: kv[1])
+
+    def resolve_speaker(self, speaker: Union[int, str]) -> int:
+        """Resolve an integer speaker ID, numeric string, or speaker name in ``speaker_map``."""
+        if isinstance(speaker, int):
+            return speaker
+        if speaker.isdigit():
+            return int(speaker)
+        if speaker in self.speaker_map:
+            return int(self.speaker_map[speaker])
+        preview = [k for k, _ in self.list_speakers()[:20]]
+        raise KeyError(f"Unknown speaker '{speaker}'. Available ({len(self.speaker_map)}): {preview}...")
+
+    def _apply_index_retrieval(self, c50: np.ndarray, index_rate: float, k: int = 8) -> np.ndarray:
+        """Blend 50 Hz ContentVec frames with top-k inverse-distance weighted FAISS neighbors."""
+        if self.faiss_index is None or self.faiss_feats is None or index_rate <= 0.0:
+            return c50
+        npy = np.ascontiguousarray(c50.astype(np.float32))
+        score, ix = self.faiss_index.search(npy, k=min(k, self.faiss_index.ntotal))
+        weight = np.square(1.0 / np.maximum(score, 1e-6))
+        weight /= np.sum(weight, axis=1, keepdims=True)
+        retrieved = np.sum(self.faiss_feats[ix] * np.expand_dims(weight, axis=2), axis=1)
+        return (index_rate * retrieved + (1.0 - index_rate) * npy).astype(np.float32)
+
+    @torch.inference_mode()
+    def extract_features(self, audio: np.ndarray, orig_sr: int, index_rate: float = 0.0):
+        """Extract aligned 100 Hz ContentVec, RMVPE F0/VUV confidence, and fullband/HF energy curves."""
+        if audio.ndim > 1:
+            audio = audio.mean(axis=1)
+        wav_sr = (
+            soxr.resample(audio.astype(np.float32), orig_sr, self.sr, quality="HQ")
+            if orig_sr != self.sr
+            else audio.astype(np.float32)
+        )
+        n_frames = len(wav_sr) // self.hop
+        if n_frames == 0:
+            raise ValueError("Input audio is too short (<10 ms).")
+        wav_sr = wav_sr[: n_frames * self.hop]
+        wav_16k = soxr.resample(wav_sr, self.sr, 16000, quality="HQ").astype(np.float32)
+
+        audio_t = torch.from_numpy(wav_16k).to(self.device).unsqueeze(0)
+        mel = self.rmvpe.mel_extractor(audio_t, center=True)
+        hidden = self.rmvpe.mel2hidden(mel).squeeze(0).cpu().numpy()
+        vuv_conf = np.max(hidden, axis=1).astype(np.float32)
+        f0 = self.rmvpe.decode(hidden, thred=0.03).astype(np.float32)
+
+        def _fit(arr: np.ndarray) -> np.ndarray:
+            if len(arr) >= n_frames:
+                return arr[:n_frames]
+            return np.pad(arr, (0, n_frames - len(arr)), mode="edge")
+
+        f0 = _fit(f0)
+        vuv_conf = _fit(vuv_conf)
+
+        c50 = self.contentvec(audio_t)["last_hidden_state"][0].float().cpu().numpy()
+        if index_rate > 0.0 and self.faiss_index is not None:
+            c50 = self._apply_index_retrieval(c50, index_rate=index_rate)
+        c50_t = torch.from_numpy(c50).T.unsqueeze(0)
+        content = F.interpolate(c50_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
+
+        wav_sr_t = torch.from_numpy(wav_sr).to(self.device).unsqueeze(0)
+        e_t, hf_t = compute_energy_100hz_torch(wav_sr_t, self.sr, n_frames)
+        energy_db = e_t[0].cpu().numpy()
+        hf_energy_db = hf_t[0].cpu().numpy()
+
+        return content, f0, vuv_conf, energy_db, hf_energy_db
+
+    @torch.inference_mode()
+    def convert_array(
+        self,
+        audio: np.ndarray,
+        orig_sr: int,
+        speaker_id: Union[int, str] = 0,
+        pitch_shift: float = 0.0,
+        index_rate: float = 0.0,
+        noise_scale: float = 1.0,
+        streaming: bool = False,
+        chunk_frames: int = 8,
+        ref_audio: Optional[Union[str, Tuple[np.ndarray, int]]] = None,
+        cleanup_mode: str = "off",
+        cleanup_strength: float = 12.0,
+        cleanup_stage: str = "input",
+        noise_gate_db: float = -100.0,
+    ) -> np.ndarray:
+        """Convert an in-memory waveform to the target speaker at ``self.sr``."""
+        work_audio = audio
+        if cleanup_mode != "off" and cleanup_stage in ("input", "both"):
+            work_audio = cleanup_audio(
+                work_audio, orig_sr, cleanup_mode, cleanup_strength, cache_dir=self.cache_dir
+            )
+        if float(noise_gate_db) > -95.0:
+            work_audio = apply_soft_noise_gate(work_audio, orig_sr, threshold_db=float(noise_gate_db))
+
+        ref_timbre = self.extract_reference_timbre(ref_audio) if ref_audio is not None else None
+        sid = 0 if ref_timbre is not None else self.resolve_speaker(speaker_id)
+        content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
+            work_audio, orig_sr, index_rate=index_rate
+        )
+        if pitch_shift != 0.0:
+            f0 = np.where(f0 > 1.0, f0 * (2.0 ** (pitch_shift / 12.0)), 0.0)
+
+        # Auto-chunk long waveforms (>20s) via phase-continuous 10s OLA chunks to prevent GPU OOM
+        if streaming or len(f0) > 2000:
+            eff_chunk = chunk_frames if streaming else 1000
+            out = self.streamer.stream_full_features(
+                content,
+                f0,
+                vuv_conf,
+                energy_db,
+                hf_energy_db,
+                sid,
+                chunk_frames=eff_chunk,
+                noise_scale=noise_scale,
+                ref_timbre=ref_timbre,
+            )
+        else:
+            c_t = torch.from_numpy(content).unsqueeze(0).to(self.device)
+            f0_t = torch.from_numpy(f0).unsqueeze(0).to(self.device)
+            vc_t = torch.from_numpy(vuv_conf).unsqueeze(0).to(self.device)
+            e_t = torch.from_numpy(energy_db).unsqueeze(0).to(self.device)
+            hf_t = torch.from_numpy(hf_energy_db).unsqueeze(0).to(self.device)
+            sid_t = torch.tensor([sid], dtype=torch.long, device=self.device)
+            out = self.model(
+                c_t, f0_t, vc_t, e_t, hf_t, sid_t, noise_scale=noise_scale, ref_timbre=ref_timbre
+            )[0, 0].cpu().float().numpy()
+
+        if cleanup_mode != "off" and cleanup_stage in ("output", "both"):
+            out = cleanup_audio(
+                out, self.sr, cleanup_mode, cleanup_strength, cache_dir=self.cache_dir
+            )
+        return np.clip(out, -1.0, 1.0)
+
+    def convert_file(
+        self,
+        input_path: str,
+        output_path: str,
+        speaker_id: Union[int, str] = 0,
+        pitch_shift: float = 0.0,
+        index_rate: float = 0.0,
+        noise_scale: float = 1.0,
+        streaming: bool = False,
+        chunk_frames: int = 8,
+        ref_audio: Optional[str] = None,
+        cleanup_mode: str = "off",
+        cleanup_strength: float = 12.0,
+        cleanup_stage: str = "input",
+        noise_gate_db: float = -100.0,
+        subtype: str = "PCM_16",
+    ) -> str:
+        """Convert an audio file on disk and write the converted waveform to ``output_path``."""
+        wav, sr = sf.read(input_path, dtype="float32")
+        out = self.convert_array(
+            wav,
+            sr,
+            speaker_id=speaker_id,
+            pitch_shift=pitch_shift,
+            index_rate=index_rate,
+            noise_scale=noise_scale,
+            streaming=streaming,
+            chunk_frames=chunk_frames,
+            ref_audio=ref_audio,
+            cleanup_mode=cleanup_mode,
+            cleanup_strength=cleanup_strength,
+            cleanup_stage=cleanup_stage,
+            noise_gate_db=noise_gate_db,
+        )
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        sf.write(output_path, out, self.sr, subtype=subtype)
+        return output_path
+
+    def convert_directory(
+        self,
+        input_dir: str,
+        output_dir: str,
+        output_ext: str = ".wav",
+        **convert_kwargs,
+    ) -> List[str]:
+        """Batch-convert every supported audio file in ``input_dir`` into ``output_dir``."""
+        in_root = os.path.abspath(input_dir)
+        out_root = os.path.abspath(output_dir)
+        os.makedirs(out_root, exist_ok=True)
+        files = sorted(
+            p
+            for p in glob.glob(os.path.join(in_root, "**", "*"), recursive=True)
+            if os.path.isfile(p) and os.path.splitext(p)[1].lower() in AUDIO_EXTS
+        )
+        outputs: List[str] = []
+        ext = output_ext if output_ext.startswith(".") else f".{output_ext}"
+        for src in files:
+            rel = os.path.relpath(src, in_root)
+            stem = os.path.splitext(rel)[0]
+            dst = os.path.join(out_root, f"{stem}{ext}")
+            outputs.append(self.convert_file(src, dst, **convert_kwargs))
+        return outputs

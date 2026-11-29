@@ -1,0 +1,228 @@
+"""Unified command-line interface for standalone HSVC."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import List, Optional
+
+
+def _cmd_infer(args: argparse.Namespace) -> None:
+    from hsvc.pipeline import HSVCPipeline
+
+    pipe = HSVCPipeline(
+        model_path=args.model,
+        device=args.device,
+        embedder_name=args.embedder,
+        rmvpe_path=args.rmvpe_path,
+        index_path=args.index or None,
+        target_sr=args.target_sr,
+        ref_encoder_path=args.ref_encoder or None,
+        cache_dir=args.cache_dir,
+    )
+    if args.list_speakers:
+        speakers = pipe.list_speakers()
+        print(f"Speakers ({len(speakers)}):")
+        for name, sid in speakers[: args.limit]:
+            print(f"  [{sid:4d}] {name}")
+        if len(speakers) > args.limit:
+            print(f"  ... ({len(speakers) - args.limit} more; pass --limit to show more)")
+        return
+
+    if not args.input or not args.output:
+        raise SystemExit("Both --input and --output are required unless --list-speakers is set.")
+
+    convert_kwargs = dict(
+        speaker_id=args.speaker,
+        pitch_shift=args.pitch,
+        index_rate=args.index_rate,
+        noise_scale=args.noise_scale,
+        streaming=args.streaming,
+        chunk_frames=args.chunk_frames,
+        ref_audio=args.ref_audio or None,
+        cleanup_mode=args.cleanup_mode,
+        cleanup_strength=args.cleanup_strength,
+        cleanup_stage=args.cleanup_stage,
+        noise_gate_db=args.noise_gate_db,
+    )
+
+    if os.path.isdir(args.input):
+        outs = pipe.convert_directory(args.input, args.output, **convert_kwargs)
+        print(f"[HSVC] Converted {len(outs)} file(s) -> {os.path.abspath(args.output)}")
+    else:
+        out = pipe.convert_file(args.input, args.output, **convert_kwargs)
+        print(f"[HSVC] Converted ({pipe.sr} Hz) -> {os.path.abspath(out)}")
+
+
+def _cmd_convert_sr(args: argparse.Namespace) -> None:
+    from hsvc.convert import batch_convert_hsvc_checkpoint, convert_hsvc_checkpoint
+
+    if args.out_dir:
+        batch_convert_hsvc_checkpoint(
+            args.input,
+            args.out_dir,
+            rates=args.rates,
+            prefix=args.prefix,
+            fp16=args.fp16,
+            cache_dir=args.cache_dir,
+        )
+    else:
+        if not args.output:
+            raise SystemExit("Provide either --output (single-rate) or --out-dir (batch multi-rate).")
+        saved = convert_hsvc_checkpoint(
+            args.input,
+            args.output,
+            target_sr=args.target_sr,
+            fp16=args.fp16,
+            cache_dir=args.cache_dir,
+        )
+        size_mb = os.path.getsize(saved) / 1e6
+        print(f"[HSVC Convert] Saved {args.target_sr} Hz ({'FP16' if args.fp16 else 'FP32'}, {size_mb:.1f} MB) -> {saved}")
+
+
+def _cmd_download(args: argparse.Namespace) -> None:
+    from hsvc.hub import download_pretrained, download_rmvpe, load_embedder
+
+    if args.model:
+        for variant in args.model:
+            p = download_pretrained(variant, cache_dir=args.cache_dir, force=args.force)
+            print(f"[HSVC] Pretrained ({variant}) -> {p}")
+    if args.rmvpe or args.all:
+        p = download_rmvpe(cache_dir=args.cache_dir, force=args.force)
+        print(f"[HSVC] RMVPE -> {p}")
+    if args.embedder or args.all:
+        emb = args.embedder or "contentvec"
+        load_embedder(emb, cache_dir=args.cache_dir)
+        print(f"[HSVC] Embedder ({emb}) cached and verified.")
+    if not (args.model or args.rmvpe or args.embedder or args.all):
+        p = download_pretrained("v2", cache_dir=args.cache_dir, force=args.force)
+        print(f"[HSVC] Pretrained (v2) -> {p}")
+
+
+def _cmd_info(args: argparse.Namespace) -> None:
+    from hsvc.convert import inspect_checkpoint
+
+    info = inspect_checkpoint(args.checkpoint, cache_dir=args.cache_dir)
+    if args.json:
+        print(json.dumps(info, indent=2))
+        return
+    print(f"HSVC Checkpoint: {info['path']}")
+    print(f"  Architecture : {info['architecture']} ({info['version']})")
+    print(f"  Sample Rate  : {info['sample_rate']} Hz (ref: {info['ref_sample_rate']} Hz, label: {info['sr_label']})")
+    print(f"  Parameters   : {info['params_m']:.2f}M ({info['num_params']:,}) · {', '.join(info['dtypes'])} · {info['size_mb']:.2f} MB")
+    print(f"  Embedder     : {info['embedder_model']} · use_spec_res={info['use_spec_res']}")
+    print(f"  Speakers     : {info['num_named_speakers']} named / {info['num_speaker_slots']} slots")
+    if info["speakers_preview"]:
+        preview = ", ".join(info["speakers_preview"][:12])
+        suffix = f" ... (+{info['num_named_speakers'] - 12})" if info["num_named_speakers"] > 12 else ""
+        print(f"  Sample Spks  : {preview}{suffix}")
+    for key in ("model_name", "epoch", "step", "dataset_length", "creation_date", "author", "info"):
+        if key in info:
+            print(f"  {key:12s} : {info[key]}")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    from hsvc import __version__
+
+    parser = argparse.ArgumentParser(
+        prog="hsvc",
+        description="HSVC — Standalone 48 kHz Harmonic-Spectral Voice Conversion CLI",
+    )
+    parser.add_argument("--version", action="version", version=f"hsvc {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # infer
+    p_inf = sub.add_parser("infer", help="Convert an audio file or directory of files.")
+    p_inf.add_argument("--model", default="v2", help="Local .pth path or pretrained variant ('v2', 'v2-fp16').")
+    p_inf.add_argument("--input", "-i", default="", help="Input audio file or directory.")
+    p_inf.add_argument("--output", "-o", default="", help="Output WAV file or directory.")
+    p_inf.add_argument("--speaker", "-s", default="0", help="Target speaker ID or speaker name.")
+    p_inf.add_argument("--pitch", "-p", type=float, default=0.0, help="Pitch shift in semitones.")
+    p_inf.add_argument("--target-sr", type=int, default=None, help="Zero-shot target sample rate (24000/32000/40000/44100/48000).")
+    p_inf.add_argument("--streaming", action="store_true", help="Use bounded-context phase-continuous streaming.")
+    p_inf.add_argument("--chunk-frames", type=int, default=8, help="Streaming chunk size in 10 ms frames (default: 8 = 80 ms).")
+    p_inf.add_argument("--noise-scale", type=float, default=1.0, help="Aperiodic/breath noise multiplier.")
+    p_inf.add_argument("--index", default="", help="Optional FAISS .index path.")
+    p_inf.add_argument("--index-rate", type=float, default=0.0, help="FAISS retrieval blend ratio [0..1].")
+    p_inf.add_argument("--ref-audio", default="", help="Optional one-shot reference audio clip.")
+    p_inf.add_argument("--ref-encoder", default="", help="Path to HSVCReferenceEncoder .pth sidecar.")
+    p_inf.add_argument("--cleanup-mode", choices=("off", "light", "speech"), default="off", help="Optional denoiser.")
+    p_inf.add_argument("--cleanup-strength", type=float, default=12.0, help="Denoiser attenuation limit in dB [1..30].")
+    p_inf.add_argument("--cleanup-stage", choices=("input", "output", "both"), default="input")
+    p_inf.add_argument("--noise-gate-db", type=float, default=-100.0, help="Soft background noise gate threshold in dB (<= -95 disables).")
+    p_inf.add_argument("--embedder", default="contentvec", help="Speech embedder name or local directory.")
+    p_inf.add_argument("--rmvpe-path", default=None, help="Optional local rmvpe.pt path (auto-downloads if omitted).")
+    p_inf.add_argument("--device", default=None, help="PyTorch device (cuda, cpu, mps).")
+    p_inf.add_argument("--cache-dir", default=None, help="Override HSVC cache directory.")
+    p_inf.add_argument("--list-speakers", action="store_true", help="List available speakers in the checkpoint and exit.")
+    p_inf.add_argument("--limit", type=int, default=40, help="Max speakers to display with --list-speakers.")
+    p_inf.set_defaults(func=_cmd_infer)
+
+    # convert-sr
+    p_conv = sub.add_parser("convert-sr", help="Convert an HSVC checkpoint to another sample rate and/or FP16.")
+    p_conv.add_argument("--input", "-i", required=True, help="Source HSVC .pth checkpoint or pretrained variant.")
+    p_conv.add_argument("--output", "-o", default="", help="Destination .pth file path (single-rate mode).")
+    p_conv.add_argument("--target-sr", type=int, default=48000, help="Target sample rate in Hz (16000..48000).")
+    p_conv.add_argument("--out-dir", default="", help="Output directory for batch multi-rate export.")
+    p_conv.add_argument("--rates", type=int, nargs="+", default=[32000, 40000, 44100, 48000], help="Target rates for --out-dir.")
+    p_conv.add_argument("--prefix", default=None, help="Optional filename prefix for --out-dir.")
+    p_conv.add_argument("--fp16", action="store_true", help="Quantize weights to FP16 (~41 MB).")
+    p_conv.add_argument("--cache-dir", default=None)
+    p_conv.set_defaults(func=_cmd_convert_sr)
+
+    # download
+    p_dl = sub.add_parser("download", help="Download and verify official HSVC weights, RMVPE, and embedders.")
+    p_dl.add_argument("--model", nargs="*", default=None, help="Pretrained variants: v2, v2-fp16, v2-disc.")
+    p_dl.add_argument("--rmvpe", action="store_true", help="Download RMVPE pitch predictor.")
+    p_dl.add_argument("--embedder", default="", help="Download embedder (e.g. contentvec).")
+    p_dl.add_argument("--all", action="store_true", help="Download v2 generator + RMVPE + ContentVec.")
+    p_dl.add_argument("--force", action="store_true", help="Re-download even if already cached.")
+    p_dl.add_argument("--cache-dir", default=None)
+    p_dl.set_defaults(func=_cmd_download)
+
+    # info
+    p_info = sub.add_parser("info", help="Inspect an HSVC .pth checkpoint.")
+    p_info.add_argument("checkpoint", help="Local .pth path or pretrained variant ('v2', 'v2-fp16').")
+    p_info.add_argument("--json", action="store_true", help="Output raw JSON.")
+    p_info.add_argument("--cache-dir", default=None)
+    p_info.set_defaults(func=_cmd_info)
+
+    # Passthrough subcommands for full training / preparation / pretraining CLIs
+    sub.add_parser("train", add_help=False, help="Fine-tune or train an HSVC voice model.")
+    sub.add_parser("prepare", add_help=False, help="Build manifest and extract sharded .npz features.")
+    sub.add_parser("pretrain", add_help=False, help="Run multi-speaker/multilingual base pretraining.")
+
+    return parser
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] in ("train", "prepare", "pretrain"):
+        cmd, rest = raw_argv[0], raw_argv[1:]
+        if cmd == "train":
+            from hsvc.train import main as train_main
+
+            train_main(rest)
+            return
+        if cmd == "prepare":
+            from hsvc.prepare_pretrain import main as prepare_main
+
+            prepare_main(rest)
+            return
+        if cmd == "pretrain":
+            from hsvc.pretrain import main as pretrain_main
+
+            pretrain_main(rest)
+            return
+
+    parser = build_parser()
+    args = parser.parse_args(raw_argv)
+    if args.command == "download" and args.all and not args.model:
+        args.model = ["v2"]
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
