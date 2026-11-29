@@ -22,7 +22,7 @@
 \usepackage{subcaption}
 \usepackage{xcolor}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc,shadows}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 \usepackage{enumitem}
@@ -32,12 +32,12 @@
 \usepackage[colorlinks=true,linkcolor=hsvcblue,citecolor=hsvcblue,urlcolor=hsvcblue]{hyperref}
 \usepackage[nameinlink,noabbrev]{cleveref}
 
-% --- Color Palette (for Architecture Diagram & Subtle Links) ---
-\definecolor{hsvcblue}{RGB}{12, 74, 132}
-\definecolor{hsvcteal}{RGB}{0, 128, 108}
-\definecolor{hsvcorange}{RGB}{196, 86, 16}
-\definecolor{hsvcslate}{RGB}{55, 65, 81}
-\definecolor{hsvclight}{RGB}{244, 247, 251}
+% --- Unified Publication Color Palette (matches matplotlib figures) ---
+\definecolor{hsvcblue}{RGB}{27, 79, 114}
+\definecolor{hsvcteal}{RGB}{14, 138, 125}
+\definecolor{hsvcorange}{RGB}{217, 95, 2}
+\definecolor{hsvcslate}{RGB}{51, 65, 85}
+\definecolor{hsvclight}{RGB}{248, 250, 252}
 
 % --- arXiv Template Header & Metadata (same public arxiv.sty as Fish-Speech) ---
 \renewcommand{\headeright}{Technical Report}
@@ -163,45 +163,73 @@ Given an input audio waveform at arbitrary sampling rate, HSVC extracts five 100
 \resizebox{\textwidth}{!}{%
 \begin{tikzpicture}[
   font=\sffamily\footnotesize,
-  box/.style={draw=hsvcblue, fill=hsvclight, rounded corners=3pt, thick, align=center, inner sep=5pt, minimum height=0.92cm},
-  dspbox/.style={draw=hsvcteal, fill=hsvcteal!8, rounded corners=3pt, thick, align=center, inner sep=5pt, minimum height=0.95cm},
-  spkbox/.style={draw=hsvcorange, fill=hsvcorange!9, rounded corners=3pt, thick, align=center, inner sep=5pt, minimum height=0.92cm},
-  outbox/.style={draw=hsvcblue, fill=hsvcblue!12, rounded corners=3pt, thick, align=center, inner sep=5pt, minimum height=0.95cm},
-  arr/.style={-{Stealth[length=2.1mm,width=1.5mm]}, thick, color=hsvcslate},
-  darr/.style={-{Stealth[length=2.0mm,width=1.4mm]}, thick, dashed, color=hsvcorange}
+  shd/.style={drop shadow={shadow xshift=0.8pt, shadow yshift=-1.1pt, opacity=0.12, fill=hsvcslate}},
+  inp/.style={draw=hsvcslate!70, fill=white, rounded corners=8pt, line width=0.85pt, align=center, inner sep=5pt, minimum height=0.88cm, shd},
+  inpspk/.style={draw=hsvcorange!85, fill=hsvcorange!6, rounded corners=8pt, line width=0.85pt, align=center, inner sep=5pt, minimum height=0.88cm, shd},
+  box/.style={draw=hsvcblue!90, fill=white, rounded corners=4pt, line width=0.95pt, align=center, inner sep=5.5pt, minimum height=0.96cm, shd},
+  nnbox/.style={draw=hsvcblue, fill=hsvcblue!7, rounded corners=4pt, line width=1.0pt, align=center, inner sep=5.5pt, minimum height=1.18cm, shd},
+  dspbox/.style={draw=hsvcteal, fill=white, rounded corners=4pt, line width=1.0pt, align=center, inner sep=5.5pt, minimum height=1.18cm, shd},
+  spkbox/.style={draw=hsvcorange, fill=hsvcorange!8, rounded corners=4pt, line width=0.95pt, align=center, inner sep=5.5pt, minimum height=0.96cm, shd},
+  outbox/.style={draw=hsvcblue, fill=hsvcblue!13, rounded corners=4pt, line width=1.1pt, align=center, inner sep=5.5pt, minimum height=1.18cm, shd},
+  gate/.style={draw=hsvcteal!90, fill=hsvcteal!12, rounded corners=6pt, line width=0.6pt, font=\sffamily\tiny\bfseries, text=hsvcteal!90!black, inner xsep=3.5pt, inner ysep=1.5pt},
+  arr/.style={-{Stealth[length=2.2mm,width=1.5mm]}, line width=0.95pt, color=hsvcslate, rounded corners=3pt},
+  hop/.style={preaction={draw=white, line width=3.2pt}, -{Stealth[length=2.2mm,width=1.5mm]}, line width=0.95pt, color=hsvcslate, rounded corners=3pt},
+  darr/.style={-{Stealth[length=2.0mm,width=1.4mm]}, line width=0.9pt, dashed, color=hsvcorange, rounded corners=3pt},
+  tarr/.style={-{Stealth[length=2.2mm,width=1.5mm]}, line width=0.95pt, color=hsvcteal!90!black, rounded corners=3pt}
 ]
 
 % Column 1: Inputs (x = 0)
-\node[box, minimum width=3.1cm] (cv) at (0, 2.0) {\textbf{ContentVec (50$\to$100\,Hz)}\\$\bm{C} \in \R^{T\times 768}$};
-\node[box, minimum width=3.1cm] (pros) at (0, 0.3) {\textbf{Prosody Controls (100\,Hz)}\\$f_0,\, v_{\mathrm{conf}},\, E_{\mathrm{dB}},\, E_{\mathrm{hf}}$};
-\node[spkbox, minimum width=3.1cm] (spk) at (0, -1.4) {\textbf{Target Speaker $s$}\\(or 1-Shot Ref.\ Encoder)};
+\node[inp, minimum width=3.25cm] (cv) at (0, 2.25) {\textbf{ContentVec} {\scriptsize (50$\to$100\,Hz)}\\$\bm{C} \in \R^{T\times 768}$};
+\node[inp, minimum width=3.25cm] (pros) at (0, 0.45) {\textbf{Prosody Controls} {\scriptsize (100\,Hz)}\\$f_0,\, v_{\mathrm{conf}},\, E_{\mathrm{dB}},\, E_{\mathrm{hf}}$};
+\node[inpspk, minimum width=3.25cm] (spk) at (0, -1.35) {\textbf{Target Speaker $s$}\\{\scriptsize (or 1-Shot Ref.\ Encoder)}};
 
-% Column 2: Frontends (x = 4.1)
-\node[box, minimum width=3.1cm] (bneck) at (4.1, 2.0) {\textbf{GRL Content Bottleneck}\\$768 \to 256 \to 384$\\{\scriptsize (Frozen on Fine-Tune)}};
-\node[box, minimum width=3.1cm] (pfront) at (4.1, 0.3) {\textbf{19-d Prosody Frontend}\\Fourier $F_0$ + Energy + $g_{\mathrm{sil}}$};
-\node[spkbox, minimum width=3.1cm] (tbank) at (4.1, -1.4) {\textbf{Neural Timbre Bank}\\$\bm{g}_s \in \R^{256}$ + 16 Prototypes\\{\scriptsize (4-Head Cross-Attn)}};
+% Column 2: Frontends (x = 4.35)
+\node[box, minimum width=3.35cm] (bneck) at (4.35, 2.25) {\textbf{GRL Content Bottleneck}\\$768 \to 256 \to 384$\\{\scriptsize\color{hsvcslate} Frozen on Fine-Tune}};
+\node[box, minimum width=3.35cm] (pfront) at (4.35, 0.45) {\textbf{19-d Prosody Frontend}\\6-Octave $F_0$ + Energy\\{\scriptsize\color{hsvcteal!90!black} Silence Gate $g_{\mathrm{sil}}(E)$}};
+\node[spkbox, minimum width=3.35cm] (tbank) at (4.35, -1.35) {\textbf{Neural Timbre Bank}\\$\bm{g}_s \in \R^{256}$ + 16 Prototypes\\{\scriptsize\color{hsvcorange!85!black} 4-Head Cross-Attention}};
 
-% Column 3: 100Hz Backbone & Source (x = 8.4)
-\node[box, minimum width=3.3cm, minimum height=1.15cm] (enc1d) at (8.4, 1.15) {\textbf{100\,Hz ConvNeXt-FiLM}\\8 Blocks ($k=7$, dil $1,2,4,8$)\\{\scriptsize Lookahead = 20\,ms}};
-\node[dspbox, minimum width=3.3cm, minimum height=1.15cm] (src) at (8.4, -2.55) {\textbf{Bandlimited Source}\\Aligned + 7-Class Scattered\\+ $g_{\mathrm{sil}}$-Gated Glottal Noise};
+% Column 3: 100Hz Backbone & Source (x = 9.05)
+\node[nnbox, minimum width=3.45cm] (enc1d) at (9.05, 1.35) {\textbf{100\,Hz ConvNeXt-FiLM}\\8 Blocks ($k=7$, dil $1,2,4,8$)\\{\scriptsize\color{hsvcblue} Lookahead = 20\,ms}};
+\node[dspbox, minimum width=3.45cm] (src) at (9.05, -2.75) {\textbf{Bandlimited Source}\\Aligned + 7-Class Scattered\\+ Glottal Noise {\scriptsize ($\mathcal{O}(C)$)}};
+\node[gate] at ([xshift=-2pt,yshift=2pt]src.north east) {$\times\,g_{\mathrm{sil}}$};
 
-% Column 4: 200Hz Backbone, 2D Refiner & STFT (x = 12.6)
-\node[box, minimum width=3.1cm, minimum height=1.05cm] (spec2d) at (12.6, 3.05) {\textbf{FreqCoord 2D Refiner}\\4 $\times$ 2D ConvNeXt-GLU\\{\scriptsize 128 ERB + Lin/Log Coords}};
-\node[box, minimum width=3.1cm, minimum height=1.15cm] (dec1d) at (12.6, 1.15) {\textbf{200\,Hz Sub-Frame}\\4 Blocks ($k=5$, dil $1,2$)\\{\scriptsize 5\,ms Hop, Lookahead = 5\,ms}};
-\node[dspbox, minimum width=3.1cm, minimum height=1.15cm] (stft) at (12.6, -2.55) {\textbf{2048-pt STFT Analysis}\\5\,ms Hop, 20\,ms Hann\\$\bm{X}_{\mathrm{harm}}\,(2),\;\bm{X}_{\mathrm{noise}}\,(3)$};
+% Column 4: 200Hz Backbone, 2D Refiner & STFT (x = 13.55)
+\node[nnbox, minimum width=3.45cm, minimum height=1.12cm] (spec2d) at (13.55, 3.35) {\textbf{FreqCoord 2D Refiner}\\4 $\times$ 2D ConvNeXt-GLU\\{\scriptsize\color{hsvcblue} 128 ERB + Lin/Log Coords}};
+\node[nnbox, minimum width=3.45cm] (dec1d) at (13.55, 1.35) {\textbf{200\,Hz Sub-Frame}\\4 Blocks ($k=5$, dil $1,2$)\\{\scriptsize\color{hsvcblue} 5\,ms Hop, Lookahead = 5\,ms}};
+\node[dspbox, minimum width=3.45cm] (stft) at (13.55, -2.75) {\textbf{2048-pt STFT Analysis}\\5\,ms Hop, 20\,ms Hann\\$\bm{X}_{\mathrm{harm}}\,(2),\;\bm{X}_{\mathrm{noise}}\,(3)$};
 
-% Column 5: Filter Projection & iSTFT (x = 18.0)
-\node[dspbox, minimum width=3.3cm, minimum height=1.35cm] (filt) at (18.0, 1.15) {\textbf{256-Band ERB Filtering}\\Linear Min-Phase $\bm{W}_{\min}$\\Complex Harm.\ + Noise\\{\scriptsize \texttt{use\_spec\_res=False}}};
-\node[outbox, minimum width=3.3cm, minimum height=1.15cm] (istft) at (18.0, -2.55) {\textbf{Silence-Gated iSTFT}\\$(\bm{S}_h + \bm{S}_n)\cdot g_{\mathrm{sil}}$\\$\hat{\bm{y}} = \tanh(\iSTFT)\cdot g_{\mathrm{sil}}$};
+% Column 5: Filter Projection & iSTFT (x = 19.15)
+\node[dspbox, minimum width=3.65cm, minimum height=1.38cm] (filt) at (19.15, 1.35) {\textbf{256-Band ERB Filtering}\\Linear Min-Phase $\bm{W}_{\min}$\\Complex Harm.\ + Noise\\{\scriptsize\color{hsvcteal!90!black}\texttt{use\_spec\_res=False}}};
+\node[gate] at ([xshift=-2pt,yshift=2pt]filt.south east) {$\times\,g_{\mathrm{sil}}$};
 
-% Background DSP Zone with dedicated bottom margin for label
+\node[outbox, minimum width=3.65cm] (istft) at (19.15, -2.75) {\textbf{Silence-Gated iSTFT}\\$\hat{\bm{y}} = \tanh(\iSTFT(\bm{S}_{\mathrm{tot}}))\cdot g_{\mathrm{sil}}$\\{\scriptsize\color{hsvcblue} Universal 24--48\,kHz Output}};
+\node[gate] at ([xshift=-2pt,yshift=2pt]istft.north east) {$\times\,g_{\mathrm{sil}}$};
+
+% Background Stage Zones
 \begin{scope}[on background layer]
-  \node[draw=hsvcteal!45, dashed, rounded corners=5pt, fill=hsvcteal!3,
-        inner xsep=10pt, inner ysep=14pt, yshift=-0.22cm,
+  % Stage I: Conditioning & Timbre
+  \node[draw=hsvcslate!30, fill=hsvclight, rounded corners=6pt, line width=0.7pt,
+        inner xsep=9pt, inner ysep=13pt, yshift=0.14cm,
+        fit=(bneck)(pfront)(tbank)] (zone1) {};
+  \node[anchor=north west, font=\sffamily\scriptsize\bfseries, color=hsvcslate]
+        at ([xshift=6pt,yshift=-3pt]zone1.north west)
+        {I. Conditioning \& Timbre (100\,Hz)};
+
+  % Stage II: Neural Spectral Backbone
+  \node[draw=hsvcblue!30, fill=hsvcblue!3, rounded corners=6pt, line width=0.7pt,
+        inner xsep=11pt, inner ysep=13pt, yshift=0.12cm,
+        fit=(enc1d)(dec1d)(spec2d)] (zone2) {};
+  \node[anchor=north west, font=\sffamily\scriptsize\bfseries, color=hsvcblue]
+        at ([xshift=6pt,yshift=-3pt]zone2.north west)
+        {II. Bounded-Lookahead Backbone ($\le 30$\,ms)};
+
+  % Stage III: Differentiable Harmonic-Spectral DSP
+  \node[draw=hsvcteal!45, dashed, fill=hsvcteal!4, rounded corners=6pt, line width=0.8pt,
+        inner xsep=11pt, inner ysep=15pt, yshift=-0.16cm,
         fit=(src)(stft)(filt)(istft)] (dspzone) {};
-  \node[anchor=south east, font=\sffamily\scriptsize\itshape, color=hsvcteal!85!black]
-        at ([xshift=-5pt,yshift=2pt]dspzone.south east)
-        {Differentiable Harmonic-Spectral DSP Synthesis ($\Delta f = 23.4375$\,Hz)};
+  \node[anchor=south west, font=\sffamily\scriptsize\bfseries, color=hsvcteal!90!black]
+        at ([xshift=7pt,yshift=3pt]dspzone.south west)
+        {III. Differentiable Harmonic-Spectral DSP Synthesis ($\Delta f = 23.4375$\,Hz $\cdot$ Zero Transposed Conv $\cdot$ Triple $g_{\mathrm{sil}}$ Gate)};
 \end{scope}
 
 % Inputs -> Frontends
@@ -209,37 +237,38 @@ Given an input audio waveform at arbitrary sampling rate, HSVC extracts five 100
 \draw[arr] (pros.east) -- (pfront.west);
 \draw[arr] (spk.east) -- (tbank.west);
 
-% Frontends -> 100Hz Encoder (clean vertical bus at x=6.15)
-\draw[arr] (bneck.east) -- (6.15, 2.0) |- ([yshift=0.28cm]enc1d.west);
-\draw[arr] (pfront.east) -- (6.15, 0.3) |- (enc1d.west);
-\draw[darr] (tbank.east) -- (6.35, -1.4) |- ([yshift=-0.28cm]enc1d.west);
+% Frontends -> 100Hz Encoder
+\draw[arr] (bneck.east) -- (6.65, 2.25) |- ([yshift=0.28cm]enc1d.west);
+\draw[arr] (pfront.east) -- (6.65, 0.45) |- (enc1d.west);
+\draw[darr] (tbank.east) -- (6.85, -1.35) |- ([yshift=-0.28cm]enc1d.west);
 
-% Prosody -> Bandlimited Source (clean lower-left route at x=4.1 -> down to y=-2.55)
-\draw[arr] ([xshift=0.9cm]pfront.south) -- ++(0,-0.45) -| (6.05, -2.55) -- (src.west);
+% Prosody -> Bandlimited Source
+\draw[tarr] ([xshift=0.85cm]pfront.south) -- ++(0,-0.45) -| (6.50, -2.75) -- (src.west);
 
-% Speaker FiLM bus cleanly routed along y = -0.55 corridor (between neural top and DSP bottom!)
-\draw[darr] (6.35, -0.55) -- node[pos=0.48, above, font=\sffamily\scriptsize, color=hsvcorange]{Speaker FiLM $\bm{g}_s$} (12.6, -0.55) -- (dec1d.south);
-\draw[darr] (8.4, -0.55) -- (enc1d.south);
-\draw[darr] (10.55, -0.55) |- (spec2d.west);
+% Speaker FiLM Bus along y = -0.50 corridor
+\draw[darr] (6.85, -0.50) -- node[pos=0.48, above=1pt, font=\sffamily\scriptsize\bfseries, color=hsvcorange]{Speaker FiLM $\bm{g}_s$} (13.55, -0.50) -- (dec1d.south);
+\draw[darr] (9.05, -0.50) -- (enc1d.south);
+\draw[darr] (11.30, -0.50) |- (spec2d.west);
+
+% Source -> STFT -> Filtering & 2D Refiner (drawn BEFORE 1D Head so 1D Head hops cleanly over it)
+\draw[tarr] (src.east) -- (stft.west);
+\draw[tarr] (stft.north) -- (13.55, -1.35) -| ([xshift=-0.75cm]filt.south);
+\draw[tarr] (16.00, -1.35) -- (16.00, 2.38) -| ([xshift=0.85cm]spec2d.south);
+\node[font=\sffamily\scriptsize\bfseries, color=hsvcteal!90!black, rotate=90, fill=white, inner sep=1.5pt]
+      at (16.00, -0.05) {Source $\log|\STFT|$};
 
 % Neural Backbone Flow
 \draw[arr] (enc1d.east) -- (dec1d.west);
 \draw[arr] (dec1d.north) -- (spec2d.south);
-\draw[arr] (dec1d.east) -- node[pos=0.68, above=2pt, font=\sffamily\scriptsize]{1D Head} (filt.west);
-\draw[arr] (spec2d.east) -| node[pos=0.25, above, font=\sffamily\scriptsize]{2D Head} (filt.north);
-
-% Source -> STFT -> Filtering & 2D Refiner (routed cleanly at x=14.85 corridor)
-\draw[arr] (src.east) -- (stft.west);
-\draw[arr] (stft.north) -- (12.6, -1.25) -| ([xshift=-0.70cm]filt.south);
-\draw[arr] (14.85, -1.25) -- (14.85, 2.18) -| ([xshift=0.85cm]spec2d.south);
-\node[font=\sffamily\scriptsize, color=hsvcteal!85!black, rotate=90, fill=white, inner sep=1pt] at (14.85, -0.10) {Source $\log|\STFT|$};
+\draw[hop] (dec1d.east) -- node[pos=0.68, above=2.5pt, font=\sffamily\scriptsize\bfseries, color=hsvcblue]{1D Head} (filt.west);
+\draw[arr] (spec2d.east) -| node[pos=0.28, above=2pt, font=\sffamily\scriptsize\bfseries, color=hsvcblue]{2D Head} (filt.north);
 
 % Filtering -> iSTFT
-\draw[arr] (filt.south) -- (istft.north);
+\draw[tarr] (filt.south) -- node[right=3pt, font=\sffamily\scriptsize, color=hsvcteal!90!black]{$(\bm{S}_h + \bm{S}_n)\cdot g_{\mathrm{sil}}$} (istft.north);
 
 \end{tikzpicture}%
 }
-\caption{End-to-end architecture of \textbf{HSVC}. Linguistic content and continuous prosody fuse with per-speaker prototypes in a bounded-lookahead ConvNeXt-FiLM backbone, predicting 256-band minimum-phase harmonic and complex aperiodic filters applied directly in the 2048-point STFT domain to alias-free closed-form excitations. No transposed convolutions or additive STFT residuals are used.}
+\caption{End-to-end architecture of \textbf{HSVC}. Linguistic content and continuous prosody fuse with per-speaker prototypes in a bounded-lookahead ConvNeXt-FiLM backbone (Stage II), predicting 256-band minimum-phase harmonic and complex aperiodic filters applied directly in the 2048-point STFT domain to alias-free closed-form excitations (Stage III). Three multiplicative silence gates ($\times\,g_{\mathrm{sil}}$) and strictly source-modulated synthesis (\texttt{use\_spec\_res=False}) eliminate transposed-convolution aliasing, 200\,Hz STFT comb artifacts, and silence hiss.}
 \label{fig:architecture}
 \end{figure}
 
@@ -519,13 +548,13 @@ making every harmonic's physical amplitude strictly invariant to $f_s$. For whit
 Thus both harmonic and aperiodic spectral energy densities below $f_s/2$ are invariant to $f_s$ without retraining.
 \end{proof}
 
-\Cref{fig:multi-sr} and \Cref{tab:multi-sr} empirically validate Theorem~\ref{thm:multisr} on the released \texttt{HSVC-Base-48k\_v2\_21M} checkpoint across five sampling rates: zero-shot sub-Nyquist Welch PSD correlation exceeds $0.994$ and full-band RMS deviation stays within $\pm 0.16$\,dB all the way down to 24\,kHz while throughput increases from $168.7\times$ to $194.9\times$\,RT.
+\Cref{fig:multi-sr} and \Cref{tab:multi-sr} empirically validate Theorem~\ref{thm:multisr} on the released \texttt{HSVC-Base-48k\_v2\_21M} checkpoint across five sampling rates: zero-shot sub-Nyquist Welch PSD correlation exceeds $0.994$ and full-band RMS deviation stays within $\pm 0.16$\,dB all the way down to 24\,kHz while throughput increases from $168.8\times$ to $194.2\times$\,RT.
 
 % --- FIGURE 3: UNIVERSAL MULTI-SR ---
 \begin{figure}[t]
   \centering
   \includegraphics[width=0.96\textwidth]{figures/fig_multi_sr.pdf}
-  \caption{\textbf{Empirical verification of Theorem~\ref{thm:multisr} (Universal Multi-Sample-Rate Invariance)} using the single \texttt{HSVC-Base-48k\_v2\_21M} checkpoint with zero retraining. (a) Overlaid Welch power spectral densities across 24, 32, 40, 44.1, and 48\,kHz align almost identically up to each rate's Nyquist cutoff. (b) Zero-shot RMS error remains within $\le 0.16$\,dB while generator speed scales up to $195\times$\,RT on an RTX 3060 Ti.}
+  \caption{\textbf{Empirical verification of Theorem~\ref{thm:multisr} (Universal Multi-Sample-Rate Invariance)} using the single \texttt{HSVC-Base-48k\_v2\_21M} checkpoint with zero retraining. (a) Overlaid Welch power spectral densities across 24, 32, 40, 44.1, and 48\,kHz align almost identically up to each rate's Nyquist cutoff. (b) Zero-shot RMS error remains within $\le 0.16$\,dB while generator speed scales up to $194\times$\,RT on an RTX 3060 Ti.}
   \label{fig:multi-sr}
 \end{figure}
 
@@ -539,11 +568,11 @@ Thus both harmonic and aperiodic spectral energy densities below $f_s/2$ are inv
 \toprule
 \textbf{Target SR} & $N_{\mathrm{FFT}}$ & $H_{\mathrm{dec}}$ & \textbf{Bins} & $\Delta f$ (Hz) & $\Delta\mathrm{RMS}$ Full (dB) & $\Delta\mathrm{RMS}$ Harm (dB) & \textbf{PSD $r$ ($\uparrow$)} & \textbf{Speed ($\times$RT)} \\
 \midrule
-48,000\,Hz & 2048 & 240 & 1025 & 23.4375 & $+0.000$ & $+0.000$ & 1.0000 & $168.7\times$ \\
-44,100\,Hz & 1882 & 220 & 942  & 23.4325 & $-0.020$ & $-0.044$ & 0.9978 & $169.9\times$ \\
-40,000\,Hz & 1706 & 200 & 854  & 23.4467 & $-0.054$ & $-0.077$ & 0.9978 & $174.7\times$ \\
-32,000\,Hz & 1366 & 160 & 684  & 23.4261 & $-0.131$ & $-0.135$ & 0.9959 & $183.2\times$ \\
-24,000\,Hz & 1024 & 120 & 513  & 23.4375 & $-0.160$ & $-0.197$ & 0.9940 & $194.9\times$ \\
+48,000\,Hz & 2048 & 240 & 1025 & 23.4375 & $+0.000$ & $+0.000$ & 1.0000 & $168.8\times$ \\
+44,100\,Hz & 1882 & 220 & 942  & 23.4325 & $-0.020$ & $-0.044$ & 0.9978 & $170.0\times$ \\
+40,000\,Hz & 1706 & 200 & 854  & 23.4467 & $-0.054$ & $-0.077$ & 0.9978 & $175.1\times$ \\
+32,000\,Hz & 1366 & 160 & 684  & 23.4261 & $-0.131$ & $-0.135$ & 0.9959 & $183.3\times$ \\
+24,000\,Hz & 1024 & 120 & 513  & 23.4375 & $-0.160$ & $-0.197$ & 0.9940 & $194.2\times$ \\
 \bottomrule
 \end{tabular}%
 }
