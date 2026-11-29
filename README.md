@@ -228,6 +228,21 @@ Hosted at [IAHispano/HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC
 
 ---
 
+## Technical Report & Citation
+
+A full arXiv-ready LaTeX technical report with formal mathematical proofs, signal-processing derivations, ablation tables, and reproducible benchmarks is included in [`paper/`](paper/) ([`HSVC_Technical_Report.pdf`](paper/HSVC_Technical_Report.pdf) and [`arxiv_submission.tar.gz`](paper/arxiv_submission.tar.gz)):
+
+```bibtex
+@misc{aznar2026hsvc,
+  title={HSVC: Harmonic-Spectral Voice Conversion for Real-Time Universal Multi-Sample-Rate 48 kHz Synthesis},
+  author={Aznar, Pascal},
+  year={2026},
+  howpublished={AI Hispano Technical Report, \url{https://github.com/IAHispano/HSVC}}
+}
+```
+
+---
+
 ## Related Projects
 
 - **Applio**: [IAHispano/Applio](https://github.com/IAHispano/Applio) — WebUI & Realtime voice conversion studio integrating HSVC alongside RVC v2.
