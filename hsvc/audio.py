@@ -139,6 +139,65 @@ def compute_energy_100hz_torch(
     return energy_db, hf_energy_db
 
 
+@torch.no_grad()
+def clean_hsvc_controls(
+    f0_100hz: torch.Tensor,
+    vuv_conf: torch.Tensor,
+    energy_db: torch.Tensor,
+    hf_energy_db: torch.Tensor,
+    min_voiced_frames: int = 3,
+    calibrate_quiet: bool = True,
+) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Clean 100 Hz HSVC control curves to eliminate noise-floor F0 thumps, clicks, and gate chatter.
+
+    1. Gently lifts severely quiet recordings (p98 in [-68, -26] dBFS with >12 dB vocal dynamic range)
+       so active speech/singing clears HSVC's -64 dBFS silence gate without boosting flat static noise.
+    2. Suppresses spurious F0/VUV detections on background room tone, mic rumble, and faint stem bleed
+       (below ``clamp(p98 - 34 dB, -58, -42)`` dBFS, or low-confidence RMVPE salience near the floor).
+    3. Removes isolated 1..2 frame (<= 20 ms) voiced F0 blips that otherwise fire short glottal thumps.
+
+    Returns:
+        Tuple[f0, vuv_conf, energy_db, hf_energy_db, voice_floor_db]
+    """
+    f0 = f0_100hz.float().clone()
+    vuv = vuv_conf.float().clamp(0.0, 1.0).clone()
+    e_db = energy_db.float().clone()
+    hf_db = hf_energy_db.float().clone()
+    T = f0.shape[-1]
+
+    if calibrate_quiet and T >= 16:
+        p98 = torch.quantile(e_db, 0.98, dim=-1, keepdim=True)
+        p10 = torch.quantile(e_db, 0.10, dim=-1, keepdim=True)
+        quiet_voice = (p98 < -26.0) & (p98 > -68.0) & ((p98 - p10) > 12.0)
+        gain_db = torch.where(quiet_voice, (-18.0 - p98).clamp(0.0, 42.0), torch.zeros_like(p98))
+        e_db = e_db + gain_db
+        hf_db = hf_db + gain_db
+
+    if T >= 8:
+        active_peak = torch.quantile(e_db, 0.98, dim=-1, keepdim=True)
+    else:
+        active_peak = e_db.amax(dim=-1, keepdim=True)
+    voice_floor_db = (active_peak - 34.0).clamp(min=-58.0, max=-42.0)
+
+    # Gate out spurious F0 hallucinations in background room noise / faint bleed
+    low_e = e_db < voice_floor_db
+    weak_near_floor = (e_db < (voice_floor_db + 8.0)) & (vuv < 0.20)
+    suppress = low_e | weak_near_floor
+    f0 = torch.where(suppress, torch.zeros_like(f0), f0)
+    vuv = torch.where(suppress, torch.zeros_like(vuv), vuv)
+
+    # Morphological opening: remove isolated <= (min_voiced_frames - 1) frame voiced F0 blips
+    k = int(min_voiced_frames)
+    if k >= 2 and T >= k:
+        voiced = (f0 > 1.0).float().unsqueeze(1)
+        runs = (F.avg_pool1d(voiced, kernel_size=k, stride=1) > (1.0 - 1e-4)).float()
+        keep = F.max_pool1d(F.pad(runs, (k - 1, k - 1)), kernel_size=k, stride=1).squeeze(1) > 0.5
+        f0 = torch.where(keep, f0, torch.zeros_like(f0))
+        vuv = torch.where(keep, vuv, torch.zeros_like(vuv))
+
+    return f0, vuv, e_db, hf_db, voice_floor_db
+
+
 def apply_soft_noise_gate(
     audio: np.ndarray,
     sample_rate: int,

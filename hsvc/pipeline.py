@@ -12,7 +12,7 @@ import soxr
 import torch
 import torch.nn.functional as F
 
-from hsvc.audio import apply_soft_noise_gate, cleanup_audio, compute_energy_100hz_torch
+from hsvc.audio import apply_soft_noise_gate, clean_hsvc_controls, cleanup_audio, compute_energy_100hz_torch
 from hsvc.hub import download_rmvpe, load_embedder, resolve_model_path
 from hsvc.model import HSVCGenerator
 from hsvc.predictors.rmvpe import RMVPE0Predictor
@@ -175,14 +175,29 @@ class HSVCPipeline:
         f0 = _fit(f0)
         vuv_conf = _fit(vuv_conf)
 
-        c50 = self.contentvec(audio_t)["last_hidden_state"][0].float().cpu().numpy()
+        c50_raw = self.contentvec(audio_t)["last_hidden_state"][0].float().cpu().numpy()
+        c50 = c50_raw
         if index_rate > 0.0 and self.faiss_index is not None:
-            c50 = self._apply_index_retrieval(c50, index_rate=index_rate)
+            c50 = self._apply_index_retrieval(c50_raw, index_rate=index_rate)
         c50_t = torch.from_numpy(c50).T.unsqueeze(0)
         content = F.interpolate(c50_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
 
         wav_sr_t = torch.from_numpy(wav_sr).to(self.device).unsqueeze(0)
         e_t, hf_t = compute_energy_100hz_torch(wav_sr_t, self.sr, n_frames)
+        f0_t = torch.from_numpy(f0).to(self.device).unsqueeze(0)
+        vuv_t = torch.from_numpy(vuv_conf).to(self.device).unsqueeze(0)
+        f0_t, vuv_t, e_t, hf_t, voice_floor_db = clean_hsvc_controls(f0_t, vuv_t, e_t, hf_t)
+
+        # Protect low-energy unvoiced frames (room noise / pauses) from FAISS consonant hallucinations
+        if index_rate > 0.0 and self.faiss_index is not None:
+            c50_raw_t = torch.from_numpy(c50_raw).T.unsqueeze(0)
+            content_raw = F.interpolate(c50_raw_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
+            unv_keep = torch.sigmoid((e_t - (voice_floor_db + 6.0)) / 3.0)
+            keep_mask = torch.where(f0_t > 1.0, torch.ones_like(unv_keep), unv_keep)[0].cpu().numpy()[:, None]
+            content = (content * keep_mask + content_raw * (1.0 - keep_mask)).astype(np.float32)
+
+        f0 = f0_t[0].cpu().numpy()
+        vuv_conf = vuv_t[0].cpu().numpy()
         energy_db = e_t[0].cpu().numpy()
         hf_energy_db = hf_t[0].cpu().numpy()
 
