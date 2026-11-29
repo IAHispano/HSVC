@@ -125,7 +125,7 @@ Open-source voice conversion (VC) and singing voice conversion (SVC) remain heav
 
 We present \textbf{HSVC} (\emph{Harmonic-Spectral Voice Conversion}), a compact 21.33M-parameter, real-time-capable 48\,kHz voice conversion architecture operating directly in the harmonic-spectral Short-Time Fourier Transform (STFT) domain without transposed convolutions. HSVC integrates six mathematically grounded mechanisms: (1) an exact $\mathcal{O}(C)$ closed-form raised-cosine bandlimited harmonic pulse synthesizer with 7-class golden-ratio residue phase scattering ($-3.63$\,dB crest-factor reduction at identical RMS and provably zero Nyquist aliasing); (2) a precomputed linear minimum-phase real-cepstrum Equivalent Rectangular Bandwidth (ERB) filter basis requiring zero per-frame Hilbert FFTs; (3) strictly source-modulated synthesis (\texttt{use\_spec\_res=False}) with triple multiplicative energy gating, provably eliminating $200$\,Hz stationary STFT comb artifacts and achieving a $-240.0$\,dBFS pure digital silence floor ($-108.5$ to $-120.7$\,dBFS in live streaming); (4) a differentiable \emph{Neural Timbre Memory Bank} of 16 phoneme- and register-aware prototypes per speaker alongside a one-shot reference encoder; (5) \emph{Universal Multi-Sample-Rate Invariance} via constant-Hz bin-spacing prefix slicing ($\Delta f = 23.4375$\,Hz) and $\sqrt{f_s / f_{\mathrm{ref}}}$ source density scaling, enabling a single 48\,kHz checkpoint to adapt zero-shot across 24, 32, 40, 44.1, and 48\,kHz within $\pm 0.16$\,dB RMS ($r \ge 0.994$ sub-Nyquist PSD correlation); and (6) a 756-hour, 15-language, 9-phonetic-family native fullband lossless FLAC pretraining recipe using XLS-R temperature sampling, utterance-level gradient reversal, SpecAugment-hardened speaker critics, and a hinged frozen ContentVec phonetic anchor.
 
-Evaluated on consumer hardware (NVIDIA RTX 3060 Ti, 8\,GB VRAM) across 2,430 runs on 9 strictly disjoint unseen speech and singing corpora under 5 acoustic conditions and a 3-track controlled fine-tuning showdown against RVC v2, HSVC achieves 1.9--2.0$\times$ faster fine-tuning, $\sim$1.4\,GB lower peak VRAM, 26--36\% lower multi-resolution STFT error, 2.0--3.9$\times$ lower 10\,ms RMS dynamics error, 16.7\,ms end-to-end live streaming latency, and lossless FP16 compression (42.7\,MB, 57.67\,dB SNR). All code, standalone package (\texttt{hsvc}), pretrained weights, and benchmark scripts are released open source.
+Evaluated on consumer hardware (NVIDIA RTX 3060 Ti, 8\,GB VRAM) across 2,430 runs on 9 strictly disjoint unseen speech and singing corpora under 5 acoustic conditions and a 3-track controlled fine-tuning showdown against RVC v2, HSVC achieves 1.9--2.0$\times$ faster fine-tuning, $\sim$1.4\,GB lower peak VRAM, 26--36\% lower multi-resolution STFT error, 2.0--3.7$\times$ lower 10\,ms RMS dynamics error, 16.7\,ms end-to-end live streaming latency, and lossless FP16 compression (42.7\,MB, 57.67\,dB SNR). All code, standalone package (\texttt{hsvc}), pretrained weights, and benchmark scripts are released open source.
 \end{tcolorbox}
 
 \vspace{0.3em}
@@ -210,9 +210,9 @@ Given an input audio waveform at arbitrary sampling rate, HSVC extracts five 100
 \node[box, minimum width=3.1cm, minimum height=1.15cm] (dec1d) at (12.6, 1.15) {\textbf{200\,Hz Sub-Frame}\\4 Blocks ($k=5$, dil $1,2$)\\{\scriptsize 5\,ms Hop, Lookahead = 5\,ms}};
 \node[dspbox, minimum width=3.1cm, minimum height=1.15cm] (stft) at (12.6, -2.55) {\textbf{2048-pt STFT Analysis}\\5\,ms Hop, 20\,ms Hann\\$\bm{X}_{\mathrm{harm}}\,(2),\;\bm{X}_{\mathrm{noise}}\,(3)$};
 
-% Column 5: Filter Projection & iSTFT (x = 17.5)
-\node[dspbox, minimum width=3.3cm, minimum height=1.35cm] (filt) at (17.5, 1.15) {\textbf{256-Band ERB Filtering}\\Linear Min-Phase $\bm{W}_{\min}$\\Complex Harm.\ + Noise\\{\scriptsize \texttt{use\_spec\_res=False}}};
-\node[outbox, minimum width=3.3cm, minimum height=1.15cm] (istft) at (17.5, -2.55) {\textbf{Silence-Gated iSTFT}\\$(\bm{S}_h + \bm{S}_n)\cdot g_{\mathrm{sil}}$\\$\hat{\bm{y}} = \tanh(\iSTFT)\cdot g_{\mathrm{sil}}$};
+% Column 5: Filter Projection & iSTFT (x = 18.0)
+\node[dspbox, minimum width=3.3cm, minimum height=1.35cm] (filt) at (18.0, 1.15) {\textbf{256-Band ERB Filtering}\\Linear Min-Phase $\bm{W}_{\min}$\\Complex Harm.\ + Noise\\{\scriptsize \texttt{use\_spec\_res=False}}};
+\node[outbox, minimum width=3.3cm, minimum height=1.15cm] (istft) at (18.0, -2.55) {\textbf{Silence-Gated iSTFT}\\$(\bm{S}_h + \bm{S}_n)\cdot g_{\mathrm{sil}}$\\$\hat{\bm{y}} = \tanh(\iSTFT)\cdot g_{\mathrm{sil}}$};
 
 % Background DSP Zone with dedicated bottom margin for label
 \begin{scope}[on background layer]
@@ -245,14 +245,14 @@ Given an input audio waveform at arbitrary sampling rate, HSVC extracts five 100
 % Neural Backbone Flow
 \draw[arr] (enc1d.east) -- (dec1d.west);
 \draw[arr] (dec1d.north) -- (spec2d.south);
-\draw[arr] (dec1d.east) -- node[pos=0.42, above=1.5pt, font=\sffamily\scriptsize, fill=white, inner sep=1pt]{1D Head} (filt.west);
+\draw[arr] (dec1d.east) -- node[pos=0.68, above=2pt, font=\sffamily\scriptsize]{1D Head} (filt.west);
 \draw[arr] (spec2d.east) -| node[pos=0.25, above, font=\sffamily\scriptsize]{2D Head} (filt.north);
 
-% Source -> STFT -> Filtering & 2D Refiner (routed cleanly at x=14.75 corridor)
+% Source -> STFT -> Filtering & 2D Refiner (routed cleanly at x=14.85 corridor)
 \draw[arr] (src.east) -- (stft.west);
 \draw[arr] (stft.north) -- (12.6, -1.25) -| ([xshift=-0.70cm]filt.south);
-\draw[arr] (14.75, -1.25) -- (14.75, 2.18) -| ([xshift=0.85cm]spec2d.south);
-\node[font=\sffamily\scriptsize, color=hsvcteal!85!black, rotate=90, fill=white, inner sep=1pt] at (14.75, -0.10) {Source $\log|\STFT|$};
+\draw[arr] (14.85, -1.25) -- (14.85, 2.18) -| ([xshift=0.85cm]spec2d.south);
+\node[font=\sffamily\scriptsize, color=hsvcteal!85!black, rotate=90, fill=white, inner sep=1pt] at (14.85, -0.10) {Source $\log|\STFT|$};
 
 % Filtering -> iSTFT
 \draw[arr] (filt.south) -- (istft.north);
@@ -279,7 +279,7 @@ where $m_t = \mathbb{I}[f_{0,t} > 1\,\mathrm{Hz}]$ is the voicing mask, $\tilde{
   u_{\mathrm{hf},t} = (1 - m_t)\,\mathrm{clip}\!\left(\frac{E_{\mathrm{hf},t} - E_t + 30}{30}, 0, 1\right) g_{\mathrm{sil}}(E_t),
   \label{eq:silence-gate}
 \end{equation}
-with $\tau_{\mathrm{sil}} = -64.0$\,dBFS and $s_{\mathrm{sil}} = 3.0$\,dB. The 6-octave Fourier pitch encoding gives the network high-resolution harmonic phase/pitch conditioning across the entire human vocal range (35--2400\,Hz), while $u_{\mathrm{hf},t}$ explicitly separates unvoiced sibilants/fricatives (`/s/`, `/sh/`, `/f/`) from silence.
+with $\tau_{\mathrm{sil}} = -64.0$\,dBFS and $s_{\mathrm{sil}} = 3.0$\,dB. The 6-octave Fourier pitch encoding gives the network high-resolution harmonic phase/pitch conditioning across the entire human vocal range (35--2400\,Hz), while $u_{\mathrm{hf},t}$ explicitly separates unvoiced sibilants/fricatives (\texttt{/s/}, \texttt{/sh/}, \texttt{/f/}) from silence.
 
 \subsection{Neural Timbre Memory Bank and One-Shot Reference Encoder}
 Rather than conditioning solely on a static global speaker vector, each speaker $s$ owns both a global FiLM embedding $\bm{g}_s \in \R^{256}$ and a bank of $P = 16$ learnable timbre prototype values $\bm{V}_s \in \R^{16 \times 256}$ indexed by shared learnable keys $\bm{K} \in \R^{16 \times 256}$. From the fused content-prosody query $\bm{u}_t = \LayerNorm(\bm{W}_{\mathrm{up}}\bm{z}_{\mathrm{c},t} + \mathrm{MLP}(\bm{p}_t)) \in \R^{384}$, multi-head cross-attention ($H = 4$ heads, $d_h = 64$) retrieves a frame-aligned local timbre residual:
@@ -539,13 +539,13 @@ making every harmonic's physical amplitude strictly invariant to $f_s$. For whit
 Thus both harmonic and aperiodic spectral energy densities below $f_s/2$ are invariant to $f_s$ without retraining.
 \end{proof}
 
-\Cref{fig:multi-sr} and \Cref{tab:multi-sr} empirically validate Theorem~\ref{thm:multisr} on the released \texttt{HSVC-Base-48k\_v2\_21M} checkpoint across five sampling rates: zero-shot sub-Nyquist Welch PSD correlation exceeds $0.994$ and full-band RMS deviation stays within $\pm 0.16$\,dB all the way down to 24\,kHz while throughput increases from $164.1\times$ to $194.2\times$\,RT.
+\Cref{fig:multi-sr} and \Cref{tab:multi-sr} empirically validate Theorem~\ref{thm:multisr} on the released \texttt{HSVC-Base-48k\_v2\_21M} checkpoint across five sampling rates: zero-shot sub-Nyquist Welch PSD correlation exceeds $0.994$ and full-band RMS deviation stays within $\pm 0.16$\,dB all the way down to 24\,kHz while throughput increases from $168.7\times$ to $194.9\times$\,RT.
 
 % --- FIGURE 3: UNIVERSAL MULTI-SR ---
 \begin{figure*}[t]
   \centering
   \includegraphics[width=0.96\textwidth]{figures/fig_multi_sr.pdf}
-  \caption{\textbf{Empirical verification of Theorem~\ref{thm:multisr} (Universal Multi-Sample-Rate Invariance)} using the single \texttt{HSVC-Base-48k\_v2\_21M} checkpoint with zero retraining. (a) Overlaid Welch power spectral densities across 24, 32, 40, 44.1, and 48\,kHz align almost identically up to each rate's Nyquist cutoff. (b) Zero-shot RMS error remains within $\le 0.16$\,dB while generator speed scales up to $194\times$\,RT on an RTX 3060 Ti.}
+  \caption{\textbf{Empirical verification of Theorem~\ref{thm:multisr} (Universal Multi-Sample-Rate Invariance)} using the single \texttt{HSVC-Base-48k\_v2\_21M} checkpoint with zero retraining. (a) Overlaid Welch power spectral densities across 24, 32, 40, 44.1, and 48\,kHz align almost identically up to each rate's Nyquist cutoff. (b) Zero-shot RMS error remains within $\le 0.16$\,dB while generator speed scales up to $195\times$\,RT on an RTX 3060 Ti.}
   \label{fig:multi-sr}
 \end{figure*}
 
@@ -559,11 +559,11 @@ Thus both harmonic and aperiodic spectral energy densities below $f_s/2$ are inv
 \toprule
 \textbf{Target SR} & $N_{\mathrm{FFT}}$ & $H_{\mathrm{dec}}$ & \textbf{Bins} & $\Delta f$ (Hz) & $\Delta\mathrm{RMS}$ Full (dB) & $\Delta\mathrm{RMS}$ Harm (dB) & \textbf{PSD $r$ ($\uparrow$)} & \textbf{Speed ($\times$RT)} \\
 \midrule
-48,000\,Hz & 2048 & 240 & 1025 & 23.4375 & $+0.000$ & $+0.000$ & 1.0000 & $164.1\times$ \\
-44,100\,Hz & 1882 & 220 & 942  & 23.4325 & $-0.020$ & $-0.044$ & 0.9978 & $170.0\times$ \\
-40,000\,Hz & 1706 & 200 & 854  & 23.4467 & $-0.054$ & $-0.077$ & 0.9978 & $175.0\times$ \\
-32,000\,Hz & 1366 & 160 & 684  & 23.4261 & $-0.131$ & $-0.135$ & 0.9959 & $183.1\times$ \\
-24,000\,Hz & 1024 & 120 & 513  & 23.4375 & $-0.160$ & $-0.197$ & 0.9940 & $194.2\times$ \\
+48,000\,Hz & 2048 & 240 & 1025 & 23.4375 & $+0.000$ & $+0.000$ & 1.0000 & $168.7\times$ \\
+44,100\,Hz & 1882 & 220 & 942  & 23.4325 & $-0.020$ & $-0.044$ & 0.9978 & $169.9\times$ \\
+40,000\,Hz & 1706 & 200 & 854  & 23.4467 & $-0.054$ & $-0.077$ & 0.9978 & $174.7\times$ \\
+32,000\,Hz & 1366 & 160 & 684  & 23.4261 & $-0.131$ & $-0.135$ & 0.9959 & $183.2\times$ \\
+24,000\,Hz & 1024 & 120 & 513  & 23.4375 & $-0.160$ & $-0.197$ & 0.9940 & $194.9\times$ \\
 \bottomrule
 \end{tabular}%
 }
@@ -606,7 +606,7 @@ To guarantee click-free chunked synthesis in real-time voice changers and long-f
 \section{Multilingual Pretraining Recipe and Disentanglement Framework}
 \label{sec:pretraining}
 
-\subsection{The 756-Hour 48\,kHz Lossless Multilingual and Expressive Corpus}
+\subsection{The 756-Hour 48\texorpdfstring{\,}{ }kHz Lossless Multilingual and Expressive Corpus}
 \label{sec:corpus}
 
 To build a truly universal base model covering speech, extreme vocal expressions (whispering, shouting, laughter, crying), singing techniques (vibrato, falsetto, belt, trill), and diverse global phonologies, we curated a \textbf{755.97-hour} native fullband lossless FLAC corpus (\texttt{blaise-tk/hsvc-48k-flac-756h}) aggregated from 17 studio open-source datasets~\citep{bakhturina2021hifitts,richter2024ears,yamagishi2019vctk,nguyen2023expresso,wilkins2018vocalset,zhang2024gtsinger,zhang2022m4singer,wang2022opencpop,guevara2020openslr_es,demirsahin2020openslr_uk,gabdrakhmanov2019ruslan,kulkarni2023clartts,livingstone2018ravdess}. Every file strictly passes a native $\ge 40.1$\,kHz studio human-voice filter---excluding all 16/22/24\,kHz narrowband audio and synthetic TTS. The corpus comprises \textbf{729.80\,h} of training data (566,485 clips across 597 speakers/singers in 15 languages spanning 9 phonetic families) and \textbf{21.81\,h} across \textbf{22 strictly disjoint unseen holdout speakers} reserved exclusively for zero-shot and downstream fine-tuning evaluation.
@@ -836,7 +836,7 @@ To enable researchers, audio engineers, and third-party applications to adopt HS
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
   \item \textbf{Minimal Dependency Footprint:} Pure PyTorch/NumPy/SciPy DSP with zero \texttt{librosa} dependency; optional \texttt{[train]} (curated TensorBoard telemetry with GT/EMA spectrogram error maps and 6-band spectral balance plots) and \texttt{[faiss]}~\citep{johnson2019faiss} extras.
   \item \textbf{Auto-Verified Weight Hub:} \texttt{HSVCPipeline.from\_pretrained("v2")} (or \texttt{"v2-fp16"}) automatically downloads and SHA-256 verifies pretrained weights, RMVPE, and ContentVec into \texttt{\textasciitilde/.cache/hsvc}.
-  \item \textbf{Unified CLI:} \texttt{hsvc infer} (single/batch/streaming/multi-SR + optional input/output FFmpeg or DeepFilterNet3~\citep{schroter2023deepfilternet3} cleanup and soft-knee noise gate), \texttt{hsvc train} (standalone folder auto-preparation, manifest mode, or Applio \texttt{--exp-dir}), \texttt{hsvc prepare}, \texttt{hsvc pretrain}, \texttt{hsvc convert-sr}, \texttt{hsvc download}, and \texttt{hsvc info}.
+  \item \textbf{Unified CLI:} \texttt{hsvc infer} (single/batch/streaming/multi-SR + optional input/output FFmpeg or DeepFilterNet3~\citep{schroter2023deepfilternet3} cleanup and soft-knee noise gate), \texttt{hsvc train} (standalone folder auto-preparation, manifest mode, or Applio \texttt{-\/-exp-dir}), \texttt{hsvc prepare}, \texttt{hsvc pretrain}, \texttt{hsvc convert-sr}, \texttt{hsvc download}, and \texttt{hsvc info}.
   \item \textbf{Drop-In Applio Interoperability:} Exported \texttt{.pth} packages share the exact checkpoint schema (\texttt{architecture="hsvc"}) auto-detected by Applio's WebUI Inference, Batch, and live Realtime \texttt{VoiceChanger}.
 \end{itemize}
 

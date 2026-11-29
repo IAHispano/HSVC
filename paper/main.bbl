@@ -10,50 +10,50 @@
 Arun Babu, Changhan Wang, Andros Tjandra, Kushal Lakhotia, Qiantong Xu, Naman
   Goyal, Kritika Singh, Patrick von Platen, Yatharth Saraf, Juan Pino, Alexei
   Baevski, Alexis Conneau, and Michael Auli.
-\newblock Xls-r: Self-supervised cross-lingual speech representation learning
+\newblock {XLS-R}: Self-supervised cross-lingual speech representation learning
   at scale.
 \newblock In \emph{INTERSPEECH}, pages 2278--2282, 2022.
 
 \bibitem[Bakhturina et~al.(2021)Bakhturina, Lavrukhin, Ginsburg, and
   Zhang]{bakhturina2021hifitts}
 Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg, and Yang Zhang.
-\newblock Hi-fi multi-speaker english tts dataset.
+\newblock {Hi-Fi} multi-speaker {English} {TTS} dataset.
 \newblock In \emph{INTERSPEECH}, pages 2776--2780, 2021.
 
 \bibitem[Chen et~al.(2022)Chen, Wang, Chen, Wu, Liu, Chen, Li, Kanda, Yoshioka,
   Xiao, et~al.]{chen2022wavlm}
 Sanyuan Chen, Chengyi Wang, Zhengyang Chen, Yu~Wu, Shujie Liu, Zhuo Chen, Jinyu
   Li, Naoyuki Kanda, Takuya Yoshioka, Xiong Xiao, et~al.
-\newblock Wavlm: Large-scale self-supervised pre-training for full stack speech
-  processing.
+\newblock {WavLM}: Large-scale self-supervised pre-training for full stack
+  speech processing.
 \newblock \emph{IEEE Journal of Selected Topics in Signal Processing},
   16\penalty0 (6):\penalty0 1505--1518, 2022.
 
 \bibitem[Demirsahin et~al.(2020)Demirsahin, Kjartansson, Gutkin, and
   Rivera]{demirsahin2020openslr_uk}
 Isin Demirsahin, Oddur Kjartansson, Alexander Gutkin, and Clara~E. Rivera.
-\newblock Open-source multi-speaker corpora of the english accents in the
-  british isles.
+\newblock Open-source multi-speaker corpora of the {English} accents in the
+  {British Isles}.
 \newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
   6532--6541, 2020.
 
 \bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
   Demuynck]{desplanques2020ecapa}
 Brecht Desplanques, Jenthe Thienpondt, and Kris Demuynck.
-\newblock Ecapa-tdnn: Emphasized channel attention, propagation and aggregation
-  in tdnn based speaker verification.
+\newblock {ECAPA-TDNN}: Emphasized channel attention, propagation and
+  aggregation in {TDNN} based speaker verification.
 \newblock In \emph{INTERSPEECH}, pages 3830--3834, 2020.
 
 \bibitem[Engel et~al.(2020)Engel, Hantrakul, Gu, and Roberts]{engel2020ddsp}
 Jesse Engel, Lamtharn Hantrakul, Chenjie Gu, and Adam Roberts.
-\newblock Ddsp: Differentiable digital signal processing.
+\newblock {DDSP}: Differentiable digital signal processing.
 \newblock In \emph{International Conference on Learning Representations
   (ICLR)}, 2020.
 
 \bibitem[Gabdrakhmanov et~al.(2019)Gabdrakhmanov, Garaev, and
   Razinkov]{gabdrakhmanov2019ruslan}
 Lenar Gabdrakhmanov, Rustem Garaev, and Evgenii Razinkov.
-\newblock Ruslan: Russian spoken language corpus for speech synthesis.
+\newblock {RUSLAN}: {Russian} spoken language corpus for speech synthesis.
 \newblock In \emph{International Conference on Speech and Computer (SPECOM)},
   pages 113--121, 2019.
 
@@ -68,7 +68,8 @@ Yaroslav Ganin and Victor Lempitsky.
 Adriana Guevara-Rukoz, Isin Demirsahin, Fei He, Shan-Hui~Cathy Chu,
   Supheakmungkol Sarin, Knot Pipatsrisawat, Alexander Gutkin, Alena Butryna,
   and Oddur Kjartansson.
-\newblock Crowdsourcing latin american spanish for low-resource text-to-speech.
+\newblock Crowdsourcing {Latin American Spanish} for low-resource
+  text-to-speech.
 \newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
   6504--6513, 2020.
 
@@ -82,20 +83,20 @@ Sture Holm.
   Mohamed]{hsu2021hubert}
 Wei-Ning Hsu, Benjamin Bolte, Yao-Hung~Hubert Tsai, Kushal Lakhotia, Ruslan
   Salakhutdinov, and Abdelrahman Mohamed.
-\newblock Hubert: Self-supervised speech representation learning by masked
+\newblock {HuBERT}: Self-supervised speech representation learning by masked
   prediction of hidden units.
 \newblock \emph{IEEE/ACM Transactions on Audio, Speech, and Language
   Processing}, 29:\penalty0 3451--3460, 2021.
 
 \bibitem[Jang et~al.(2021)Jang, Lim, Yoon, Kim, and Kim]{jang2021univnet}
 Won Jang, Dan Lim, Jaesam Yoon, Bongwan Kim, and Juntae Kim.
-\newblock Univnet: A neural vocoder with multi-resolution spectrogram
+\newblock {UnivNet}: A neural vocoder with multi-resolution spectrogram
   discriminators for high-fidelity waveform generation.
 \newblock In \emph{INTERSPEECH}, pages 2207--2211, 2021.
 
 \bibitem[Johnson et~al.(2019)Johnson, Douze, and J{\'e}gou]{johnson2019faiss}
 Jeff Johnson, Matthijs Douze, and Herv{\'e} J{\'e}gou.
-\newblock Billion-scale similarity search with gpus.
+\newblock Billion-scale similarity search with {GPUs}.
 \newblock \emph{IEEE Transactions on Big Data}, 7\penalty0 (3):\penalty0
   535--547, 2019.
 
@@ -108,7 +109,7 @@ Jaehyeon Kim, Jungil Kong, and Juhee Son.
 
 \bibitem[Kong et~al.(2020)Kong, Kim, and Bae]{kong2020hifigan}
 Jungil Kong, Jaehyeon Kim, and Jaekyoung Bae.
-\newblock Hifi-gan: Generative adversarial networks for efficient and high
+\newblock {HiFi-GAN}: Generative adversarial networks for efficient and high
   fidelity speech synthesis.
 \newblock In \emph{Advances in Neural Information Processing Systems
   (NeurIPS)}, volume~33, pages 17022--17033, 2020.
@@ -116,19 +117,19 @@ Jungil Kong, Jaehyeon Kim, and Jaekyoung Bae.
 \bibitem[Kulkarni et~al.(2023)Kulkarni, Kulkarni, Shatnawi, and
   Aldarmaki]{kulkarni2023clartts}
 Ajinkya Kulkarni, Atharva Kulkarni, Sara A.~M. Shatnawi, and Hanan Aldarmaki.
-\newblock Clartts: An open-source classical arabic text-to-speech corpus.
+\newblock {ClArTTS}: An open-source classical {Arabic} text-to-speech corpus.
 \newblock In \emph{INTERSPEECH}, 2023.
 
 \bibitem[Lee et~al.(2023)Lee, Ping, Ginsburg, Catanzaro, and
   Yoon]{lee2023bigvgan}
 Sang-gil Lee, Wei Ping, Boris Ginsburg, Bryan Catanzaro, and Sungroh Yoon.
-\newblock Bigvgan: A universal neural vocoder with large-scale training.
+\newblock {BigVGAN}: A universal neural vocoder with large-scale training.
 \newblock In \emph{International Conference on Learning Representations
   (ICLR)}, 2023.
 
 \bibitem[Li et~al.(2023)Li, Tu, and Xiao]{li2023freevc}
 Jingyi Li, Weiping Tu, and Li~Xiao.
-\newblock Freevc: Towards high-quality text-free one-shot voice conversion.
+\newblock {FreeVC}: Towards high-quality text-free one-shot voice conversion.
 \newblock In \emph{IEEE International Conference on Acoustics, Speech and
   Signal Processing (ICASSP)}, pages 1--5, 2023.
 
@@ -136,7 +137,7 @@ Jingyi Li, Weiping Tu, and Li~Xiao.
   Xing]{liao2024fishspeech}
 Shijia Liao, Yuxuan Wang, Tianyu Li, Yifan Cheng, Ruoyi Zhang, Rongzhi Zhou,
   and Yijin Xing.
-\newblock Fish-speech: Leveraging large language models for advanced
+\newblock {Fish-Speech}: Leveraging large language models for advanced
   multilingual text-to-speech synthesis.
 \newblock \emph{arXiv preprint arXiv:2411.01156}, 2024.
 
@@ -149,15 +150,15 @@ Songting Liu.
   Xie]{liu2022convnext}
 Zhuang Liu, Hanzi Mao, Chao-Yuan Wu, Christoph Feichtenhofer, Trevor Darrell,
   and Saining Xie.
-\newblock A convnet for the 2020s.
+\newblock A {ConvNet} for the 2020s.
 \newblock In \emph{Proceedings of the IEEE/CVF Conference on Computer Vision
   and Pattern Recognition (CVPR)}, pages 11976--11986, 2022.
 
 \bibitem[Livingstone and Russo(2018)]{livingstone2018ravdess}
 Steven~R. Livingstone and Frank~A. Russo.
-\newblock The ryerson audio-visual database of emotional speech and song
-  (ravdess): A dynamic, multimodal set of facial and vocal expressions in north
-  american english.
+\newblock The {Ryerson} audio-visual database of emotional speech and song
+  ({RAVDESS}): A dynamic, multimodal set of facial and vocal expressions in
+  {North American English}.
 \newblock \emph{PLOS ONE}, 13\penalty0 (5):\penalty0 e0196391, 2018.
 
 \bibitem[Mao et~al.(2017)Mao, Li, Xie, Lau, Wang, and Smolley]{mao2017lsgan}
@@ -172,7 +173,7 @@ Xudong Mao, Qing Li, Haoran Xie, Raymond Y.~K. Lau, Zhen Wang, and Stephen~Paul
 Tu~Anh Nguyen, Wei-Ning Hsu, Antony d'Avirro, Bowen Shi, Itai Gat, Maryam
   Fazel-Zarandi, Tal Remez, Jade Copet, Gabriel Synnaeve, Michael Hassid, Felix
   Kreuk, Yossi Adi, and Emmanuel Dupoux.
-\newblock Expresso: A benchmark and analysis of discrete expressive speech
+\newblock {EXPRESSO}: A benchmark and analysis of discrete expressive speech
   resynthesis.
 \newblock In \emph{INTERSPEECH}, 2023.
 
@@ -185,7 +186,7 @@ Alan~V. Oppenheim and Ronald~W. Schafer.
   Le]{park2019specaugment}
 Daniel~S. Park, William Chan, Yu~Zhang, Chung-Cheng Chiu, Barret Zoph, Ekin~D.
   Cubuk, and Quoc~V. Le.
-\newblock Specaugment: A simple data augmentation method for automatic speech
+\newblock {SpecAugment}: A simple data augmentation method for automatic speech
   recognition.
 \newblock In \emph{INTERSPEECH}, pages 2613--2617, 2019.
 
@@ -193,7 +194,7 @@ Daniel~S. Park, William Chan, Yu~Zhang, Chung-Cheng Chiu, Barret Zoph, Ekin~D.
   Courville]{perez2018film}
 Ethan Perez, Florian Strub, Harm De~Vries, Vincent Dumoulin, and Aaron
   Courville.
-\newblock Film: Visual reasoning with a general conditioning layer.
+\newblock {FiLM}: Visual reasoning with a general conditioning layer.
 \newblock In \emph{Proceedings of the AAAI Conference on Artificial
   Intelligence}, volume~32, 2018.
 
@@ -201,7 +202,7 @@ Ethan Perez, Florian Strub, Harm De~Vries, Vincent Dumoulin, and Aaron
   Chang]{qian2022contentvec}
 Kaizhi Qian, Yang Zhang, Heting Gao, Junrui Ni, Cheng-I Lai, David Cox, Mark
   Hasegawa-Johnson, and Shiyu Chang.
-\newblock Contentvec: An improved self-supervised speech representation by
+\newblock {ContentVec}: An improved self-supervised speech representation by
   disentangling speakers.
 \newblock In \emph{International Conference on Machine Learning (ICML)}, pages
   18003--18017. PMLR, 2022.
@@ -210,7 +211,7 @@ Kaizhi Qian, Yang Zhang, Heting Gao, Junrui Ni, Cheng-I Lai, David Cox, Mark
   Richard, and Gerkmann]{richter2024ears}
 Julius Richter, Yi-Chiao Wu, Steven Krenn, Simon Welker, Bunlong Lay, Shinji
   Watanabe, Alexander Richard, and Timo Gerkmann.
-\newblock Ears: An anechoic fullband speech dataset benchmarked for speech
+\newblock {EARS}: An anechoic fullband speech dataset benchmarked for speech
   enhancement and dereverberation.
 \newblock In \emph{INTERSPEECH}, 2024.
 
@@ -218,13 +219,13 @@ Julius Richter, Yi-Chiao Wu, Steven Krenn, Simon Welker, Bunlong Lay, Shinji
   Maier]{schroter2023deepfilternet3}
 Hendrik Schr{\"o}ter, Alberto~N. Escalante-B., Tobias Rosenkranz, and Andreas
   Maier.
-\newblock Deepfilternet: Perceptually motivated real-time speech enhancement.
+\newblock {DeepFilterNet}: Perceptually motivated real-time speech enhancement.
 \newblock \emph{arXiv preprint arXiv:2305.08227}, 2023.
 
 \bibitem[Siuzdak(2024)]{siuzdak2024vocos}
 Hubert Siuzdak.
-\newblock Vocos: Closing the gap between time-domain and fourier-based neural
-  vocoders for high-quality audio synthesis.
+\newblock {Vocos}: Closing the gap between time-domain and {Fourier}-based
+  neural vocoders for high-quality audio synthesis.
 \newblock In \emph{International Conference on Learning Representations
   (ICLR)}, 2024.
 
@@ -239,39 +240,40 @@ Xin Wang, Shinji Takaki, and Junichi Yamagishi.
   Bi]{wang2022opencpop}
 Yu~Wang, Xinsheng Wang, Pengcheng Zhu, Jie Wu, Hanzhao Li, Heyang Xue, Yongmao
   Zhang, Lei Xie, and Mengxiao Bi.
-\newblock Opencpop: A high-quality open source chinese popular song corpus for
-  singing voice synthesis.
+\newblock {Opencpop}: A high-quality open source {Chinese} popular song corpus
+  for singing voice synthesis.
 \newblock In \emph{INTERSPEECH}, pages 4242--4246, 2022.
 
 \bibitem[Wei et~al.(2023)Wei, Cao, Dan, and Chen]{wei2023rmvpe}
 Hanyu Wei, Xuechen Cao, Tangpeng Dan, and Yueguo Chen.
-\newblock Rmvpe: A robust model for vocal pitch estimation in polyphonic music.
+\newblock {RMVPE}: A robust model for vocal pitch estimation in polyphonic
+  music.
 \newblock In \emph{INTERSPEECH}, pages 5421--5425, 2023.
 
 \bibitem[Wilkins et~al.(2018)Wilkins, Seetharaman, Wahl, and
   Pardo]{wilkins2018vocalset}
 Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo.
-\newblock Vocalset: A singing voice dataset.
+\newblock {VocalSet}: A singing voice dataset.
 \newblock In \emph{International Society for Music Information Retrieval
   Conference (ISMIR)}, pages 468--474, 2018.
 
 \bibitem[Yamagishi et~al.(2019)Yamagishi, Veaux, and
   MacDonald]{yamagishi2019vctk}
 Junichi Yamagishi, Christophe Veaux, and Kirsten MacDonald.
-\newblock Cstr vctk corpus: English multi-speaker corpus for cstr voice cloning
-  toolkit (version 0.92), 2019.
+\newblock {CSTR VCTK} corpus: {English} multi-speaker corpus for {CSTR} voice
+  cloning toolkit (version 0.92), 2019.
 
 \bibitem[Yamamoto et~al.(2020)Yamamoto, Song, and
   Kim]{yamamoto2020parallelwavegan}
 Ryuichi Yamamoto, Eunwoo Song, and Jae-Min Kim.
-\newblock Parallel wavegan: A fast waveform generation model based on
+\newblock {Parallel WaveGAN}: A fast waveform generation model based on
   generative adversarial networks with multi-resolution spectrogram.
 \newblock In \emph{IEEE International Conference on Acoustics, Speech and
   Signal Processing (ICASSP)}, pages 6199--6203, 2020.
 
 \bibitem[Yoneyama et~al.(2023)Yoneyama, Wu, and Toda]{yoneyama2023sifigan}
 Reo Yoneyama, Yi-Chiao Wu, and Tomoki Toda.
-\newblock Source-filter hifi-gan: Fast and pitch controllable high-fidelity
+\newblock Source-filter {HiFi-GAN}: Fast and pitch controllable high-fidelity
   neural vocoder.
 \newblock In \emph{IEEE International Conference on Acoustics, Speech and
   Signal Processing (ICASSP)}, pages 1--5, 2023.
@@ -280,8 +282,8 @@ Reo Yoneyama, Yi-Chiao Wu, and Tomoki Toda.
   Chen, and Zhao]{zhang2022m4singer}
 Lichao Zhang, Ruiqi Li, Shoutong Wang, Liqun Deng, Jinglin Liu, Yi~Ren,
   Jinzheng He, Rongjie Huang, Jieming Zhu, Xiao Chen, and Zhou Zhao.
-\newblock M4singer: A multi-style, multi-singer and musical score provided
-  mandarin singing corpus.
+\newblock {M4Singer}: A multi-style, multi-singer and musical score provided
+  {Mandarin} singing corpus.
 \newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)
   Datasets and Benchmarks}, 2022.
 
@@ -289,7 +291,7 @@ Lichao Zhang, Ruiqi Li, Shoutong Wang, Liqun Deng, Jinglin Liu, Yi~Ren,
   Zhao]{zhang2024gtsinger}
 Yu~Zhang, Changhao Chang, Ziyue Guo, Ruiqi Zhang, Rongjie Huang, Jinglin He,
   Jinglin Liu, and Zhou Zhao.
-\newblock Gtsinger: A global multi-technique singing corpus with realistic
+\newblock {GTSinger}: A global multi-technique singing corpus with realistic
   music scores for all singing tasks.
 \newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)
   Datasets and Benchmarks}, 2024.
