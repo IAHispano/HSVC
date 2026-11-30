@@ -6,15 +6,15 @@
 
 **HSVC** (*Harmonic-Spectral Voice Conversion*) is a standalone, real-time-capable **48 kHz** voice conversion architecture and Python package developed by [IA Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio) and third-party audio pipelines.
 
-Instead of upsampling raw waveforms with transposed convolutions (`ConvTranspose1d`), HSVC synthesizes speech and singing directly in the **harmonic-spectral STFT domain** using alias-free bandlimited harmonic excitation, strictly energy-gated glottal-synchronized noise, and minimum-phase 256-band ERB filtering.
+Instead of upsampling raw waveforms with transposed convolutions (`ConvTranspose1d`), HSVC synthesizes speech and singing directly in the **harmonic-spectral STFT domain** using tapered harmonic excitation, energy-gated glottal-synchronized noise, and 256-band spectral filtering with a cepstral phase prior.
 
 ---
 
 ## Highlights
 
 - **Standalone Pip-Installable Package**: Zero Applio runtime dependency and zero `librosa` dependency — drop `hsvc` directly into any Python service, plugin, or training pipeline.
-- **Universal Multi-Sample-Rate Pretrained (`24k / 32k / 40k / 44.1k / 48k`)**: Constant `100 Hz / 200 Hz` frame rates and constant `23.4375 Hz` STFT bin spacing allow a single 48 kHz checkpoint (`HSVC-Base-48k_v2_21M`, `82 MB` FP32 / `41 MB` FP16) to run zero-shot or fine-tune natively at any target rate without retraining.
-- **Clean Digital Silence Floor (`<-105 dBFS`)**: Strictly energy-gated excitation and `use_spec_res=False` eliminate HiFi-GAN checkerboard aliasing, stationary STFT comb lines, and breath/hiss artifacts during pauses.
+- **Multi-Rate Checkpoint Adaptation (`24k / 32k / 40k / 44.1k / 48k`)**: Near-constant frame durations and FFT bin spacing let one 48 kHz checkpoint synthesize at the listed rates without additional training.
+- **Quiet Pauses**: The source and output use energy gating, and the released checkpoint disables additive STFT residuals. Measurements for digital silence, quiet speech, and live callbacks use separate protocols.
 - **Real-Time Streaming Ready**: Bounded-lookahead ConvNeXt-FiLM backbone + phase-continuous overlap-add `HSVCStreamer`.
 - **End-to-End CLI & Python API**: Voice conversion, batch conversion, streaming, FAISS `.index` retrieval, optional FFmpeg/DeepFilterNet3 cleanup + soft noise gate, single-speaker fine-tuning, multi-speaker pretraining, and checkpoint sample-rate conversion.
 - **100% Applio Checkpoint Compatible**: `.pth` packages exported by `hsvc` load seamlessly in Applio (and vice versa).
@@ -88,7 +88,7 @@ from hsvc import HSVCGenerator, HSVCStreamer
 model, speaker_map = HSVCGenerator.from_package("my_voice.pth", device="cuda", target_sr=48000)
 streamer = HSVCStreamer(model, context_frames=60, lookahead_frames=2, device="cuda")
 
-# Phase-continuous bounded-context streaming over 80 ms chunks (8 frames @ 100 Hz)
+# Synthesize overlapping windows from features in 80 ms chunks (8 frames at 100 Hz)
 wav = streamer.stream_full_features(
     content_100hz,   # [T, 768]
     f0_100hz,        # [T]
@@ -208,7 +208,7 @@ F0 + VUV Conf + 10 ms Energy + HF Energy ──► Prosody Frontend (19-d Fourie
   • Aligned + golden-ratio phase-scattered pulses                           • 128-bin ERB + log/lin freq coords
   • Strictly energy-gated glottal-sync noise                                • 4 × 2D ConvNeXt-GLU FiLM blocks
              │                                                                             │
-             └─────────────────────────► 256-Band ERB Minimum-Phase ◄──────────────────────┘
+             └─────────────────────────► 256-Band Cepstral Prior ◄──────────────────────┘
                                           Complex Harmonic & Noise Filtering
                                                     │
                                    Silence-Gated 2048-pt iSTFT (48 kHz)
@@ -218,7 +218,7 @@ F0 + VUV Conf + 10 ms Energy + HF Energy ──► Prosody Frontend (19-d Fourie
 
 ## Official Pretrained Checkpoints (`HSVC-Base-48k_v2_21M`)
 
-Hosted at [IAHispano/HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) (trained on `755.97h` across `597` speakers & singers in `15` languages):
+Hosted at [IAHispano/HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) (trained on `729.80 h` across `597` speakers and singers in `15` languages):
 
 | Variant | File | Size | SHA-256 |
 |---|---|---|---|
@@ -230,11 +230,11 @@ Hosted at [IAHispano/HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC
 
 ## Technical Report & Citation
 
-A full arXiv-ready LaTeX technical report with formal mathematical proofs, signal-processing derivations, ablation tables, and reproducible benchmarks is included in [`paper/`](paper/) ([`HSVC_Technical_Report.pdf`](paper/HSVC_Technical_Report.pdf) and [`arxiv_submission.tar.gz`](paper/arxiv_submission.tar.gz)):
+A LaTeX technical report with signal-processing derivations, benchmark protocols, and evaluation limitations is included in [`paper/`](paper/) ([`HSVC_Technical_Report.pdf`](paper/HSVC_Technical_Report.pdf) and [`arxiv_submission.tar.gz`](paper/arxiv_submission.tar.gz)):
 
 ```bibtex
 @misc{aznar2026hsvc,
-  title={HSVC: Harmonic-Spectral Voice Conversion for Real-Time Universal Multi-Sample-Rate 48 kHz Synthesis},
+  title={HSVC: Harmonic-Spectral Voice Conversion for 48 kHz and Multi-Rate Synthesis},
   author={Aznar, Pascal},
   year={2026},
   howpublished={AI Hispano Technical Report, \url{https://github.com/IAHispano/HSVC}}
@@ -246,7 +246,7 @@ A full arXiv-ready LaTeX technical report with formal mathematical proofs, signa
 ## Related Projects
 
 - **Applio**: [IAHispano/Applio](https://github.com/IAHispano/Applio) — WebUI & Realtime voice conversion studio integrating HSVC alongside RVC v2.
-- **VC Benchmark**: [IAHispano/vc-benchmark](https://github.com/IAHispano/vc-benchmark) — Reproducible objective & spectrogram benchmark suite for voice conversion models.
+- **VC Benchmark**: [Applio benchmark harness](https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark) — Objective voice conversion evaluation and reporting.
 
 ---
 

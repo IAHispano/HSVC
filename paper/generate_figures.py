@@ -7,9 +7,12 @@ Sized close to arxiv.sty's 6.5 in textwidth so typography renders crisply at ~8-
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import sys
+from collections import defaultdict
+from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -21,14 +24,15 @@ import soxr
 import torch
 from scipy.signal import welch
 
-sys.path.insert(0, "/home/pascal/HSVC")
+PAPER_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(PAPER_DIR.parent))
 from hsvc.audio import mel_frequencies
 from hsvc.model import HSVCGenerator
 from hsvc.pipeline import HSVCPipeline
 from hsvc.source import bandlimited_pulse
 from hsvc.spectral import build_erb_interpolation_matrix
 
-OUT_DIR = "/home/pascal/HSVC/paper/figures"
+OUT_DIR = PAPER_DIR / "figures"
 os.makedirs(OUT_DIR, exist_ok=True)
 
 # ---------------------------------------------------------------------------
@@ -217,7 +221,7 @@ def make_fig_source_minphase():
 
     ax_b.text(23.36, -24.5, "800 Hz\nTaper", ha="center", va="top",
               fontsize=6.5, color="#92400E", fontweight="bold")
-    ax_b.text(23.88, -68.0, "Zero\nAlias", ha="center", va="center", rotation=90,
+    ax_b.text(23.88, -68.0, "Cutoff\nGuard", ha="center", va="center", rotation=90,
               fontsize=6.4, color=C_TEAL, fontweight="bold")
 
     ax_b.set_title("(b) Nyquist Taper", loc="left", pad=6)
@@ -243,7 +247,7 @@ def make_fig_source_minphase():
     ax_c.axhline(0.0, color="#94A3B8", lw=0.5, zorder=1)
     ax_c.plot(t_ir, y_zero, color=C_SLATE, lw=1.05, ls="--", label="Zero-phase (acausal)", zorder=2)
     ax_c.fill_between(t_ir, 0, y_min, where=(t_ir >= 0), color=C_TEAL, alpha=0.18, zorder=2)
-    ax_c.plot(t_ir, y_min, color=C_TEAL, lw=1.35, label="Min-phase ERB ($\\mathbf{W}_{\\min}$)", zorder=3)
+    ax_c.plot(t_ir, y_min, color=C_TEAL, lw=1.35, label="Cepstral phase prior", zorder=3)
 
     ax_c.annotate(
         "Acausal\npre-ringing",
@@ -251,7 +255,7 @@ def make_fig_source_minphase():
         fontsize=6.6, color=C_CORAL, fontweight="bold", ha="center",
         arrowprops=dict(arrowstyle="->", color=C_CORAL, lw=0.85, connectionstyle="arc3,rad=0.18"),
     )
-    ax_c.text(1.62, 0.42, "Causal energy\n($t \\geq 0$)", ha="center", va="center",
+    ax_c.text(1.62, 0.42, "Energy concentrated\nnear $t=0$", ha="center", va="center",
               fontsize=6.6, color=C_TEAL, fontweight="bold")
 
     ax_c.set_title("(c) ERB Impulse Response", loc="left", pad=6)
@@ -269,16 +273,16 @@ def make_fig_source_minphase():
 # ===========================================================================
 # FIGURE 3 (Multi-SR Invariance) & FIGURE 7 (48 kHz Spectrogram + Silence Floor)
 # ===========================================================================
-def make_fig_multi_sr_and_spectrogram():
-    """Fig 3 (Multi-SR invariance) & Fig 7 (Spectrogram + silence floor diagnostic)."""
-    fp32_path = "/home/pascal/Applio/models/pretraineds/hsvc/hsvc_base_48k.pth"
+def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
+    """Fig 3 (Multi-Rate Adaptation) & Fig 7 (Spectrogram + silence floor diagnostic)."""
+    fp32_path = str(applio_root / "models/pretraineds/hsvc/hsvc_base_48k.pth")
     pipe = HSVCPipeline(
         fp32_path,
         device="cuda",
-        rmvpe_path="/home/pascal/Applio/models/predictors/rmvpe.pt",
-        embedder_name="/home/pascal/Applio/models/embedders/contentvec",
+        rmvpe_path=str(applio_root / "models/predictors/rmvpe.pt"),
+        embedder_name=str(applio_root / "models/embedders/contentvec"),
     )
-    wav_in, sr_in = sf.read("/home/pascal/Test reference.flac", dtype="float32")
+    wav_in, sr_in = sf.read(reference_audio, dtype="float32")
     if wav_in.ndim > 1:
         wav_in = wav_in.mean(axis=1)
     wav_48 = (
@@ -381,7 +385,7 @@ def make_fig_multi_sr_and_spectrogram():
                 bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor=col, lw=0.5, alpha=0.92),
                 zorder=6)
 
-    _pill(ax, 0.56, 0.65, "Sub-Nyquist Welch $r \\geq 0.994$\nConstant $\\Delta f = 23.4375$ Hz",
+    _pill(ax, 0.56, 0.65, "One speech clip, fixed controls\n$\\Delta f \\approx 23.44$ Hz",
           color=C_NAVY, bg="#EFF6FF", transform=ax.transAxes, fontsize=6.8, ha="center")
 
     ax.set_title("(a) Zero-Shot Average Spectrum", loc="left")
@@ -430,7 +434,7 @@ def make_fig_multi_sr_and_spectrogram():
     ax2.set_ylim(0, 0.65)
     ax2.grid(False)
 
-    ax.set_title("(b) RMS Parity & Throughput", loc="left")
+    ax.set_title("(b) RMS Difference & Throughput", loc="left")
     h1, l1 = ax.get_legend_handles_labels()
     h2, l2 = ax2.get_legend_handles_labels()
     ax.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=6.9, handlelength=1.4, labelspacing=0.25)
@@ -494,23 +498,18 @@ def make_fig_multi_sr_and_spectrogram():
     cbar.ax.tick_params(labelsize=6.9)
     cbar.set_ticks([0, -20, -40, -60, -80])
 
-    labels = [
-        "RVC v2 (RT RMVPE)",
-        "RVC v2 (RT FCPE)",
-        "RVC v2 (Offline)",
-        "HSVC v2 (RT FCPE)",
-        "HSVC v2 (RT RMVPE)",
-        "HSVC v2 (Digital Sil.)",
-    ]
-    vals = [-31.54, -32.15, -48.23, -108.51, -120.71, -240.0]
-    cols = [C_CORAL, C_CORAL, C_GOLD, C_NAVY, C_NAVY, C_TEAL]
+    report = json.loads((applio_root / "logs/pretrain/final_verification_100k/verification_report.json").read_text())
+    live = report["realtime_voicechanger"]
+    sources = {
+        "RVC v2 (RMVPE)": "rvc_v2_rmvpe_120ms",
+        "RVC v2 (FCPE)": "rvc_v2_fcpe_80ms",
+        "HSVC 100k (FCPE)": "hsvc_100k_fcpe_80ms",
+        "HSVC 100k (RMVPE)": "hsvc_100k_rmvpe_120ms",
+    }
+    labels = [*sources, "HSVC v2 (reporting floor)"]
+    vals = [live[key]["live_silence_dbfs"] for key in sources.values()] + [-240.0]
+    cols = [C_CORAL, C_CORAL, C_NAVY, C_NAVY, C_TEAL]
     y = np.arange(len(labels))
-
-    # Subtle audible noise zone highlight (> -60 dBFS)
-    ax_bar.axvspan(-60, 0, color=C_CORAL, alpha=0.08, zorder=0)
-    ax_bar.axvline(-60, color=C_CORAL, ls=":", lw=0.8, alpha=0.75)
-    ax_bar.text(-30, -0.56, "Audible hiss", ha="center", va="bottom",
-                fontsize=6.0, color=C_CORAL, style="italic")
 
     bars = ax_bar.barh(y, vals, color=cols, height=0.58, edgecolor="white", linewidth=0.7, zorder=2)
     ax_bar.set_yticks(y)
@@ -526,7 +525,7 @@ def make_fig_multi_sr_and_spectrogram():
         ax_bar.text(v - 6, b.get_y() + b.get_height() / 2, f"{v:.1f}",
                     va="center", ha="right", fontsize=6.9, fontweight="bold", color=col)
 
-    _pill(ax_bar, -210, 1.05, "76–89 dB quieter\nin live streaming",
+    _pill(ax_bar, -210, 1.05, "76–89 dB lower\nin paired callbacks",
           color=C_TEAL, bg="#ECFDF5", fontsize=6.5)
 
     fig.savefig(os.path.join(OUT_DIR, "fig_spectrogram_silence.pdf"), dpi=220)
@@ -631,9 +630,30 @@ def make_fig_corpus_xlsr():
 # ===========================================================================
 # FIGURE 5: Reproducible vc-benchmark Matrix (9 Corpora x 5 Conditions)
 # ===========================================================================
-def make_fig_benchmark_matrix():
+def paired_speaker_delta(reference, candidate):
+    """Bootstrap paired VC-score differences after averaging within each source speaker."""
+    def key(row):
+        return row["clip_id"], row["target_speaker"], row["condition"]
+
+    scores = {key(row): row for row in reference}
+    candidate_keys = {key(row) for row in candidate}
+    if len(scores) != len(reference) or len(candidate_keys) != len(candidate) or scores.keys() != candidate_keys:
+        raise ValueError("Benchmark rows must be unique and paired on clip, target, and condition.")
+
+    deltas = defaultdict(list)
+    for row in candidate:
+        baseline = scores[key(row)]
+        deltas[baseline["source_speaker"]].append(row["vc_score"] - baseline["vc_score"])
+
+    means = np.array([np.mean(values) for values in deltas.values()])
+    draws = np.random.default_rng(42).choice(means, size=(10_000, len(means)))
+    lo, hi = np.percentile(draws.mean(axis=1), [2.5, 97.5])
+    return float(means.mean()), (float(lo), float(hi))
+
+
+def make_fig_benchmark_matrix(applio_root):
     """Fig 5: Cleveland CI dot-plot across 9 unseen corpora + 5-condition robustness bars."""
-    res_dir = "/home/pascal/Applio/tests/benchmark/results/hsvc_v2_final"
+    res_dir = applio_root / "tests/benchmark/results/hsvc_v2_final"
     files = {
         "HSVC-Base v1 (100k)": os.path.join(res_dir, "HSVC-Base-48k_v1__100k_.jsonl"),
         "HSVC-Base v2 (156k)": os.path.join(res_dir, "HSVC-Base-48k_v2.jsonl"),
@@ -643,6 +663,10 @@ def make_fig_benchmark_matrix():
     for name, path in files.items():
         with open(path) as f:
             data[name] = [json.loads(line) for line in f if line.strip()]
+
+    v1, offline, streaming = data.values()
+    print("Paired speaker delta (v2 minus v1):", paired_speaker_delta(v1, offline))
+    print("Paired speaker delta (streaming minus offline):", paired_speaker_delta(offline, streaming))
 
     corpora_order = [
         ("unseen_gtsinger", "GTSinger (9-Lang)"),
@@ -731,7 +755,7 @@ def make_fig_benchmark_matrix():
     ax.invert_yaxis()
     ax.set_xlim(55, 86.5)
     ax.set_xlabel("Composite VC Score (0–100)")
-    ax.set_title("(a) 9 Disjoint Unseen Corpora ($N=2{,}430$)", loc="left")
+    ax.set_title("(a) Nine Source-Held-Out Subsets ($N=2{,}430$)", loc="left")
     ax.grid(axis="y", visible=False)
 
     # --- (b) Acoustic Robustness with 95% Bootstrap CI ---
@@ -779,10 +803,10 @@ def make_fig_benchmark_matrix():
 # ===========================================================================
 # FIGURE 6: Controlled Fine-Tuning Showdown & Live Realtime Latency vs RVC v2
 # ===========================================================================
-def make_fig_finetune_latency():
+def make_fig_finetune_latency(applio_root):
     """Fig 6: HSVC vs RVC v2 fine-tuning wall time, MR-STFT fidelity, and E2E latency with delta badges."""
-    showdown = json.load(open("/home/pascal/Applio/logs/pretrain/overnight_showdown_100k/showdown_3way_report.json"))
-    verif = json.load(open("/home/pascal/Applio/logs/pretrain/final_verification_100k/verification_report.json"))
+    showdown = json.load(open(applio_root / "logs/pretrain/overnight_showdown_100k/showdown_3way_report.json"))
+    verif = json.load(open(applio_root / "logs/pretrain/final_verification_100k/verification_report.json"))
 
     tracks = [
         ("track1_unseen_speech_p225", "Speech 7m\n(800 steps)"),
@@ -799,7 +823,7 @@ def make_fig_finetune_latency():
     t_rvc = [showdown[k]["rvc_v2_official"]["perf"]["ft_time_s"] for k, _ in tracks]
     t_hsvc = [showdown[k]["hsvc_base_100k"]["perf"]["ft_time_s"] for k, _ in tracks]
     b1 = ax.bar(x - w / 2, t_rvc, width=w, color=C_CORAL, edgecolor="white", lw=0.7, label="RVC v2 (48 kHz)")
-    b2 = ax.bar(x + w / 2, t_hsvc, width=w, color=C_NAVY, edgecolor="white", lw=0.7, label="HSVC (48 kHz)")
+    b2 = ax.bar(x + w / 2, t_hsvc, width=w, color=C_NAVY, edgecolor="white", lw=0.7, label="HSVC (100k-step base)")
     ax.set_xticks(x)
     ax.set_xticklabels([lbl for _, lbl in tracks], fontsize=6.9)
     ax.set_ylabel("Wall Time (s, $\\downarrow$)")
@@ -849,8 +873,8 @@ def make_fig_finetune_latency():
 
     ax.set_xticks(xr)
     ax.set_xticklabels([c[0] for c in rt_configs], fontsize=7.3)
-    ax.set_ylabel("E2E Block p50 (ms, $\\downarrow$)")
-    ax.set_title("(c) Live Realtime Latency", loc="left")
+    ax.set_ylabel("Block Processing p50 (ms, $\\downarrow$)")
+    ax.set_title("(c) Live Callback", loc="left")
     ax.set_ylim(0, 36.5)
     ax.grid(axis="x", visible=False)
     for xi, (vr, vh) in enumerate(zip(rvc_lat, hsvc_lat)):
@@ -877,9 +901,12 @@ def make_fig_finetune_latency():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--applio-root", type=Path, required=True)
+    parser.add_argument("--reference-audio", type=Path, required=True)
+    args = parser.parse_args()
     make_fig_source_minphase()
-    make_fig_multi_sr_and_spectrogram()
-    make_fig_benchmark_matrix()
+    make_fig_multi_sr_and_spectrogram(args.applio_root, args.reference_audio)
+    make_fig_benchmark_matrix(args.applio_root)
     make_fig_corpus_xlsr()
-    make_fig_finetune_latency()
-    print("ALL FIGURES GENERATED SUCCESSFULLY!")
+    make_fig_finetune_latency(args.applio_root)

@@ -1,4 +1,4 @@
-\begin{thebibliography}{40}
+\begin{thebibliography}{39}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -25,20 +25,6 @@ Jungil Kong, Jaehyeon Kim, and Jaekyoung Bae.
   fidelity speech synthesis.
 \newblock In \emph{Advances in Neural Information Processing Systems
   (NeurIPS)}, volume~33, pages 17022--17033, 2020.
-
-\bibitem[Lee et~al.(2023)Lee, Ping, Ginsburg, Catanzaro, and
-  Yoon]{lee2023bigvgan}
-Sang-gil Lee, Wei Ping, Boris Ginsburg, Bryan Catanzaro, and Sungroh Yoon.
-\newblock {BigVGAN}: A universal neural vocoder with large-scale training.
-\newblock In \emph{International Conference on Learning Representations
-  (ICLR)}, 2023.
-
-\bibitem[Siuzdak(2024)]{siuzdak2024vocos}
-Hubert Siuzdak.
-\newblock {Vocos}: Closing the gap between time-domain and {Fourier}-based
-  neural vocoders for high-quality audio synthesis.
-\newblock In \emph{International Conference on Learning Representations
-  (ICLR)}, 2024.
 
 \bibitem[Hsu et~al.(2021)Hsu, Bolte, Tsai, Lakhotia, Salakhutdinov, and
   Mohamed]{hsu2021hubert}
@@ -105,13 +91,20 @@ Reo Yoneyama, Yi-Chiao Wu, and Tomoki Toda.
 \newblock In \emph{IEEE International Conference on Acoustics, Speech and
   Signal Processing (ICASSP)}, pages 1--5, 2023.
 
-\bibitem[Liu et~al.(2022)Liu, Mao, Wu, Feichtenhofer, Darrell, and
-  Xie]{liu2022convnext}
-Zhuang Liu, Hanzi Mao, Chao-Yuan Wu, Christoph Feichtenhofer, Trevor Darrell,
-  and Saining Xie.
-\newblock A {ConvNet} for the 2020s.
-\newblock In \emph{Proceedings of the IEEE/CVF Conference on Computer Vision
-  and Pattern Recognition (CVPR)}, pages 11976--11986, 2022.
+\bibitem[Siuzdak(2024)]{siuzdak2024vocos}
+Hubert Siuzdak.
+\newblock {Vocos}: Closing the gap between time-domain and {Fourier}-based
+  neural vocoders for high-quality audio synthesis.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2024.
+
+\bibitem[Yoneyama et~al.(2024)Yoneyama, Miyashita, Yamamoto, and
+  Toda]{yoneyama2024wavehax}
+Reo Yoneyama, Atsushi Miyashita, Ryuichi Yamamoto, and Tomoki Toda.
+\newblock Wavehax: Aliasing-free neural waveform synthesis based on 2d
+  convolution and harmonic prior for reliable complex spectrogram estimation.
+\newblock \emph{arXiv preprint arXiv:2411.06807}, 2024.
+\newblock URL \url{https://arxiv.org/abs/2411.06807}.
 
 \bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
   Demuynck]{desplanques2020ecapa}
