@@ -88,13 +88,22 @@ def mel_filterbank(
     n_mels: int = 128,
     fmin: float = 0.0,
     fmax: Optional[float] = None,
+    *,
+    htk: bool = False,
 ) -> np.ndarray:
     """Build a Slaney-normalized triangular Mel filterbank matrix of shape ``[n_mels, n_fft // 2 + 1]``."""
     if fmax is None:
         fmax = float(sr) / 2.0
-    weights = np.zeros((int(n_mels), 1 + int(n_fft) // 2), dtype=np.float64)
+    # Match the original librosa filterbank's float32 rounding before
+    # normalization. Casting only at the end changes the trained loss.
+    weights = np.zeros((int(n_mels), 1 + int(n_fft) // 2), dtype=np.float32)
     fftfreqs = np.fft.rfftfreq(n=int(n_fft), d=1.0 / float(sr))
-    mel_f = mel_frequencies(int(n_mels) + 2, fmin=float(fmin), fmax=float(fmax))
+    if htk:
+        mel_min, mel_max = 2595.0 * np.log10(1.0 + np.asarray([fmin, fmax]) / 700.0)
+        mels = np.linspace(mel_min, mel_max, int(n_mels) + 2)
+        mel_f = 700.0 * (10.0 ** (mels / 2595.0) - 1.0)
+    else:
+        mel_f = mel_frequencies(int(n_mels) + 2, fmin=float(fmin), fmax=float(fmax))
     fdiff = np.diff(mel_f)
     ramps = np.subtract.outer(mel_f, fftfreqs)
     for i in range(int(n_mels)):
@@ -103,7 +112,7 @@ def mel_filterbank(
         weights[i] = np.maximum(0.0, np.minimum(lower, upper))
     enorm = 2.0 / (mel_f[2 : int(n_mels) + 2] - mel_f[: int(n_mels)])
     weights *= enorm[:, np.newaxis]
-    return weights.astype(np.float32)
+    return weights
 
 
 @torch.no_grad()
