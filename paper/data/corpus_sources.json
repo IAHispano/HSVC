@@ -1,0 +1,230 @@
+{
+  "scope": "Source mapping from the v1/v2 collectors and original corpus card. Cached snapshots record local upstream observations only. The training manifests do not pin upstream commit IDs. No separate consent or redistribution records for weights or demonstrations were verified.",
+  "sources": [
+    {
+      "manifest_group": "Arabic speech corpora",
+      "source": "ClArTTS",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/MBZUAI/ClArTTS",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "2f6e820abba8b5168b346c43479a324d8d37e35a",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "Arabic speech corpora",
+      "source": "Arabic Speech Corpus",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/tunis-ai/arabic_speech_corpus",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "30aa0f8d6ab14c52a360fa2b6e6e319d258fcf69",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "The distribution card lists CC BY 4.0."
+    },
+    {
+      "manifest_group": "EARS",
+      "source": "EARS",
+      "upstream_or_distribution_url": "https://github.com/facebookresearch/ears_dataset/releases/tag/dataset",
+      "collector_selector": "dataset release, per-speaker ZIPs",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "Expresso Conversational",
+      "source": "Expresso Conversational",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/nytopop/expresso-conversational",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "27b0421f91fd0d94296a8a23d0664b763bba73c8",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Compare the mirror metadata with original Expresso terms at https://speechbot.github.io/expresso/."
+    },
+    {
+      "manifest_group": "Expresso Read",
+      "source": "Expresso Read",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/ylacombe/expresso",
+      "collector_selector": null,
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Compare the mirror metadata with original Expresso terms at https://speechbot.github.io/expresso/."
+    },
+    {
+      "manifest_group": "GTSinger",
+      "source": "GTSinger",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/GTSinger/GTSinger",
+      "collector_selector": "main audio files",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "The upstream dataset license describes noncommercial and share-alike terms. See https://huggingface.co/datasets/GTSinger/GTSinger/blob/main/dataset_license.md."
+    },
+    {
+      "manifest_group": "HiFi-TTS",
+      "source": "HiFi-TTS",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/MikhailT/hifi-tts",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "f0a934ddf4e8da0fc6c53fb42fda2c9ac8ed93df",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "IndicTTS Hindi",
+      "source": "IndicTTS Hindi",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/SPRINGLab/IndicTTS-Hindi",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "e8de3acc27c78c97a4360a51a4f13bc6db354543",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Check the distribution card and originating project terms at https://www.iitm.ac.in/donlab/indictts."
+    },
+    {
+      "manifest_group": "IndicTTS Tamil",
+      "source": "IndicTTS Tamil",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/SPRINGLab/IndicTTS_Tamil",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "6bd9a353470ac39918360ce3169da0b774c9724c",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "The distribution card lists CC BY 4.0. Check the originating project terms at https://www.iitm.ac.in/donlab/indictts."
+    },
+    {
+      "manifest_group": "M4Singer / Opencpop",
+      "source": "M4Singer",
+      "upstream_or_distribution_url": "https://github.com/M4Singer/M4Singer",
+      "collector_selector": "m4_opencpop.zip from https://huggingface.co/datasets/umoubuton/m4singer",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Use the originating project terms for each constituent of the combined mirror archive."
+    },
+    {
+      "manifest_group": "M4Singer / Opencpop",
+      "source": "Opencpop",
+      "upstream_or_distribution_url": "https://wenet.org.cn/opencpop/",
+      "collector_selector": "m4_opencpop.zip from https://huggingface.co/datasets/umoubuton/m4singer",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Use the originating project terms for each constituent of the combined mirror archive."
+    },
+    {
+      "manifest_group": "OpenSLR Latin American Spanish",
+      "source": "OpenSLR 61",
+      "upstream_or_distribution_url": "https://www.openslr.org/61/",
+      "collector_selector": "SLR61 region-specific archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "OpenSLR Latin American Spanish",
+      "source": "OpenSLR 71",
+      "upstream_or_distribution_url": "https://www.openslr.org/71/",
+      "collector_selector": "SLR71 region-specific archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "OpenSLR Latin American Spanish",
+      "source": "OpenSLR 72",
+      "upstream_or_distribution_url": "https://www.openslr.org/72/",
+      "collector_selector": "SLR72 region-specific archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "OpenSLR Latin American Spanish",
+      "source": "OpenSLR 73",
+      "upstream_or_distribution_url": "https://www.openslr.org/73/",
+      "collector_selector": "SLR73 region-specific archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "OpenSLR Latin American Spanish",
+      "source": "OpenSLR 74",
+      "upstream_or_distribution_url": "https://www.openslr.org/74/",
+      "collector_selector": "SLR74 region-specific archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "OpenSLR Latin American Spanish",
+      "source": "OpenSLR 75",
+      "upstream_or_distribution_url": "https://www.openslr.org/75/",
+      "collector_selector": "SLR75 region-specific archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "OpenSLR UK and Ireland",
+      "source": "OpenSLR 83",
+      "upstream_or_distribution_url": "https://www.openslr.org/83/",
+      "collector_selector": "SLR83 dialect archives",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "RAVDESS",
+      "source": "RAVDESS",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/birgermoell/ravdess",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "801611132d134432b0344b04c1545da4fdc93e17",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Original deposit: https://zenodo.org/records/1188976."
+    },
+    {
+      "manifest_group": "RUSLAN",
+      "source": "RUSLAN",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/stilletto/ruslan-stressed",
+      "collector_selector": null,
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    },
+    {
+      "manifest_group": "TTS-Portuguese-Corpus",
+      "source": "TTS-Portuguese-Corpus",
+      "upstream_or_distribution_url": "https://github.com/Edresson/TTS-Portuguese-Corpus",
+      "collector_selector": "48 kHz Dropbox archive linked by upstream",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "The source README lists CC BY 4.0."
+    },
+    {
+      "manifest_group": "Turkish TTS Data",
+      "source": "Turkish TTS Data",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/Anilosan15/Turkish_TTS_Data",
+      "collector_selector": null,
+      "locally_observed_cache_revision": "f2710360882a31325a932431480e00a49f69e3e3",
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "The public distribution card supplied no license statement in this check."
+    },
+    {
+      "manifest_group": "VCTK",
+      "source": "VCTK 0.92",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/sanchit-gandhi/vctk",
+      "collector_selector": null,
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "Original corpus deposit: https://datashare.ed.ac.uk/handle/10283/3443."
+    },
+    {
+      "manifest_group": "Vietnamese Adam TTS",
+      "source": "Vietnamese Adam TTS",
+      "upstream_or_distribution_url": "https://huggingface.co/datasets/Phitran21/Vietnamese-Adam-TTS-50h",
+      "collector_selector": "finnal_tts.zip",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": "The upstream card describes the Adam voice preset as synthetic speech and lists CC BY 4.0. Terms of the source voice system remain unverified."
+    },
+    {
+      "manifest_group": "VocalSet",
+      "source": "VocalSet",
+      "upstream_or_distribution_url": "https://zenodo.org/records/1193957",
+      "collector_selector": "VocalSet.zip",
+      "locally_observed_cache_revision": null,
+      "verified_training_snapshot": null,
+      "terms_or_provenance_note": null
+    }
+  ]
+}

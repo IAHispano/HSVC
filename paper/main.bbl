@@ -261,8 +261,9 @@ Lichao Zhang, Ruiqi Li, Shoutong Wang, Liqun Deng, Jinglin Liu, Yi~Ren,
   {Mandarin} singing corpus.
 \newblock In \emph{Advances in Neural Information Processing Systems},
   volume~35, 2022.
+\newblock \doi{10.52202/068431-0501}.
 \newblock URL
-  \url{https://proceedings.neurips.cc/paper_files/paper/2024/hash/2de60892dd329683ec21877a4e7c3091-Abstract.html}.
+  \url{https://proceedings.neurips.cc/paper_files/paper/2022/hash/2de60892dd329683ec21877a4e7c3091-Abstract.html}.
 
 \bibitem[Wang et~al.(2022)Wang, Wang, Zhu, Wu, Li, Xue, Zhang, Xie, and
   Bi]{wang2022opencpop}

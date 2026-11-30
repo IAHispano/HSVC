@@ -521,9 +521,10 @@ def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
     ax_bar.set_ylim(5.55, -0.78)
     ax_bar.set_xticks([-240, -180, -120, -60, 0])
     ax_bar.grid(axis="y", visible=False)
-    for b, v, col in zip(bars, vals, cols):
-        ax_bar.text(v - 6, b.get_y() + b.get_height() / 2, f"{v:.1f}",
-                    va="center", ha="right", fontsize=6.9, fontweight="bold", color=col)
+    for i, (bar, value, color) in enumerate(zip(bars, vals, cols)):
+        label = f"{value:.1f}" if i < len(sources) else "≤ −240"
+        ax_bar.text(value - 6, bar.get_y() + bar.get_height() / 2, label,
+                    va="center", ha="right", fontsize=6.9, fontweight="bold", color=color)
 
     _pill(ax_bar, -210, 1.05, "76–89 dB lower\nin paired callbacks",
           color=C_TEAL, bg="#ECFDF5", fontsize=6.5)

@@ -234,7 +234,8 @@ A LaTeX technical report with signal-processing derivations, benchmark protocols
 
 ```bibtex
 @misc{aznar2026hsvc,
-  title={HSVC: Harmonic-Spectral Voice Conversion for 48 kHz and Multi-Rate Synthesis},
+  title={{HSVC}: Harmonic--Spectral Voice Conversion.
+         Closed-Form Harmonic Excitation and Multi-Rate Synthesis from a Single {48 kHz} Checkpoint},
   author={Aznar, Pascal},
   year={2026},
   howpublished={AI Hispano Technical Report, \url{https://github.com/IAHispano/HSVC}}

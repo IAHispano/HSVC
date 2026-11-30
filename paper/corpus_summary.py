@@ -1,7 +1,7 @@
 """Summarize final HSVC v2 manifest splits, source groups, and sampling weights."""
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
@@ -29,7 +29,7 @@ def language(row, prefix):
     return {"m4": "zh", "ptbr": "pt"}.get(prefix, "en")
 
 
-def manifest_summary(path):
+def manifest_summary(path, features=None, fallback_features=None):
     raw = path.read_bytes()
     manifest = json.loads(raw)
     stats = defaultdict(lambda: {"seconds": 0.0, "clips": 0, "speakers": set()})
@@ -65,18 +65,65 @@ def manifest_summary(path):
                 item[field] = item.get(field, 0.0) + mass * item[mode]**alpha / denom
 
     sources = defaultdict(dict)
+    speaker_memberships = Counter()
     for (source, split), bucket in sorted(stats.items()):
         sources[source][split] = dict(hours=bucket["seconds"] / 3600, clips=bucket["clips"],
                                      speaker_ids=len(bucket["speakers"]))
-    return dict(manifest_sha256=hashlib.sha256(raw).hexdigest(),
-                training_heldout_clip_overlap=len(training_ids & heldout_ids),
-                training_heldout_speaker_overlap=len(training_speakers & heldout_speakers),
-                sources=sources,
-                language_hours_and_shares=dict(sorted(hours.items())))
+        if split == "train":
+            speaker_memberships.update(bucket["speakers"])
+    if len(training_speakers) != manifest["num_speakers"] or training_speakers != set(manifest["speaker_to_id"]):
+        raise ValueError("Training speaker IDs disagree with the manifest inventory")
+    if len(training_ids) != len(manifest["train"]):
+        raise ValueError("Duplicate training clip IDs")
+
+    overlapping_groups = Counter(
+        tuple(sorted(source for (source, split), bucket in stats.items()
+                     if split == "train" and speaker in bucket["speakers"]))
+        for speaker, memberships in speaker_memberships.items() if memberships > 1
+    )
+    result = dict(manifest_sha256=hashlib.sha256(raw).hexdigest(),
+                  training_unique_speaker_ids=len(training_speakers),
+                  training_speaker_group_memberships=sum(speaker_memberships.values()),
+                  training_speaker_group_overlaps=[
+                      {"groups": groups, "shared_speaker_ids": count}
+                      for groups, count in sorted(overlapping_groups.items())
+                  ],
+                  training_heldout_clip_overlap=len(training_ids & heldout_ids),
+                  training_heldout_speaker_overlap=len(training_speakers & heldout_speakers),
+                  sources=sources,
+                  language_hours_and_shares=dict(sorted(hours.items())))
+    if features is not None:
+        # Match the historical loader's two current-cache paths and legacy fallback.
+        missing_groups = Counter()
+        missing_audio = 0
+        for row in manifest["train"]:
+            clip = row["id"]
+            shard = hashlib.md5(clip.encode()).hexdigest()[:2]
+            paths = [features / shard / f"{clip}.npz", features / f"{clip}.npz"]
+            if fallback_features is not None:
+                paths.append(fallback_features / f"{clip}.npz")
+            if not any(path.exists() for path in paths):
+                missing_groups[PREFIX_NAMES[clip.split("_")[0]]] += 1
+                missing_audio += not Path(row["path"]).is_file()
+        missing = sum(missing_groups.values())
+        result["local_feature_cache"] = {
+            "cached_training_clips": len(training_ids) - missing,
+            "missing_training_clips": missing,
+            "missing_by_source_group": dict(sorted(missing_groups.items())),
+            "missing_audio_files_among_uncached_clips": missing_audio,
+        }
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--features", type=Path)
+    parser.add_argument("--fallback-features", type=Path)
     args = parser.parse_args()
-    print(json.dumps(manifest_summary(args.manifest), indent=2))
+    for path in (args.features, args.fallback_features):
+        if path is not None and not path.is_dir():
+            parser.error(f"Feature directory does not exist: {path}")
+    if args.fallback_features and not args.features:
+        parser.error("--fallback-features requires --features")
+    print(json.dumps(manifest_summary(args.manifest, args.features, args.fallback_features), indent=2))

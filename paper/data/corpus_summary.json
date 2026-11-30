@@ -1,5 +1,16 @@
 {
   "manifest_sha256": "12ee96d4e3c99cf225c217624277f0c392a77147f814bf520e693f5a27bf4015",
+  "training_unique_speaker_ids": 597,
+  "training_speaker_group_memberships": 601,
+  "training_speaker_group_overlaps": [
+    {
+      "groups": [
+        "Expresso Conversational",
+        "Expresso Read"
+      ],
+      "shared_speaker_ids": 4
+    }
+  ],
   "training_heldout_clip_overlap": 0,
   "training_heldout_speaker_overlap": 0,
   "sources": {
@@ -341,5 +352,15 @@
       "share_alpha_1": 0.08918487276372969,
       "share_alpha_0.5": 0.052745863981303986
     }
+  },
+  "local_feature_cache": {
+    "cached_training_clips": 566463,
+    "missing_training_clips": 22,
+    "missing_by_source_group": {
+      "EARS": 3,
+      "HiFi-TTS": 9,
+      "OpenSLR Latin American Spanish": 10
+    },
+    "missing_audio_files_among_uncached_clips": 0
   }
 }

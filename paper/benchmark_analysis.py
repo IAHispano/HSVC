@@ -90,6 +90,14 @@ def analyze(rows):
             for group in sorted({row[field] for row in v1.values()})
         }
 
+    score_deltas = paired_samples(v1, v2, "vc_score")
+    target_deltas = {}
+    for target in sorted({row["target_speaker"] for row in v1.values()}):
+        baseline = {k: row for k, row in v1.items() if row["target_speaker"] == target}
+        target_deltas[target] = {
+            metric: interval(paired_samples(baseline, v2, metric)) for metric in ("vc_score", "sv_shift")
+        }
+
     return {
         "max_saved_score_error": max_score_error,
         "rows_per_model": {model: len(records) for model, records in by_model.items()},
@@ -106,6 +114,12 @@ def analyze(rows):
             for name, old, new in (("v2_minus_v1", v1, v2), ("stream_minus_v2", v2, stream))
         },
         "by_target": grouped_score("target_speaker"),
+        "v2_minus_v1_paired_by_target": target_deltas,
+        "v2_minus_v1_source_speaker_score_distribution": {
+            "quartiles": np.percentile(score_deltas, [25, 50, 75]).tolist(),
+            "increased": int((score_deltas > 0).sum()),
+            "decreased": int((score_deltas < 0).sum()),
+        },
         "by_condition": grouped_score("condition"),
         "by_subset": grouped_score("corpus"),
     }

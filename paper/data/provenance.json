@@ -32,11 +32,13 @@
     "models/pretraineds/rvc/hifi-gan/f0D48k.pth": "2269b73c7a4cf34da09aea99274dabf99b2ddb8a42cbfb065fb3c0aa9a2fc748"
   },
   "packaged_analysis_input_sha256": {
-    "corpus_summary.json": "072523a897734baea2c0ea47ecdb40caaca714e973a73652869f10903c2edbbd",
+    "corpus_sources.json": "6473548226c053ce617c72a1e6c23a6f827376db60a3d0c6c322658df4ff2ede",
+    "corpus_summary.json": "3cf4dce23923cf4f107b25805c644940f609dadfbe397ed6f2f25b35fd3cc8ef",
+    "development_diagnostics.json": "c68b2b1d7431fe7772d162d3a214e306524c8eb2dc24c6092a15dd5c05d0d654",
     "dsp_validation.json": "b26bc8eb29bfc06029fd30265a3711ce7384670132dda311af86024704903f14",
+    "engineering_checks.json": "e43bc7817ac60ac74b65f144cbd4351a82927ae26d13e464db412c7ca0860160",
     "historical_results.json": "be130038e6980173ab5a97d53e9956507d51066f7ba42285f3272f8f7ebc320d",
-    "known_target_rows.jsonl.gz": "d38ec9283174c3c2dc8a687355a1569f28848e2f0abe3f55a8593be5010bf045",
-    "development_diagnostics.json": "c68b2b1d7431fe7772d162d3a214e306524c8eb2dc24c6092a15dd5c05d0d654"
+    "known_target_rows.jsonl.gz": "d38ec9283174c3c2dc8a687355a1569f28848e2f0abe3f55a8593be5010bf045"
   },
   "applio_benchmark_report_commit": "e847c1f3803d7daf01790906376daf0a02cc964b",
   "v2_development_input_sha256": {
