@@ -61,3 +61,63 @@ def test_streamer_silence_chunk_stays_silent():
     out = streamer.stream_full_features(content, f0, vuv, energy, hf, sid=0, chunk_frames=8)
     rms = float(np.sqrt(np.mean(out.astype(np.float64) ** 2) + 1e-24))
     assert 20.0 * np.log10(max(rms, 1e-12)) < -100.0
+
+
+def test_streamed_source_keeps_pitch_and_noise_aligned():
+    """Isolate the excitation so neural context cannot mask alignment errors."""
+    from types import SimpleNamespace
+
+    from hsvc.source import BandlimitedSourceGenerator
+
+    class HarmonicOnly(torch.nn.Module):
+        def __init__(self, sr):
+            super().__init__()
+            self.config = SimpleNamespace(hop_in=sr // 100, sample_rate=sr)
+            self.source = BandlimitedSourceGenerator(sample_rate=sr, hop_in=self.config.hop_in)
+            self.noise_windows = []
+
+        def forward(
+            self, content, f0, vuv, energy, hf_energy, sid,
+            init_turns=None, noise_scale=1.0, ref_timbre=None, source_f0_sr=None,
+            source_noise=None,
+        ):
+            if content is not None:
+                start = int(content[0, 0, 0])
+                assert source_noise.shape == (1, f0.shape[1] * self.config.hop_in)
+                self.noise_windows.append((start, source_noise))
+            harmonic, _, _ = self.source(
+                f0, vuv, torch.ones_like(vuv), init_turns=init_turns,
+                source_f0_sr=source_f0_sr, source_noise=source_noise,
+            )
+            return harmonic[:, :1]
+
+    frames = 51
+    f0 = np.linspace(130, 410, frames, dtype=np.float32)
+    f0[[7, 12, 13, 26, 40]] = 0
+    vuv = (f0 > 0).astype(np.float32)
+    content = np.arange(frames, dtype=np.float32)[:, None]
+    for sr in (32000, 44100, 48000):
+        model = HarmonicOnly(sr)
+        with torch.no_grad():
+            expected = model(None, torch.from_numpy(f0)[None], torch.from_numpy(vuv)[None],
+                             None, None, None)[0, 0].clamp(-1, 1).numpy()
+        streamer = HSVCStreamer(model, context_frames=4, lookahead_frames=2, device="cpu")
+        actual = streamer.stream_full_features(content, f0, vuv, vuv, vuv, sid=0, chunk_frames=8)
+        rms_error = np.sqrt(np.mean((actual - expected) ** 2))
+        assert rms_error < 1e-4, (sr, rms_error)
+        for (prev_start, prev), (start, current) in zip(model.noise_windows, model.noise_windows[1:]):
+            overlap = prev[:, (start - prev_start) * model.config.hop_in :]
+            torch.testing.assert_close(current[:, : overlap.shape[-1]], overlap, rtol=0, atol=0)
+        assert model.noise_windows[0][1].std().item() > 0.9
+
+
+def test_harmonic_source_gain_is_continuous_at_cutoff():
+    from hsvc.source import bandlimited_pulse
+
+    top_hz = 23760.0
+    cutoff_pitches = top_hz / torch.tensor([16, 32, 48, 96, 192], dtype=torch.float64)
+    f0 = cutoff_pitches[:, None] + torch.tensor([-0.002, 0.002], dtype=torch.float64)
+    # Freeze phase to isolate the gain change as a harmonic leaves the tapered band.
+    turns = torch.full_like(f0, 0.001)
+    waveform = bandlimited_pulse(turns, f0, torch.zeros(1), top_hz)
+    torch.testing.assert_close(waveform[:, 0], waveform[:, 1], atol=1e-4, rtol=0)
