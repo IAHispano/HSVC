@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 import numpy as np
 
-import torchaudio
+from hsvc.audio import mel_filterbank
 
 
 def _extract_pitch_chunked(audio, infer, sample_rate=16000, hop_size=160, chunk_seconds=10):
@@ -387,15 +387,16 @@ class MelSpectrogram(torch.nn.Module):
         super().__init__()
         n_fft = win_length if n_fft is None else n_fft
         self.hann_window = {}
-        mel_basis = torchaudio.functional.melscale_fbanks(
-            n_freqs=n_fft // 2 + 1,
-            f_min=float(mel_fmin),
-            f_max=float(sample_rate / 2.0 if mel_fmax is None else mel_fmax),
-            n_mels=n_mel_channels,
-            sample_rate=sample_rate,
-            norm="slaney",
-            mel_scale="htk",
-        ).T.contiguous().float()
+        mel_basis = torch.from_numpy(
+            mel_filterbank(
+                sr=sample_rate,
+                n_fft=n_fft,
+                n_mels=n_mel_channels,
+                fmin=mel_fmin,
+                fmax=mel_fmax,
+                htk=True,
+            )
+        )
         self.register_buffer("mel_basis", mel_basis)
         self.n_fft = win_length if n_fft is None else n_fft
         self.hop_length = hop_length
