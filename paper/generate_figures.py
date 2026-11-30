@@ -11,7 +11,6 @@ import argparse
 import json
 import os
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 import matplotlib
@@ -26,6 +25,7 @@ from scipy.signal import welch
 
 PAPER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(PAPER_DIR.parent))
+from benchmark_analysis import analyze, load_rows
 from hsvc.audio import mel_frequencies
 from hsvc.model import HSVCGenerator
 from hsvc.pipeline import HSVCPipeline
@@ -498,7 +498,7 @@ def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
     cbar.ax.tick_params(labelsize=6.9)
     cbar.set_ticks([0, -20, -40, -60, -80])
 
-    report = json.loads((applio_root / "logs/pretrain/final_verification_100k/verification_report.json").read_text())
+    report = json.loads((PAPER_DIR / "data/historical_results.json").read_text())
     live = report["realtime_voicechanger"]
     sources = {
         "RVC v2 (RMVPE)": "rvc_v2_rmvpe_120ms",
@@ -539,29 +539,20 @@ def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
 # ===========================================================================
 def make_fig_corpus_xlsr():
     """Fig 4: Horizontal stacked hours with direct labels + XLS-R dumbbell shift chart."""
-    langs = [
-        ("EN", "Germanic", 436.71, 13.84, 55.6, 29.7),
-        ("ES", "Romance", 33.54, 4.76, 5.2, 9.2),
-        ("ZH", "East Asian", 0.0, 36.91, 8.9, 5.3),
-        ("RU", "Slavic", 31.42, 5.34, 5.1, 9.1),
-        ("TA", "Dravidian", 25.97, 0.0, 3.1, 6.4),
-        ("HI", "Indo-Aryan", 25.63, 0.0, 3.1, 6.4),
-        ("TR", "Turkic", 25.31, 0.0, 3.0, 6.4),
-        ("VI", "Austroas.", 22.01, 0.0, 2.6, 5.9),
-        ("AR", "Semitic", 15.49, 0.0, 1.9, 5.0),
-        ("KO", "East Asian", 0.0, 10.84, 2.6, 2.9),
-        ("PT", "Romance", 10.26, 0.0, 1.2, 4.0),
-        ("FR", "Romance", 0.0, 9.65, 2.3, 2.7),
-        ("IT", "Romance", 0.0, 8.42, 2.0, 2.5),
-        ("DE", "Germanic", 0.0, 8.27, 2.0, 2.5),
-        ("JA", "East Asian", 0.0, 5.42, 1.3, 2.0),
-    ]
-    labels = [f"{code}  ({fam})" for code, fam, *_ in langs]
-    sp_h = np.array([x[2] for x in langs])
-    sg_h = np.array([x[3] for x in langs])
+    summary = json.loads((PAPER_DIR / "data/corpus_summary.json").read_text())
+    languages = summary["language_hours_and_shares"]
+    names = {
+        "ar": "Arabic", "de": "German", "en": "English", "es": "Spanish", "fr": "French",
+        "hi": "Hindi", "it": "Italian", "ja": "Japanese", "ko": "Korean", "pt": "Portuguese",
+        "ru": "Russian", "ta": "Tamil", "tr": "Turkish", "vi": "Vietnamese", "zh": "Mandarin",
+    }
+    langs = sorted(languages, key=lambda lang: -(languages[lang]["speech"] + languages[lang]["singing"]))
+    labels = [names[lang] for lang in langs]
+    sp_h = np.array([languages[lang]["speech"] for lang in langs])
+    sg_h = np.array([languages[lang]["singing"] for lang in langs])
     tot_h = sp_h + sg_h
-    p_a1 = np.array([x[4] for x in langs])
-    p_a05 = np.array([x[5] for x in langs])
+    p_a1 = 100 * np.array([languages[lang]["share_alpha_1"] for lang in langs])
+    p_a05 = 100 * np.array([languages[lang]["share_alpha_0.5"] for lang in langs])
 
     fig, axes = plt.subplots(
         1, 2, figsize=(8.6, 3.85), sharey=True,
@@ -611,14 +602,8 @@ def make_fig_corpus_xlsr():
             ax.text(x_txt, yi, f"{new:.1f}%", va="center", ha="left",
                     fontsize=6.7, fontweight="bold", color=C_TEAL if new >= old else C_CORAL)
 
-    _pill(
-        ax, 0.96, 0.42,
-        "EN: 55.6% → 29.7%\n14 Non-EN: 44.4% → 70.3%\n(75% Speech / 25% Singing)",
-        color=C_TEAL, bg="#ECFDF5", transform=ax.transAxes, ha="right", fontsize=6.9
-    )
-
     ax.set_xlim(0, 65)
-    ax.set_xlabel("Effective Sampling Share (%)")
+    ax.set_xlabel("Expected Sampling Share (%)")
     ax.set_title(r"(b) XLS-R Rebalancing ($\alpha=1.0 \rightarrow 0.5$)", loc="left")
     ax.legend(loc="lower right", fontsize=7.4, handletextpad=0.35)
 
@@ -630,172 +615,59 @@ def make_fig_corpus_xlsr():
 # ===========================================================================
 # FIGURE 5: Reproducible vc-benchmark Matrix (9 Corpora x 5 Conditions)
 # ===========================================================================
-def paired_speaker_delta(reference, candidate):
-    """Bootstrap paired VC-score differences after averaging within each source speaker."""
-    def key(row):
-        return row["clip_id"], row["target_speaker"], row["condition"]
-
-    scores = {key(row): row for row in reference}
-    candidate_keys = {key(row) for row in candidate}
-    if len(scores) != len(reference) or len(candidate_keys) != len(candidate) or scores.keys() != candidate_keys:
-        raise ValueError("Benchmark rows must be unique and paired on clip, target, and condition.")
-
-    deltas = defaultdict(list)
-    for row in candidate:
-        baseline = scores[key(row)]
-        deltas[baseline["source_speaker"]].append(row["vc_score"] - baseline["vc_score"])
-
-    means = np.array([np.mean(values) for values in deltas.values()])
-    draws = np.random.default_rng(42).choice(means, size=(10_000, len(means)))
-    lo, hi = np.percentile(draws.mean(axis=1), [2.5, 97.5])
-    return float(means.mean()), (float(lo), float(hi))
-
-
-def make_fig_benchmark_matrix(applio_root):
-    """Fig 5: Cleveland CI dot-plot across 9 unseen corpora + 5-condition robustness bars."""
-    res_dir = applio_root / "tests/benchmark/results/hsvc_v2_final"
-    files = {
-        "HSVC-Base v1 (100k)": os.path.join(res_dir, "HSVC-Base-48k_v1__100k_.jsonl"),
-        "HSVC-Base v2 (156k)": os.path.join(res_dir, "HSVC-Base-48k_v2.jsonl"),
-        "HSVC-Base v2 (Stream 80ms)": os.path.join(res_dir, "HSVC-Base-48k_v2__Stream_80ms_.jsonl"),
+def make_fig_benchmark_matrix():
+    """Mean composite scores by source subset and acoustic condition."""
+    results = analyze(load_rows())
+    subsets = {
+        "unseen_gtsinger": "GTSinger",
+        "unseen_uk": "UK/Ireland accents",
+        "unseen_ears_speech": "EARS speech",
+        "unseen_ears_shout": "EARS shout",
+        "unseen_spanish": "Spanish speech",
+        "unseen_m4singer": "M4Singer",
+        "unseen_vctk": "VCTK speech",
+        "unseen_ears_whisper": "EARS whisper",
+        "unseen_vocalset": "VocalSet techniques",
     }
-    data = {}
-    for name, path in files.items():
-        with open(path) as f:
-            data[name] = [json.loads(line) for line in f if line.strip()]
-
-    v1, offline, streaming = data.values()
-    print("Paired speaker delta (v2 minus v1):", paired_speaker_delta(v1, offline))
-    print("Paired speaker delta (streaming minus offline):", paired_speaker_delta(offline, streaming))
-
-    corpora_order = [
-        ("unseen_gtsinger", "GTSinger (9-Lang)"),
-        ("unseen_uk", "UK Accents"),
-        ("unseen_ears_speech", "EARS Speech"),
-        ("unseen_ears_shout", "EARS Shout"),
-        ("unseen_spanish", "Spanish Speech"),
-        ("unseen_m4singer", "M4Singer (ZH)"),
-        ("unseen_vctk", "VCTK Speech"),
-        ("unseen_ears_whisper", "EARS Whisper"),
-        ("unseen_vocalset", "VocalSet Tech."),
-    ]
-    cond_order = [
-        ("clean", "Clean\nStudio"),
-        ("quiet_m12db", "Quiet\n(−12 dB)"),
-        ("mic_bandlimit", "Mic\nBandlimit"),
-        ("noisy_snr15", "Noisy\n(15 dB)"),
-        ("reverb_room", "Room\nReverb"),
-    ]
-
-    def _boot_ci(vals, n=1000, seed=42):
-        rng = np.random.default_rng(seed)
-        arr = np.asarray(vals, dtype=np.float64)
-        mean = float(np.mean(arr))
-        boots = np.mean(rng.choice(arr, size=(n, len(arr)), replace=True), axis=1)
-        lo, hi = np.percentile(boots, [2.5, 97.5])
-        return mean, mean - lo, hi - mean
-
-    models = list(files.keys())
-    m_colors = [C_SLATE, C_NAVY, C_TEAL]
-    m_markers = ["s", "o", "^"]
-
-    fig, axes = plt.subplots(
-        1, 2, figsize=(8.6, 3.45),
-        gridspec_kw={"width_ratios": [1.22, 1.05], "wspace": 0.28}
-    )
-
-    # --- (a) Horizontal Cleveland dot plot with range connectors across 9 unseen corpora ---
-    ax = axes[0]
-    y = np.arange(len(corpora_order))
-    # Alternating subtle row shading for instant horizontal tracking
-    for yi in y:
-        if yi % 2 == 0:
-            ax.axhspan(yi - 0.42, yi + 0.42, color="#F1F5F9", zorder=0)
-
-    vals_by_m = {}
-    for m in models:
-        vals_by_m[m] = [
-            float(np.mean([r["vc_score"] for r in data[m] if r["corpus"] == ck]))
-            for ck, _ in corpora_order
-        ]
-
-    # Connect v1 -> v2 offline to show progression clearly
-    for yi in y:
-        v1 = vals_by_m[models[0]][yi]
-        v2 = vals_by_m[models[1]][yi]
-        vs = vals_by_m[models[2]][yi]
-        lo_x, hi_x = min(v1, v2, vs), max(v1, v2, vs)
-        ax.plot([lo_x, hi_x], [yi, yi], color="#94A3B8", lw=1.4, zorder=2)
-
-    offsets = [-0.14, 0.0, 0.14]
-    for mi, (m, col, mk, dy) in enumerate(zip(models, m_colors, m_markers, offsets)):
-        xs = vals_by_m[m]
-        ax.scatter(xs, y + dy, s=34 if mi == 1 else 26, color=col, marker=mk,
-                   edgecolors="white", linewidths=0.55, zorder=4 if mi == 1 else 3, label=m)
-
-    # Highlight key v2 gains directly
-    highlights = {
-        "unseen_gtsinger": ("+0.9", C_TEAL),
-        "unseen_ears_whisper": ("+0.4", C_TEAL),
-        "unseen_vocalset": ("+2.9", C_TEAL),
+    conditions = {
+        "clean": "Clean",
+        "quiet_m12db": "Quiet gain",
+        "mic_bandlimit": "Mic bandlimit",
+        "noisy_snr15": "Additive noise",
+        "reverb_room": "Room reverb",
     }
-    for yi, (ck, _) in enumerate(corpora_order):
-        v2 = vals_by_m[models[1]][yi]
-        hi_x = max(vals_by_m[m][yi] for m in models)
-        if ck in highlights:
-            dtxt, dcol = highlights[ck]
-            ax.text(hi_x + 0.9, yi, f"{v2:.1f} ({dtxt})", va="center", ha="left",
-                    fontsize=6.8, fontweight="bold", color=dcol)
-        else:
-            ax.text(hi_x + 0.9, yi, f"{v2:.1f}", va="center", ha="left",
-                    fontsize=6.7, color=C_NAVY)
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.25), gridspec_kw={"wspace": 0.53})
+    models = [
+        ("v1", "HSVC v1 / 100k", C_SLATE, "s"),
+        ("v2", "HSVC v2 / 156k", C_NAVY, "o"),
+        ("stream", "HSVC v2 / stream", C_TEAL, "^"),
+    ]
+    panels = [
+        ("(a) Source subset", subsets, results["by_subset"]),
+        ("(b) Acoustic condition", conditions, results["by_condition"]),
+    ]
+    for ax, (title, labels, group_scores) in zip(axes, panels):
+        y = np.arange(len(labels))
+        for index, label in enumerate(labels):
+            values = list(group_scores[label].values())
+            if index % 2 == 0:
+                ax.axhspan(index - 0.48, index + 0.48, color="#F1F5F9", zorder=0)
+            ax.plot([min(values), max(values)], [index, index], color="#94A3B8", lw=1.1)
+        for offset, (model, label, color, marker) in zip((-0.15, 0, 0.15), models):
+            ax.scatter([group_scores[key][model] for key in labels], y + offset,
+                       s=29, label=label, color=color, marker=marker,
+                       edgecolor="white", linewidth=0.55, zorder=3)
+        ax.set_yticks(y, labels.values())
+        ax.set_ylim(len(labels) - 0.5, -0.5)
+        ax.set_xlim(50, 84)
+        ax.set_xticks(np.arange(50, 81, 5))
+        ax.set_xlabel("Mean VC Score (points)")
+        ax.set_title(title, loc="left")
+        ax.grid(axis="y", visible=False)
 
-    ax.set_yticks(y)
-    ax.set_yticklabels([lbl for _, lbl in corpora_order], fontsize=7.5)
-    ax.invert_yaxis()
-    ax.set_xlim(55, 86.5)
-    ax.set_xlabel("Composite VC Score (0–100)")
-    ax.set_title("(a) Nine Source-Held-Out Subsets ($N=2{,}430$)", loc="left")
-    ax.grid(axis="y", visible=False)
-
-    # --- (b) Acoustic Robustness with 95% Bootstrap CI ---
-    ax = axes[1]
-    x2 = np.arange(len(cond_order))
-    w = 0.255
-    for mi, (m, col) in enumerate(zip(models, m_colors)):
-        ms, elo, ehi = [], [], []
-        for ck, _ in cond_order:
-            vals = [r["vc_score"] for r in data[m] if r["condition"] == ck]
-            mu, lo, hi = _boot_ci(vals)
-            ms.append(mu)
-            elo.append(lo)
-            ehi.append(hi)
-        bars = ax.bar(
-            x2 + (mi - 1) * w, ms, width=w, color=col, edgecolor="white", linewidth=0.6,
-            yerr=[elo, ehi], capsize=2.0,
-            error_kw={"lw": 0.85, "ecolor": "#334155", "capthick": 0.8},
-            zorder=2, label=m
-        )
-        if mi == 1:  # Label HSVC-Base v2 directly above its CI cap
-            for xi, mu, hi in zip(x2, ms, ehi):
-                ax.text(xi, mu + hi + 1.0, f"{mu:.1f}", ha="center", va="bottom",
-                        fontsize=7.0, fontweight="bold", color=C_NAVY)
-
-    ax.set_xticks(x2)
-    ax.set_xticklabels([lbl for _, lbl in cond_order], fontsize=7.4)
-    ax.set_ylabel("Composite VC Score (0–100)")
-    ax.set_ylim(45, 87.5)
-    ax.set_title("(b) Acoustic Robustness (95% Bootstrap CI)", loc="left")
-    ax.grid(axis="x", visible=False)
-
-    # Shared clean top legend spanning both panels
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(
-        handles, labels, loc="upper center", ncol=3,
-        bbox_to_anchor=(0.52, 1.03), fontsize=7.8, columnspacing=1.5, handletextpad=0.4
-    )
-
-    fig.savefig(os.path.join(OUT_DIR, "fig_benchmark_matrix.pdf"))
+    fig.legend(handles, labels, ncol=3, loc="upper center", bbox_to_anchor=(0.5, 1.03))
+    fig.savefig(OUT_DIR / "fig_benchmark_matrix.pdf")
     plt.close(fig)
     print("Saved fig_benchmark_matrix.pdf")
 
@@ -803,10 +675,10 @@ def make_fig_benchmark_matrix(applio_root):
 # ===========================================================================
 # FIGURE 6: Controlled Fine-Tuning Showdown & Live Realtime Latency vs RVC v2
 # ===========================================================================
-def make_fig_finetune_latency(applio_root):
+def make_fig_finetune_latency():
     """Fig 6: HSVC vs RVC v2 fine-tuning wall time, MR-STFT fidelity, and E2E latency with delta badges."""
-    showdown = json.load(open(applio_root / "logs/pretrain/overnight_showdown_100k/showdown_3way_report.json"))
-    verif = json.load(open(applio_root / "logs/pretrain/final_verification_100k/verification_report.json"))
+    verif = json.loads((PAPER_DIR / "data/historical_results.json").read_text())
+    showdown = verif["fine_tuning"]
 
     tracks = [
         ("track1_unseen_speech_p225", "Speech 7m\n(800 steps)"),
@@ -846,7 +718,7 @@ def make_fig_finetune_latency(applio_root):
     ax.set_xticks(x)
     ax.set_xticklabels([lbl for _, lbl in tracks], fontsize=6.9)
     ax.set_ylabel("MR-STFT Error ($\\downarrow$)")
-    ax.set_title("(b) Held-Out Spectral Error", loc="left")
+    ax.set_title("(b) Self-Reconstruction Error", loc="left")
     ax.set_ylim(0, 2.22)
     ax.grid(axis="x", visible=False)
     for xi, (vr, vh) in enumerate(zip(stft_rvc, stft_hsvc)):
@@ -902,11 +774,14 @@ def make_fig_finetune_latency(applio_root):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--applio-root", type=Path, required=True)
-    parser.add_argument("--reference-audio", type=Path, required=True)
+    parser.add_argument("--applio-root", type=Path)
+    parser.add_argument("--reference-audio", type=Path)
     args = parser.parse_args()
+    if bool(args.applio_root) != bool(args.reference_audio):
+        parser.error("--applio-root and --reference-audio must be supplied together")
     make_fig_source_minphase()
-    make_fig_multi_sr_and_spectrogram(args.applio_root, args.reference_audio)
-    make_fig_benchmark_matrix(args.applio_root)
+    make_fig_benchmark_matrix()
     make_fig_corpus_xlsr()
-    make_fig_finetune_latency(args.applio_root)
+    make_fig_finetune_latency()
+    if args.reference_audio:
+        make_fig_multi_sr_and_spectrogram(args.applio_root, args.reference_audio)

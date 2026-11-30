@@ -1,0 +1,345 @@
+{
+  "manifest_sha256": "12ee96d4e3c99cf225c217624277f0c392a77147f814bf520e693f5a27bf4015",
+  "training_heldout_clip_overlap": 0,
+  "training_heldout_speaker_overlap": 0,
+  "sources": {
+    "Arabic speech corpora": {
+      "train": {
+        "hours": 15.491481111111113,
+        "clips": 11945,
+        "speaker_ids": 2
+      },
+      "val_seen": {
+        "hours": 0.0122825,
+        "clips": 12,
+        "speaker_ids": 2
+      }
+    },
+    "EARS": {
+      "heldout": {
+        "hours": 3.851930277777775,
+        "clips": 1706,
+        "speaker_ids": 4
+      },
+      "train": {
+        "hours": 94.80275583333321,
+        "clips": 42226,
+        "speaker_ids": 103
+      },
+      "val_seen": {
+        "hours": 1.405379722222223,
+        "clips": 618,
+        "speaker_ids": 103
+      }
+    },
+    "Expresso Conversational": {
+      "train": {
+        "hours": 29.193568055554955,
+        "clips": 25820,
+        "speaker_ids": 4
+      },
+      "val_seen": {
+        "hours": 0.02309722222222222,
+        "clips": 24,
+        "speaker_ids": 4
+      }
+    },
+    "Expresso Read": {
+      "train": {
+        "hours": 10.85335444444441,
+        "clips": 11468,
+        "speaker_ids": 4
+      }
+    },
+    "GTSinger": {
+      "heldout": {
+        "hours": 9.288018333333333,
+        "clips": 4483,
+        "speaker_ids": 3
+      },
+      "train": {
+        "hours": 64.84204500000006,
+        "clips": 31372,
+        "speaker_ids": 17
+      },
+      "val_seen": {
+        "hours": 0.22332222222222226,
+        "clips": 102,
+        "speaker_ids": 17
+      }
+    },
+    "HiFi-TTS": {
+      "train": {
+        "hours": 197.06686111110517,
+        "clips": 214587,
+        "speaker_ids": 10
+      },
+      "val_seen": {
+        "hours": 0.05391944444444446,
+        "clips": 60,
+        "speaker_ids": 10
+      }
+    },
+    "IndicTTS Hindi": {
+      "train": {
+        "hours": 25.633057222222195,
+        "clips": 14221,
+        "speaker_ids": 2
+      },
+      "val_seen": {
+        "hours": 0.023727777777777778,
+        "clips": 12,
+        "speaker_ids": 2
+      }
+    },
+    "IndicTTS Tamil": {
+      "train": {
+        "hours": 25.9693097222223,
+        "clips": 12881,
+        "speaker_ids": 2
+      },
+      "val_seen": {
+        "hours": 0.02319166666666667,
+        "clips": 12,
+        "speaker_ids": 2
+      }
+    },
+    "M4Singer / Opencpop": {
+      "heldout": {
+        "hours": 3.9294233333333244,
+        "clips": 2782,
+        "speaker_ids": 2
+      },
+      "train": {
+        "hours": 30.064665833333457,
+        "clips": 20934,
+        "speaker_ids": 19
+      },
+      "val_seen": {
+        "hours": 0.16376555555555555,
+        "clips": 114,
+        "speaker_ids": 19
+      }
+    },
+    "OpenSLR Latin American Spanish": {
+      "heldout": {
+        "hours": 0.7763619444444434,
+        "clips": 556,
+        "speaker_ids": 4
+      },
+      "train": {
+        "hours": 33.535693055555406,
+        "clips": 23254,
+        "speaker_ids": 170
+      },
+      "val_seen": {
+        "hours": 0.9774091666666656,
+        "clips": 669,
+        "speaker_ids": 170
+      }
+    },
+    "OpenSLR UK and Ireland": {
+      "heldout": {
+        "hours": 0.8158105555555561,
+        "clips": 547,
+        "speaker_ids": 4
+      },
+      "train": {
+        "hours": 25.09821166666663,
+        "clips": 16997,
+        "speaker_ids": 116
+      },
+      "val_seen": {
+        "hours": 0.7438130555555558,
+        "clips": 503,
+        "speaker_ids": 116
+      }
+    },
+    "RAVDESS": {
+      "train": {
+        "hours": 0.9236827777777772,
+        "clips": 1392,
+        "speaker_ids": 24
+      },
+      "val_seen": {
+        "hours": 0.027971388888888893,
+        "clips": 48,
+        "speaker_ids": 24
+      }
+    },
+    "RUSLAN": {
+      "train": {
+        "hours": 31.424167222222355,
+        "clips": 22419,
+        "speaker_ids": 1
+      },
+      "val_seen": {
+        "hours": 0.00989611111111111,
+        "clips": 6,
+        "speaker_ids": 1
+      }
+    },
+    "TTS-Portuguese-Corpus": {
+      "train": {
+        "hours": 10.256011111111125,
+        "clips": 5186,
+        "speaker_ids": 1
+      },
+      "val_seen": {
+        "hours": 0.0138125,
+        "clips": 6,
+        "speaker_ids": 1
+      }
+    },
+    "Turkish TTS Data": {
+      "train": {
+        "hours": 25.313174722222186,
+        "clips": 13332,
+        "speaker_ids": 1
+      },
+      "val_seen": {
+        "hours": 0.013261111111111109,
+        "clips": 6,
+        "speaker_ids": 1
+      }
+    },
+    "VCTK": {
+      "heldout": {
+        "hours": 2.7152677777777816,
+        "clips": 2684,
+        "speaker_ids": 4
+      },
+      "train": {
+        "hours": 79.1951363888878,
+        "clips": 84842,
+        "speaker_ids": 105
+      },
+      "val_seen": {
+        "hours": 0.5554861111111116,
+        "clips": 630,
+        "speaker_ids": 105
+      }
+    },
+    "Vietnamese Adam TTS": {
+      "train": {
+        "hours": 22.009322222222274,
+        "clips": 9512,
+        "speaker_ids": 1
+      },
+      "val_seen": {
+        "hours": 0.013933333333333332,
+        "clips": 6,
+        "speaker_ids": 1
+      }
+    },
+    "VocalSet": {
+      "heldout": {
+        "hours": 0.42228361111111107,
+        "clips": 219,
+        "speaker_ids": 1
+      },
+      "train": {
+        "hours": 8.124921944444436,
+        "clips": 4097,
+        "speaker_ids": 19
+      },
+      "val_seen": {
+        "hours": 0.08803805555555552,
+        "clips": 113,
+        "speaker_ids": 19
+      }
+    }
+  },
+  "language_hours_and_shares": {
+    "ar": {
+      "speech": 15.491481111111078,
+      "singing": 0.0,
+      "share_alpha_1": 0.018549876153994786,
+      "share_alpha_0.5": 0.04976773777255953
+    },
+    "de": {
+      "speech": 0.0,
+      "singing": 8.269298888888882,
+      "share_alpha_1": 0.019983220404647704,
+      "share_alpha_0.5": 0.024967528322040928
+    },
+    "en": {
+      "speech": 436.7121719444634,
+      "singing": 13.838477500000561,
+      "share_alpha_1": 0.5563712233101836,
+      "share_alpha_0.5": 0.2965390382003845
+    },
+    "es": {
+      "speech": 33.535693055555654,
+      "singing": 4.7616133333333295,
+      "share_alpha_1": 0.051663157565749185,
+      "share_alpha_0.5": 0.09217030572579478
+    },
+    "fr": {
+      "speech": 0.0,
+      "singing": 9.650602500000007,
+      "share_alpha_1": 0.023321217359100307,
+      "share_alpha_0.5": 0.02697232725425464
+    },
+    "hi": {
+      "speech": 25.633057222222295,
+      "singing": 0.0,
+      "share_alpha_1": 0.03069364597936641,
+      "share_alpha_0.5": 0.06401793079305816
+    },
+    "it": {
+      "speech": 0.0,
+      "singing": 8.42428416666667,
+      "share_alpha_1": 0.02035775094307951,
+      "share_alpha_0.5": 0.025200416022628225
+    },
+    "ja": {
+      "speech": 0.0,
+      "singing": 5.419935000000001,
+      "share_alpha_1": 0.013097574188471161,
+      "share_alpha_0.5": 0.020213347650553323
+    },
+    "ko": {
+      "speech": 0.0,
+      "singing": 10.83972277777778,
+      "share_alpha_1": 0.02619479260625914,
+      "share_alpha_0.5": 0.028585796266705536
+    },
+    "pt": {
+      "speech": 10.256011111111112,
+      "singing": 0.0,
+      "share_alpha_1": 0.012280797076830354,
+      "share_alpha_0.5": 0.04049399924838427
+    },
+    "ru": {
+      "speech": 31.424167222222234,
+      "singing": 5.343315277777779,
+      "share_alpha_1": 0.05054048027368101,
+      "share_alpha_0.5": 0.09095153285055801
+    },
+    "ta": {
+      "speech": 25.969309722222256,
+      "singing": 0.0,
+      "share_alpha_1": 0.031096282898763143,
+      "share_alpha_0.5": 0.0644364539061025
+    },
+    "tr": {
+      "speech": 25.31317472222228,
+      "singing": 0.0,
+      "share_alpha_1": 0.030310610896002135,
+      "share_alpha_0.5": 0.06361722740106658
+    },
+    "vi": {
+      "speech": 22.009322222222284,
+      "singing": 0.0,
+      "share_alpha_1": 0.026354497580141762,
+      "share_alpha_0.5": 0.059320494604605055
+    },
+    "zh": {
+      "speech": 0.0,
+      "singing": 36.905781666666655,
+      "share_alpha_1": 0.08918487276372969,
+      "share_alpha_0.5": 0.052745863981303986
+    }
+  }
+}

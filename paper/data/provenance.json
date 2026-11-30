@@ -1,0 +1,61 @@
+{
+  "standalone_dsp_source_commit": "0036984d3b88e990b7a522e5427b51afb442d912",
+  "applio_benchmark_harness_reference": "ce22254e766227973e0012551dcac4d69663905a",
+  "corpus_revision": "fa4392176b9f54126f678b0b461a41f73c4db239",
+  "v2_weight_revision": "760223ce1a28c12c6d4b2e6cbc15281f678bda54",
+  "original_benchmark_sha256": {
+    "HSVC-Base-48k_v1__100k_.jsonl": "5b91fd5ab2f1e6c832e805a87595c577d46ed2554a4a62a35306db9c0e7e3f5f",
+    "HSVC-Base-48k_v1__100k_.stress.json": "a5d7ddb4a281f7f7767355605ff7880be715a7bd0b9774d72898b8e5448cebe7",
+    "HSVC-Base-48k_v2.jsonl": "3fe541833c6a78cffdae955652123b62d59aa5fc3b75b1d751282e9e61ec55c2",
+    "HSVC-Base-48k_v2.stress.json": "9fa06bbe28a9c6761f3330b142bca0420d7df1b27a3a20b4c9c37da44d11eed1",
+    "HSVC-Base-48k_v2__Stream_80ms_.jsonl": "888df7682014c00ad3280e97dbb173cab86f2999493eb7cb10bfbd006b060cef",
+    "HSVC-Base-48k_v2__Stream_80ms_.stress.json": "3059c86fe31eedd27265d4c5a3f4b2605091bf6e6cf829511939ad2611bf6130",
+    "speed.json": "070ce280c3d80c3603f98491cdd5060490eea83505f0fb463a692f95c47a4537"
+  },
+  "locally_verified_artifact_sha256": {
+    "models/pretraineds/hsvc/hsvc_base_48k.pth": "8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c",
+    "models/pretraineds/hsvc/hsvc_base_48k_fp16.pth": "48943469f97206ea8cf72cba1ed48f228cd58f3a4aa3cb6459e31f5589bd20a1",
+    "models/pretraineds/hsvc/hsvc_base_48k_d.pth": "834deec81f2d7d28e5e800c43ce8f5602bd6291774d607c7b83c80758c2f132d",
+    "models/pretraineds/hsvc/v1_backup/hsvc_base_48k.pth": "a4f2d05e2fb4acb1cf1f9e58bebbb8f6addb45682339b922e1fe9b885b91e51e",
+    "models/predictors/rmvpe.pt": "6d62215f4306e3ca278246188607209f09af3dc77ed4232efdd069798c4ec193",
+    "models/embedders/contentvec/config.json": "2ddde063b795d38d9051a7215a092fecf4cfe148b54251e38de51d88d356898b",
+    "models/embedders/contentvec/pytorch_model.bin": "d8dd400e054ddf4e6be75dab5a2549db748cc99e756a097c496c099f65a4854e",
+    "logs/pretrain_v2/manifest.json": "12ee96d4e3c99cf225c217624277f0c392a77147f814bf520e693f5a27bf4015",
+    "logs/pretrain/overnight_showdown_100k/showdown_3way_report.json": "ff65db7c44f5f29ef1335dadf5e84a9eebfa75b16ca8833390fa98829e992de8",
+    "logs/pretrain/final_verification_100k/verification_report.json": "bd278c4462210784fdfa679cb8ee9638514405e3b301a0e54be489489f5527bf",
+    "logs/pretrain_v2/train_base_v2.py": "55c19506fa27c5411032cb470f5d9b0d58f46cab8c7b13187b82cf37f84f0c88",
+    "logs/pretrain_v2/polish_v2_fullband.py": "86e0e2c818c81c117dcb6ab36ceb73c8a49d445b8e506b6e42a67d1f1ae44a4d",
+    "logs/pretrain/benchmark_overnight_showdown.py": "409b38ac4214de047dd8231e83af165d29b7aa2e6d141b01550e22f499a6dabc",
+    "logs/pretrain/run_overnight_final_suite.py": "95f384679e6ff297a036c8792bb94ab6477106c9a14179f5b5f341c9beb4ce94",
+    "logs/pretrain/manifest.json": "c40f7f83f3bc4307fac5be519990c75c4d5234d123673c0963badb48d0fd3316",
+    "models/pretraineds/rvc/hifi-gan/f0G48k.pth": "b5d51f589cc3632d4eae36a315b4179397695042edc01d15312e1bddc2b764a4",
+    "models/pretraineds/rvc/hifi-gan/f0D48k.pth": "2269b73c7a4cf34da09aea99274dabf99b2ddb8a42cbfb065fb3c0aa9a2fc748"
+  },
+  "packaged_analysis_input_sha256": {
+    "corpus_summary.json": "072523a897734baea2c0ea47ecdb40caaca714e973a73652869f10903c2edbbd",
+    "dsp_validation.json": "b26bc8eb29bfc06029fd30265a3711ce7384670132dda311af86024704903f14",
+    "historical_results.json": "be130038e6980173ab5a97d53e9956507d51066f7ba42285f3272f8f7ebc320d",
+    "known_target_rows.jsonl.gz": "d38ec9283174c3c2dc8a687355a1569f28848e2f0abe3f55a8593be5010bf045",
+    "development_diagnostics.json": "c68b2b1d7431fe7772d162d3a214e306524c8eb2dc24c6092a15dd5c05d0d654"
+  },
+  "applio_benchmark_report_commit": "e847c1f3803d7daf01790906376daf0a02cc964b",
+  "v2_development_input_sha256": {
+    "150k": "0b2940b156c193337e998e10491bf3abd4c89bf95c72a1e23b169a20532a8526",
+    "160k": "aaa99205a4c08c6c8661900cbcc9c72d1acedcb6aed25e283258145e97448c2b",
+    "final": "3fe541833c6a78cffdae955652123b62d59aa5fc3b75b1d751282e9e61ec55c2"
+  },
+  "training_run_record": {
+    "main_steps": 150000,
+    "main_seed": 1234,
+    "cached_clips_at_start": 566463,
+    "resume_step_approx": 50000,
+    "logged_resume_hours": 8.86,
+    "polish_steps": 6000,
+    "polish_seed": 2026,
+    "logged_polish_minutes": 37.3,
+    "batch_size": 12,
+    "v1_training_clips": 102810,
+    "v1_training_speaker_ids": 145,
+    "v1_training_hours": 104.4450838888889
+  }
+}

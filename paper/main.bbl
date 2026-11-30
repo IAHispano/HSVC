@@ -1,9 +1,23 @@
-\begin{thebibliography}{39}
+\begin{thebibliography}{43}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
   \providecommand{\doi}[1]{doi: #1}\else
   \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[{RVC Project}()]{rvc}
+{RVC Project}.
+\newblock {Retrieval-based Voice Conversion WebUI}.
+\newblock Software repository.
+\newblock URL
+  \url{https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI}.
+
+\bibitem[{IA Hispano}(2026)]{applio}
+{IA Hispano}.
+\newblock {Applio} voice conversion benchmark, 2026.
+\newblock URL
+  \url{https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark}.
+\newblock Commit ce22254e766227973e0012551dcac4d69663905a.
 
 \bibitem[Kim et~al.(2021)Kim, Kong, and Son]{kim2021vits}
 Jaehyeon Kim, Jungil Kong, and Juhee Son.
@@ -54,10 +68,13 @@ Sanyuan Chen, Chengyi Wang, Zhengyang Chen, Yu~Wu, Shujie Liu, Zhuo Chen, Jinyu
   16\penalty0 (6):\penalty0 1505--1518, 2022.
 
 \bibitem[Wei et~al.(2023)Wei, Cao, Dan, and Chen]{wei2023rmvpe}
-Hanyu Wei, Xuechen Cao, Tangpeng Dan, and Yueguo Chen.
+Haojie Wei, Xueke Cao, Tangpeng Dan, and Yueguo Chen.
 \newblock {RMVPE}: A robust model for vocal pitch estimation in polyphonic
   music.
 \newblock In \emph{INTERSPEECH}, pages 5421--5425, 2023.
+\newblock \doi{10.21437/Interspeech.2023-528}.
+\newblock URL
+  \url{https://www.isca-archive.org/interspeech_2023/wei23b_interspeech.html}.
 
 \bibitem[Li et~al.(2023)Li, Tu, and Xiao]{li2023freevc}
 Jingyi Li, Weiping Tu, and Li~Xiao.
@@ -69,14 +86,6 @@ Jingyi Li, Weiping Tu, and Li~Xiao.
 Songting Liu.
 \newblock Zero-shot voice conversion with diffusion transformers.
 \newblock \emph{arXiv preprint arXiv:2411.09943}, 2024.
-
-\bibitem[Liao et~al.(2024)Liao, Wang, Li, Cheng, Zhang, Zhou, and
-  Xing]{liao2024fishspeech}
-Shijia Liao, Yuxuan Wang, Tianyu Li, Yifan Cheng, Ruoyi Zhang, Rongzhi Zhou,
-  and Yijin Xing.
-\newblock {Fish-Speech}: Leveraging large language models for advanced
-  multilingual text-to-speech synthesis.
-\newblock \emph{arXiv preprint arXiv:2411.01156}, 2024.
 
 \bibitem[Engel et~al.(2020)Engel, Hantrakul, Gu, and Roberts]{engel2020ddsp}
 Jesse Engel, Lamtharn Hantrakul, Chenjie Gu, and Adam Roberts.
@@ -98,13 +107,30 @@ Hubert Siuzdak.
 \newblock In \emph{International Conference on Learning Representations
   (ICLR)}, 2024.
 
-\bibitem[Yoneyama et~al.(2024)Yoneyama, Miyashita, Yamamoto, and
-  Toda]{yoneyama2024wavehax}
+\bibitem[Yoneyama et~al.(2025)Yoneyama, Miyashita, Yamamoto, and
+  Toda]{yoneyama2025wavehax}
 Reo Yoneyama, Atsushi Miyashita, Ryuichi Yamamoto, and Tomoki Toda.
-\newblock Wavehax: Aliasing-free neural waveform synthesis based on 2d
+\newblock {Wavehax}: Aliasing-free neural waveform synthesis based on 2d
   convolution and harmonic prior for reliable complex spectrogram estimation.
-\newblock \emph{arXiv preprint arXiv:2411.06807}, 2024.
-\newblock URL \url{https://arxiv.org/abs/2411.06807}.
+\newblock \emph{IEEE Transactions on Audio, Speech and Language Processing},
+  33:\penalty0 4454--4470, 2025.
+\newblock \doi{10.1109/TASLPRO.2025.3624985}.
+\newblock URL \url{https://ieeexplore.ieee.org/document/11216102}.
+
+\bibitem[Stilson and Smith(1996)]{stilson1996blit}
+Timothy Stilson and Julius~O. Smith, III.
+\newblock Alias-free digital synthesis of classic analog waveforms.
+\newblock In \emph{Proceedings of the International Computer Music Conference},
+  pages 332--335, 1996.
+\newblock URL \url{https://quod.lib.umich.edu/i/icmc/bbp2372.1996.101}.
+
+\bibitem[Okabe et~al.(2018)Okabe, Koshinaka, and Shinoda]{okabe2018pooling}
+Koji Okabe, Takafumi Koshinaka, and Koichi Shinoda.
+\newblock Attentive statistics pooling for deep speaker embedding.
+\newblock In \emph{Interspeech}, pages 2252--2256, 2018.
+\newblock \doi{10.21437/Interspeech.2018-993}.
+\newblock URL
+  \url{https://www.isca-archive.org/interspeech_2018/okabe18_interspeech.html}.
 
 \bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
   Demuynck]{desplanques2020ecapa}
@@ -125,106 +151,6 @@ Ethan Perez, Florian Strub, Harm De~Vries, Vincent Dumoulin, and Aaron
 Alan~V. Oppenheim and Ronald~W. Schafer.
 \newblock \emph{Discrete-Time Signal Processing}.
 \newblock Prentice Hall, 3rd edition, 2009.
-
-\bibitem[Bakhturina et~al.(2021)Bakhturina, Lavrukhin, Ginsburg, and
-  Zhang]{bakhturina2021hifitts}
-Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg, and Yang Zhang.
-\newblock {Hi-Fi} multi-speaker {English} {TTS} dataset.
-\newblock In \emph{INTERSPEECH}, pages 2776--2780, 2021.
-
-\bibitem[Richter et~al.(2024)Richter, Wu, Krenn, Welker, Lay, Watanabe,
-  Richard, and Gerkmann]{richter2024ears}
-Julius Richter, Yi-Chiao Wu, Steven Krenn, Simon Welker, Bunlong Lay, Shinji
-  Watanabe, Alexander Richard, and Timo Gerkmann.
-\newblock {EARS}: An anechoic fullband speech dataset benchmarked for speech
-  enhancement and dereverberation.
-\newblock In \emph{INTERSPEECH}, 2024.
-
-\bibitem[Yamagishi et~al.(2019)Yamagishi, Veaux, and
-  MacDonald]{yamagishi2019vctk}
-Junichi Yamagishi, Christophe Veaux, and Kirsten MacDonald.
-\newblock {CSTR VCTK} corpus: {English} multi-speaker corpus for {CSTR} voice
-  cloning toolkit (version 0.92), 2019.
-
-\bibitem[Nguyen et~al.(2023)Nguyen, Hsu, d'Avirro, Shi, Gat, Fazel-Zarandi,
-  Remez, Copet, Synnaeve, Hassid, Kreuk, Adi, and Dupoux]{nguyen2023expresso}
-Tu~Anh Nguyen, Wei-Ning Hsu, Antony d'Avirro, Bowen Shi, Itai Gat, Maryam
-  Fazel-Zarandi, Tal Remez, Jade Copet, Gabriel Synnaeve, Michael Hassid, Felix
-  Kreuk, Yossi Adi, and Emmanuel Dupoux.
-\newblock {EXPRESSO}: A benchmark and analysis of discrete expressive speech
-  resynthesis.
-\newblock In \emph{INTERSPEECH}, 2023.
-
-\bibitem[Wilkins et~al.(2018)Wilkins, Seetharaman, Wahl, and
-  Pardo]{wilkins2018vocalset}
-Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo.
-\newblock {VocalSet}: A singing voice dataset.
-\newblock In \emph{International Society for Music Information Retrieval
-  Conference (ISMIR)}, pages 468--474, 2018.
-
-\bibitem[Zhang et~al.(2024)Zhang, Chang, Guo, Zhang, Huang, He, Liu, and
-  Zhao]{zhang2024gtsinger}
-Yu~Zhang, Changhao Chang, Ziyue Guo, Ruiqi Zhang, Rongjie Huang, Jinglin He,
-  Jinglin Liu, and Zhou Zhao.
-\newblock {GTSinger}: A global multi-technique singing corpus with realistic
-  music scores for all singing tasks.
-\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)
-  Datasets and Benchmarks}, 2024.
-
-\bibitem[Zhang et~al.(2022)Zhang, Li, Wang, Deng, Liu, Ren, He, Huang, Zhu,
-  Chen, and Zhao]{zhang2022m4singer}
-Lichao Zhang, Ruiqi Li, Shoutong Wang, Liqun Deng, Jinglin Liu, Yi~Ren,
-  Jinzheng He, Rongjie Huang, Jieming Zhu, Xiao Chen, and Zhou Zhao.
-\newblock {M4Singer}: A multi-style, multi-singer and musical score provided
-  {Mandarin} singing corpus.
-\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)
-  Datasets and Benchmarks}, 2022.
-
-\bibitem[Wang et~al.(2022)Wang, Wang, Zhu, Wu, Li, Xue, Zhang, Xie, and
-  Bi]{wang2022opencpop}
-Yu~Wang, Xinsheng Wang, Pengcheng Zhu, Jie Wu, Hanzhao Li, Heyang Xue, Yongmao
-  Zhang, Lei Xie, and Mengxiao Bi.
-\newblock {Opencpop}: A high-quality open source {Chinese} popular song corpus
-  for singing voice synthesis.
-\newblock In \emph{INTERSPEECH}, pages 4242--4246, 2022.
-
-\bibitem[Guevara-Rukoz et~al.(2020)Guevara-Rukoz, Demirsahin, He, Chu, Sarin,
-  Pipatsrisawat, Gutkin, Butryna, and Kjartansson]{guevara2020openslr_es}
-Adriana Guevara-Rukoz, Isin Demirsahin, Fei He, Shan-Hui~Cathy Chu,
-  Supheakmungkol Sarin, Knot Pipatsrisawat, Alexander Gutkin, Alena Butryna,
-  and Oddur Kjartansson.
-\newblock Crowdsourcing {Latin American Spanish} for low-resource
-  text-to-speech.
-\newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
-  6504--6513, 2020.
-
-\bibitem[Demirsahin et~al.(2020)Demirsahin, Kjartansson, Gutkin, and
-  Rivera]{demirsahin2020openslr_uk}
-Isin Demirsahin, Oddur Kjartansson, Alexander Gutkin, and Clara~E. Rivera.
-\newblock Open-source multi-speaker corpora of the {English} accents in the
-  {British Isles}.
-\newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
-  6532--6541, 2020.
-
-\bibitem[Gabdrakhmanov et~al.(2019)Gabdrakhmanov, Garaev, and
-  Razinkov]{gabdrakhmanov2019ruslan}
-Lenar Gabdrakhmanov, Rustem Garaev, and Evgenii Razinkov.
-\newblock {RUSLAN}: {Russian} spoken language corpus for speech synthesis.
-\newblock In \emph{International Conference on Speech and Computer (SPECOM)},
-  pages 113--121, 2019.
-
-\bibitem[Kulkarni et~al.(2023)Kulkarni, Kulkarni, Shatnawi, and
-  Aldarmaki]{kulkarni2023clartts}
-Ajinkya Kulkarni, Atharva Kulkarni, Sara A.~M. Shatnawi, and Hanan Aldarmaki.
-\newblock {ClArTTS}: An open-source classical {Arabic} text-to-speech corpus.
-\newblock In \emph{INTERSPEECH}, 2023.
-
-\bibitem[Livingstone and Russo(2018)]{livingstone2018ravdess}
-Steven~R. Livingstone and Frank~A. Russo.
-\newblock The {Ryerson} audio-visual database of emotional speech and song
-  ({RAVDESS}): A dynamic, multimodal set of facial and vocal expressions in
-  {North American English}.
-\newblock \emph{PLOS ONE}, 13\penalty0 (5):\penalty0 e0196391, 2018.
 
 \bibitem[Babu et~al.(2022)Babu, Wang, Tjandra, Lakhotia, Xu, Goyal, Singh, von
   Platen, Saraf, Pino, Baevski, Conneau, and Auli]{babu2022xlsr}
@@ -270,12 +196,6 @@ Daniel~S. Park, William Chan, Yu~Zhang, Chung-Cheng Chiu, Barret Zoph, Ekin~D.
   recognition.
 \newblock In \emph{INTERSPEECH}, pages 2613--2617, 2019.
 
-\bibitem[Holm(1979)]{holm1979bonferroni}
-Sture Holm.
-\newblock A simple sequentially rejective multiple test procedure.
-\newblock \emph{Scandinavian Journal of Statistics}, 6\penalty0 (2):\penalty0
-  65--70, 1979.
-
 \bibitem[Johnson et~al.(2019)Johnson, Douze, and J{\'e}gou]{johnson2019faiss}
 Jeff Johnson, Matthijs Douze, and Herv{\'e} J{\'e}gou.
 \newblock Billion-scale similarity search with {GPUs}.
@@ -288,5 +208,128 @@ Hendrik Schr{\"o}ter, Alberto~N. Escalante-B., Tobias Rosenkranz, and Andreas
   Maier.
 \newblock {DeepFilterNet}: Perceptually motivated real-time speech enhancement.
 \newblock \emph{arXiv preprint arXiv:2305.08227}, 2023.
+
+\bibitem[Kulkarni et~al.(2023)Kulkarni, Kulkarni, Shatnawi, and
+  Aldarmaki]{kulkarni2023clartts}
+Ajinkya Kulkarni, Atharva Kulkarni, Sara A.~M. Shatnawi, and Hanan Aldarmaki.
+\newblock {ClArTTS}: An open-source classical {Arabic} text-to-speech corpus.
+\newblock In \emph{INTERSPEECH}, 2023.
+
+\bibitem[Richter et~al.(2024)Richter, Wu, Krenn, Welker, Lay, Watanabe,
+  Richard, and Gerkmann]{richter2024ears}
+Julius Richter, Yi-Chiao Wu, Steven Krenn, Simon Welker, Bunlong Lay, Shinji
+  Watanabe, Alexander Richard, and Timo Gerkmann.
+\newblock {EARS}: An anechoic fullband speech dataset benchmarked for speech
+  enhancement and dereverberation.
+\newblock In \emph{INTERSPEECH}, pages 4873--4877, 2024.
+\newblock \doi{10.21437/Interspeech.2024-153}.
+
+\bibitem[Nguyen et~al.(2023)Nguyen, Hsu, d'Avirro, Shi, Gat, Fazel-Zarandi,
+  Remez, Copet, Synnaeve, Hassid, Kreuk, Adi, and Dupoux]{nguyen2023expresso}
+Tu~Anh Nguyen, Wei-Ning Hsu, Antony d'Avirro, Bowen Shi, Itai Gat, Maryam
+  Fazel-Zarandi, Tal Remez, Jade Copet, Gabriel Synnaeve, Michael Hassid, Felix
+  Kreuk, Yossi Adi, and Emmanuel Dupoux.
+\newblock {EXPRESSO}: A benchmark and analysis of discrete expressive speech
+  resynthesis.
+\newblock In \emph{INTERSPEECH}, 2023.
+
+\bibitem[Zhang et~al.(2024)Zhang, Pan, Guo, Li, Zhu, Wang, Xu, Lu, Hong, Wang,
+  Zhang, He, Jiang, Chen, Yang, Zhou, Cheng, and Zhao]{zhang2024gtsinger}
+Yu~Zhang, Changhao Pan, Wenxiang Guo, Ruiqi Li, Zhiyuan Zhu, Jialei Wang,
+  Wenhao Xu, Jingyu Lu, Zhiqing Hong, Chuxin Wang, LiChao Zhang, Jinzheng He,
+  Ziyue Jiang, Yuxin Chen, Chen Yang, Jiecheng Zhou, Xinyu Cheng, and Zhou
+  Zhao.
+\newblock {GTSinger}: A global multi-technique singing corpus with realistic
+  music scores for all singing tasks.
+\newblock In \emph{Advances in Neural Information Processing Systems},
+  volume~37, 2024.
+\newblock \doi{10.52202/079017-0034}.
+\newblock URL
+  \url{https://proceedings.neurips.cc/paper_files/paper/2024/hash/023d2c1a17cf35b11a0cbb43a0677c91-Abstract-Datasets_and_Benchmarks_Track.html}.
+
+\bibitem[Bakhturina et~al.(2021)Bakhturina, Lavrukhin, Ginsburg, and
+  Zhang]{bakhturina2021hifitts}
+Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg, and Yang Zhang.
+\newblock {Hi-Fi} multi-speaker {English} {TTS} dataset.
+\newblock In \emph{INTERSPEECH}, pages 2776--2780, 2021.
+
+\bibitem[Zhang et~al.(2022)Zhang, Li, Wang, Deng, Liu, Ren, He, Huang, Zhu,
+  Chen, and Zhao]{zhang2022m4singer}
+Lichao Zhang, Ruiqi Li, Shoutong Wang, Liqun Deng, Jinglin Liu, Yi~Ren,
+  Jinzheng He, Rongjie Huang, Jieming Zhu, Xiao Chen, and Zhou Zhao.
+\newblock {M4Singer}: A multi-style, multi-singer and musical score provided
+  {Mandarin} singing corpus.
+\newblock In \emph{Advances in Neural Information Processing Systems},
+  volume~35, 2022.
+\newblock URL
+  \url{https://proceedings.neurips.cc/paper_files/paper/2024/hash/2de60892dd329683ec21877a4e7c3091-Abstract.html}.
+
+\bibitem[Wang et~al.(2022)Wang, Wang, Zhu, Wu, Li, Xue, Zhang, Xie, and
+  Bi]{wang2022opencpop}
+Yu~Wang, Xinsheng Wang, Pengcheng Zhu, Jie Wu, Hanzhao Li, Heyang Xue, Yongmao
+  Zhang, Lei Xie, and Mengxiao Bi.
+\newblock {Opencpop}: A high-quality open source {Chinese} popular song corpus
+  for singing voice synthesis.
+\newblock In \emph{INTERSPEECH}, pages 4242--4246, 2022.
+
+\bibitem[Guevara-Rukoz et~al.(2020)Guevara-Rukoz, Demirsahin, He, Chu, Sarin,
+  Pipatsrisawat, Gutkin, Butryna, and Kjartansson]{guevara2020openslr_es}
+Adriana Guevara-Rukoz, Isin Demirsahin, Fei He, Shan-Hui~Cathy Chu,
+  Supheakmungkol Sarin, Knot Pipatsrisawat, Alexander Gutkin, Alena Butryna,
+  and Oddur Kjartansson.
+\newblock Crowdsourcing {Latin American Spanish} for low-resource
+  text-to-speech.
+\newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
+  6504--6513, 2020.
+
+\bibitem[Demirsahin et~al.(2020)Demirsahin, Kjartansson, Gutkin, and
+  Rivera]{demirsahin2020openslr_uk}
+Isin Demirsahin, Oddur Kjartansson, Alexander Gutkin, and Clara~E. Rivera.
+\newblock Open-source multi-speaker corpora of the {English} accents in the
+  {British Isles}.
+\newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
+  6532--6541, 2020.
+
+\bibitem[Livingstone and Russo(2018)]{livingstone2018ravdess}
+Steven~R. Livingstone and Frank~A. Russo.
+\newblock The {Ryerson} audio-visual database of emotional speech and song
+  ({RAVDESS}): A dynamic, multimodal set of facial and vocal expressions in
+  {North American English}.
+\newblock \emph{PLOS ONE}, 13\penalty0 (5):\penalty0 e0196391, 2018.
+
+\bibitem[Gabdrakhmanov et~al.(2019)Gabdrakhmanov, Garaev, and
+  Razinkov]{gabdrakhmanov2019ruslan}
+Lenar Gabdrakhmanov, Rustem Garaev, and Evgenii Razinkov.
+\newblock {RUSLAN}: {Russian} spoken language corpus for speech synthesis.
+\newblock In \emph{International Conference on Speech and Computer (SPECOM)},
+  pages 113--121, 2019.
+
+\bibitem[Yamagishi et~al.(2019)Yamagishi, Veaux, and
+  MacDonald]{yamagishi2019vctk}
+Junichi Yamagishi, Christophe Veaux, and Kirsten MacDonald.
+\newblock {CSTR VCTK} corpus: {English} multi-speaker corpus for {CSTR} voice
+  cloning toolkit (version 0.92), 2019.
+
+\bibitem[Wilkins et~al.(2018)Wilkins, Seetharaman, Wahl, and
+  Pardo]{wilkins2018vocalset}
+Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo.
+\newblock {VocalSet}: A singing voice dataset.
+\newblock In \emph{International Society for Music Information Retrieval
+  Conference (ISMIR)}, pages 468--474, 2018.
+
+\bibitem[Bittner et~al.(2021)Bittner, Pasalo, Bosch, Meseguer-Brocal, and
+  Rubinstein]{bittner2021vocadito}
+Rachel Bittner, Katherine Pasalo, Juan~Jos{\'e} Bosch, Gabriel Meseguer-Brocal,
+  and David Rubinstein.
+\newblock {vocadito}: A dataset of solo vocals with {F0}, note, and lyric
+  annotations.
+\newblock Zenodo, version 3, 2021.
+\newblock URL \url{https://zenodo.org/records/5578807}.
+
+\bibitem[Nieradzik(2025)]{nieradzik2025swiftf0}
+Lars Nieradzik.
+\newblock {SwiftF0}: Fast and accurate monophonic pitch detection.
+\newblock \emph{arXiv preprint arXiv:2508.18440}, 2025.
+\newblock URL \url{https://arxiv.org/abs/2508.18440}.
 
 \end{thebibliography}
