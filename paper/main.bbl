@@ -1,4 +1,4 @@
-\begin{thebibliography}{43}
+\begin{thebibliography}{44}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -312,6 +312,12 @@ Lars Nieradzik.
 \newblock {SwiftF0}: Fast and accurate monophonic pitch detection.
 \newblock \emph{arXiv preprint arXiv:2508.18440}, 2025.
 \newblock URL \url{https://arxiv.org/abs/2508.18440}.
+
+\bibitem[Nieradzik(2026)]{nieradzik2026pitchbenchmark}
+Lars Nieradzik.
+\newblock Pitch detection benchmark (v2.1).
+\newblock Software repository and benchmark dataset, 2026.
+\newblock URL \url{https://github.com/lars76/pitch-benchmark}.
 
 \bibitem[{International Telecommunication Union}(1996)]{itu1996p800}
 {International Telecommunication Union}.

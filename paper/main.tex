@@ -486,6 +486,21 @@ The v2 pretraining objective combines multi-resolution spectral reconstruction, 
 
 V2 warm-started from the 100k-step v1 checkpoint. Its training corpus expands from 104.45 to 729.80 hours, with more speaker slots and revised objectives. The 156k-step and exploratory 160k-step checkpoints branched from the 150k run. The same known-target matrix was used to compare both branches. We selected 156k after inspecting pitch, high-band energy and loudness diagnostics. \Cref{app:training} records the objectives, initialization and branch results.
 
+\subsection{HSVC-Native Single-Pass Dataset Preparation}
+\label{sec:hsvc-prepare}
+
+When adapting HSVC inside Applio, legacy RVC two-step preprocessing introduces three structural mismatches: (i)~fixed 3.0\,s hard slicing cuts mid-phoneme without edge tapers, creating large boundary jumps; (ii)~independent per-chunk peak normalization boosts quiet room-noise slices toward $-3$\,dBFS, distorting HSVC's absolute $E_{\mathrm{dB}}$ and silence-gate $g_{\mathrm{sil}}(E_t)$ distributions; and (iii)~saving only scalar pitch drops the continuous voicing posterior $v_t \in [0,1]$, forcing fine-tuning to fall back to binary voicing flags.
+
+To eliminate these mismatches while keeping legacy two-step preparation available as an opt-in choice, the package provides a single-pass preparation pipeline (\texttt{hsvc.prepare}) that performs five steps in bounded-RAM streaming macro-batches (256 slices per flush, $<150$\,MB peak RAM):
+\begin{enumerate}
+  \item \textbf{Pause-aware phrase slicing:} Splits on adaptive silence valleys ($\ge 250$\,ms) with 150\,ms onset/release margins, splits long continuous phrases at local energy minima inside $[0.65, 1.0]\times T_{\max}$, and applies 10\,ms raised-cosine edge tapers.
+  \item \textbf{Active-RMS loudness calibration:} Removes DC offset, measures active-frame RMS ($E_t > \max(p_{10} + 10\,\text{dB}, -50\,\text{dBFS})$), applies a single linear file-level gain toward $-20$\,dBFS with a $-1$\,dBFS peak ceiling (never boosting near-silent noise clips), and optionally applies a 45\,Hz zero-phase 4th-order Butterworth high-pass filter.
+  \item \textbf{Acoustic QA and quality-weighted sampling:} Measures median-filtered log-PSD effective bandwidth ($-50$\,dB shelf relative to $0.3$--$3.5$\,kHz), SNR, and clipping ratio per slice, optionally quarantining severely clipped ($>5\%$) or pure-noise ($<6$\,dB SNR) slices and down-weighting noisy outliers during fine-tuning.
+  \item \textbf{Single-pass batched extraction:} Writes lossless 16-bit FLAC slices, resamples once to 16\,kHz in RAM, computes 100\,Hz $E_{\mathrm{dB}}$ and $E_{\mathrm{hf}}$, and runs length-bucketed ($\le 3\%$ padding) GPU ContentVec and pitch/voicing extraction into 256-bucket sharded \texttt{int8+fp16} \texttt{.npz} archives with continuous $v_t$.
+  \item \textbf{Pluggable pitch frontends:} Supports stock \texttt{rmvpe}, selective half-speed high-register \texttt{rmvpe\_high}, lightweight ONNX \texttt{swiftf0}, and soft-consensus \texttt{hybrid} (\Cref{app:pitch-probes}).
+\end{enumerate}
+Empirical speed, storage, matched fine-tuning, and CPU-only training probes are reported in \Cref{app:engineering}.
+
 % =============================================================================
 % 6. EXPERIMENTAL EVALUATION
 % =============================================================================
@@ -853,6 +868,30 @@ We concatenated the six extracted control streams twice and processed the result
 \paragraph{Inference stabilization and live-callback continuity probes.}
 We evaluated the inference safeguards in \Cref{sec:inference-controls} and the Applio chunked and live-callback updates in \Cref{sec:streaming} in paired before-versus-after replays on an RTX 3060 Ti (fixed checkpoint weights and seeds, comparing package revision \texttt{321a55f} plus Applio \texttt{44535778} against package revision \texttt{270afee} plus Applio \texttt{4d51df6b}). High-frequency clicks are counted on 2\,ms blocks of the zero-phase 4th-order Butterworth high-pass ($>4$\,kHz) waveform whenever the block peak exceeds $0.015$, rises more than $16$\,dB above its 42\,ms (21-block) local median background, and exceeds the matched source crest ratio by more than $8$\,dB. Across 64 manifest evaluation clips spanning six splits with a 48\,kHz single-speaker fine-tuned checkpoint (\texttt{p225}), total detected clicks fell from 45 to 7 ($-84.4\%$; cross-lingual singing $24 \to 0$, user samples $7 \to 0$), unseen-speech pitch F1 rose from $0.7776$ to $0.7948$, and ContentVec / WavLM-SV similarity remained preserved ($0.9543 \to 0.9546$ and $0.9410 \to 0.9418$). On a 151-second multi-chunk speech recording, clicks fell from 94 to 15 ($-84.0\%$); on quiet speech mixed with $-50$\,dBFS room noise, clicks dropped from 5 to 0, RMS correlation rose from $0.8769$ to $0.9511$, and the lead-in noise floor fell from $-65.3$ to $-67.3$\,dBFS. On the pretrained 597-speaker v2 base checkpoint (slot 0), \texttt{Test\_Speech} clicks dropped from 41 to 6 ($-85.4\%$) with pitch F1 rising from $0.8597$ to $0.8704$. In Applio's live callback (160\,ms blocks, 40\,ms crossfade, 400\,ms history), median zero-lag crossfade correlation across 32, 44.1, and 48\,kHz checkpoints rose from $[-0.103, +0.007]$ to $[+0.783, +0.966]$ ($\mathrm{RTF} = 0.120$--$0.175$), worst-case crossfade energy dip improved from $-5.69$/$-5.01$\,dB to $-2.66$/$-0.68$\,dB, and live pitch F1 increased by $+0.014$ to $+0.063$ on tested speech and high-pitch singing clips. These are frozen-checkpoint software diagnostics; blinded listener confirmation remains in \Cref{app:confirmation}.
 
+\paragraph{HSVC-native dataset preparation and matched fine-tuning probe.}
+We benchmarked legacy RVC two-step preprocessing against the HSVC-native single-pass pipeline (\Cref{sec:hsvc-prepare}) on a 9\,min 50\,s 48\,kHz conversational voice dataset (5 recordings, RTX 3060 Ti). Total wall time (including subprocess startup) fell from $15.69$\,s ($1.14$\,s slice + $14.55$\,s extract) to $9.20$\,s ($7.2$\,s internal, $82.1\times$\,RT; GPU feature extraction sped up $5.0\times$ from $14.55$\,s to $2.9$\,s), disk footprint dropped $80.2\%$ from $215.48$\,MB to $42.59$\,MB ($5.06\times$ smaller), and the 95th-percentile slice boundary jump fell from $0.4675$ to $0.00012$ across 106 pause-aware phrases (median $5.8$\,s; $63.4\%$ of frames retaining continuous mid-range $v_t \in (0.05, 0.95)$ vs.\ binary $\{0,1\}$). Length-bucketed batching matched unbatched extraction to $0.999929$ ContentVec cosine, $0.041$\,cents median $f_0$ difference, and $0.0014$ mean $v_t$ difference. \Cref{tab:prepare-ab} compares matched 120-step fine-tunes from the same v2 base (batch size 4, seed 42, 48\,kHz) evaluated on eight held-out speech, quiet/noisy speech, and high-pitch singing clips.
+
+\begin{table}[htbp]
+\centering
+\caption{Matched 120-step single-speaker fine-tuning probe (RTX 3060 Ti, 48\,kHz, 8 held-out clips) comparing legacy two-step preparation with HSVC-native single-pass preparation. All three arms produced zero detected high-frequency clicks.}
+\label{tab:prepare-ab}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+\textbf{Preparation Arm} & \textbf{Prep (s)} & \textbf{Disk (MB)} & \textbf{CV Cos ($\uparrow$)} & \textbf{Pitch F1 ($\uparrow$)} & \textbf{Med.\ Cents ($\downarrow$)} & \textbf{RMS $r$ ($\uparrow$)} & \textbf{Lead-In (dBFS, $\downarrow$)} \\
+\midrule
+Legacy RVC (2-step, binary $v_t$) & 15.8 & 215.5 & 0.9268 & 0.8520 & 9.55 & 0.9650 & $-48.35$ \\
+HSVC-Native (\texttt{rmvpe}, cont.\ $v_t$) & \textbf{9.2} & \textbf{42.6} & \textbf{0.9276} & \textbf{0.8561} & \textbf{8.29} & 0.9667 & $-48.71$ \\
+HSVC-Native (\texttt{hybrid}, cont.\ $v_t$) & 10.9 & \textbf{42.6} & 0.9272 & 0.8474 & 8.99 & \textbf{0.9714} & $\mathbf{-48.87}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\paragraph{CPU-only dataset preparation and fine-tuning feasibility.}
+Because HSVC uses a 21.33M-parameter generator without transposed convolutions, we profiled full CPU-only fine-tuning on the 6-core/12-thread AMD Ryzen 5 5600 (\texttt{-{}-gpu -}). CPU dataset preparation ran at $13.27\times$\,RT with \texttt{swiftf0} ($\approx 45$\,s per 10\,min of audio) and $9.80\times$\,RT with \texttt{rmvpe} ($\approx 61$\,s per 10\,min). Pinning PyTorch to the 6 physical cores outperformed 12 hyperthreads by $1.5$--$1.8\times$: full 48\,kHz GAN fine-tuning (generator plus \texttt{DualDomainDiscriminator}) ran at $1.25$\,s/step at batch size 2 ($8.3$\,min for 400 steps; $16.7$\,min for 800 steps) and $2.50$\,s/step at batch size 4 ($16.7$\,min for 400 steps), while 32\,kHz batch-2 ran at $0.95$\,s/step ($6.3$\,min for 400 steps). Discriminator-free generator-only updates took $0.36$\,s/step (48\,kHz, batch 2; $2.4$\,min for 400 steps), and frozen-backbone timbre-bank adaptation took $0.61$\,s/step (48\,kHz, batch 4; $4.1$\,min for 400 steps). An end-to-end 5-step \texttt{hsvc.train -{}-gpu -} run exported a verified 85.4\,MB checkpoint in $12.4$\,s.
+
 \section{Pitch-Frontend Diagnostics}
 \label{app:pitch-probes}
 
@@ -880,6 +919,37 @@ SwiftF0 + RMVPE & 98.67 & 97.89 & 10.05 & 97.27 & 95.02 & 12.09 & 85.52 & 88.21 
 \end{table}
 
 The ranking depends on the error that matters for conversion. In the chord mixture, stock RMVPE recovered more reference pitches than SwiftF0 while producing substantially more false voiced frames. The hybrid improved pitch F1 by 0.50 percentage points over SwiftF0 in that mixture while requiring both estimators. In a separate development split with unseen synthetic backing, a 10,818-parameter causal prototype scored 59.33\% pitch F1, compared with 81.39\% for RMVPE and 67.07\% for SwiftF0 under the same split. The prototype was retained for research. These pilot measurements do not measure intelligibility or output sound quality.
+
+\paragraph{Soft-consensus hybrid fusion and official \texttt{pitch-benchmark} v2.1 evaluation.}
+Motivated by the complementary error profiles above (RMVPE's tight frame alignment and fine pitch precision versus SwiftF0's 2093\,Hz upper range and lower false-voicing rate under noise and reverberation), we implemented a confidence-aware soft-consensus fusion (\texttt{HSVC\_Hybrid\_Soft}) in \texttt{hsvc.prepare}. On each 10\,ms frame with RMVPE estimate $(f_{0,R}, c_R)$ and log-interpolated SwiftF0 estimate $(f_{0,S}, c_S)$, let $\Delta_c = |1200\log_2(f_{0,R}/f_{0,S})|$:
+\begin{itemize}
+  \item \emph{Agreement} ($\Delta_c \le 100$\,cents): fuse pitch by confidence-weighted log-frequency average $\log_2 f_0 = (c_R \log_2 f_{0,R} + c_S \log_2 f_{0,S}) / (c_R + c_S)$ and average voicing confidence $v = \frac{1}{2}(c_R + c_S)$.
+  \item \emph{High register} ($f_{0,S} \ge 950$\,Hz and $\Delta_c > 100$\,cents): adopt SwiftF0 directly ($f_0 = f_{0,S}, v = c_S$), bypassing RMVPE's $\sim 1$\,kHz octave-folding ceiling.
+  \item \emph{Disagreement below 950\,Hz}: select the higher-confidence pitch while suppressing single-model hallucinations via $v = 0.55\max(c_R, c_S)$.
+\end{itemize}
+We evaluated all five HSVC frontend variants on the full 450-cell official \texttt{lars76/pitch-benchmark} v2.1 matrix~\citep{nieradzik2026pitchbenchmark} (10 corpora: APLAWD, AVID, Bach10Synth, FDA, KEELE, OSFGlottis, SVD, SpeechSynth, URMP, Vocadito; 9 recording conditions: clean plus all $2^3$ combinations of background scene, room reverberation, and microphone filtering; separate calibration splits for threshold selection; zero failed cells). \Cref{tab:pitch-benchmark-v21} summarizes the official benchmark outputs.
+
+\begin{table}[htbp]
+\centering
+\caption{Full 450-cell \texttt{lars76/pitch-benchmark} v2.1 results (10 corpora $\times$ 8 degraded conditions, plus Clean reference). \texttt{HSVC\_SwiftF0} reproduces the published v2.1 \#1 score ($0.781$) to three decimal places. Paired-bootstrap multiple-comparison testing records 4 statistically significant wins and 0 losses for \texttt{HSVC\_Hybrid\_Soft}.}
+\label{tab:pitch-benchmark-v21}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+\textbf{Frontend} & \textbf{Pitch F1 [95\% CI] ($\uparrow$)} & \textbf{Voicing F1} & \textbf{Clean} & \textbf{$<$10c (\%)} & \textbf{$<$50c (\%)} & \textbf{Oct.\ Up ($\downarrow$)} & \textbf{Oct.\ Dn ($\downarrow$)} & \textbf{Chirp (ms, $\downarrow$)} & \textbf{W--L} \\
+\midrule
+\texttt{HSVC\_Hybrid\_Soft} & \textbf{0.792} [0.778, 0.805] & \textbf{0.850} & \textbf{0.955} & \textbf{70.2} & \textbf{92.0} & \textbf{0.29} & \textbf{0.24} & 0.47 & \textbf{4--0} \\
+\texttt{HSVC\_SwiftF0} & 0.781 [0.768, 0.795] & 0.844 & 0.949 & 67.7 & 91.5 & 0.40 & 0.35 & 0.92 & 0--1 \\
+\texttt{HSVC\_Hybrid (min)} & 0.775 [0.761, 0.789] & 0.846 & 0.944 & 69.3 & 90.8 & 0.39 & 0.27 & 0.33 & 0--1 \\
+\texttt{HSVC\_RMVPE\_High} & 0.771 [0.756, 0.786] & 0.842 & 0.947 & 68.7 & 90.1 & 0.78 & 0.48 & \textbf{0.24} & 0--1 \\
+\texttt{HSVC\_RMVPE} & 0.771 [0.755, 0.786] & 0.841 & 0.946 & 68.7 & 89.9 & 0.78 & 0.57 & 0.30 & 0--1 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\texttt{HSVC\_Hybrid\_Soft} achieved the highest Pitch F1 on 8 of 10 corpora (including Vocadito singing at $0.867$) and across clean ($0.955$), background scene ($0.773$), room reverberation ($0.803$), and the combined three-factor stress condition ($0.634$ vs.\ $0.627$ for SwiftF0 and $0.592$ for RMVPE), while cutting octave-up and octave-down errors by $63\%$ and $58\%$ relative to RMVPE. On a dedicated 1,350\,Hz synthetic soprano check, stock \texttt{rmvpe} scored $0.0\%$ ($\pm 50$\,c, octave-folded to $675.6$\,Hz), whereas \texttt{rmvpe\_high}, \texttt{swiftf0}, and \texttt{hybrid} all achieved $100.0\%$ accuracy.
 
 \section{Historical Comparisons and Prototype Progression}
 \label{app:historical}
@@ -1027,7 +1097,7 @@ Run \texttt{python paper/benchmark\_analysis.py -{}-test} to verify the scores. 
 
 \texttt{paper/dsp\_validation.py} runs the source, phase and duration checks. \texttt{paper/engineering\_checks.py} runs CPU kernel probes by default. Use \texttt{-{}-device cuda} for GPU timing and add \texttt{-{}-checkpoint} and \texttt{-{}-applio-root} to run multi-rate and streamer probes. With both paths supplied, \texttt{-{}-endpoint-only} reproduces the Nyquist test archived in \texttt{paper/data/nyquist\_endpoint\_probe.json}. The archived GPU timings used PyTorch 2.11.0, CUDA 12.8 and NVIDIA driver 620.70.06. The optional \texttt{-{}-audit-uncached-audio} flag in \texttt{paper/corpus\_summary.py} reads the missing-cache items using SoundFile, FLAC and FFmpeg.
 
-The matrix configuration is recorded at Applio \texttt{e847c1f3}. Revision \texttt{ce22254e} contains identical harness files and the full-band control replay. A package interoperability check at Applio \texttt{ad401e84} gave identical outputs before and after the integration change on eight offline renders and four FCPE streams. The inference stabilization and live-callback continuity updates correspond to package revision \texttt{270afee} and Applio revisions \texttt{4d51df6b}--\texttt{6bf702e2}. The v1 rows were carried forward on the same pairing keys from the 150k evaluation. The historical 80\,ms rows predate the current wrapper. Historical waveform reruns require original data and software revisions that are not fully recorded.
+The matrix configuration is recorded at Applio \texttt{e847c1f3}. Revision \texttt{ce22254e} contains identical harness files and the full-band control replay. A package interoperability check at Applio \texttt{ad401e84} gave identical outputs before and after the integration change on eight offline renders and four FCPE streams. The inference stabilization and live-callback continuity updates correspond to package revision \texttt{270afee} and Applio revisions \texttt{4d51df6b}--\texttt{6bf702e2}. The HSVC-native single-pass dataset preparation pipeline, soft-consensus hybrid pitch frontend, and Applio opt-in Train UI selector correspond to package revision \texttt{93f156a} (commit \texttt{435c053}) and Applio revision \texttt{ae167c20} (commit \texttt{1528c267}); the 450-cell pitch benchmark used the SHA-256-verified \texttt{eval.tar} release of \texttt{lars76/pitch-benchmark} v2.1~\citep{nieradzik2026pitchbenchmark}. The v1 rows were carried forward on the same pairing keys from the 150k evaluation. The historical 80\,ms rows predate the current wrapper. Historical waveform reruns require original data and software revisions that are not fully recorded.
 
 \section{Released Artifact Registry and Checksums}
 \label{app:checksums}
