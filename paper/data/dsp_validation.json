@@ -231,5 +231,99 @@
       "windows": 60,
       "max_grid_offset_samples": 100
     }
-  ]
+  ],
+  "gradients": {
+    "filter_synthesis_fp64": {
+      "h_log": {
+        "finite": true,
+        "directional_rel_err": 3.059533511871051e-08
+      },
+      "h_dph": {
+        "finite": true,
+        "directional_rel_err": 3.0798879607652994e-08
+      },
+      "n_log": {
+        "finite": true,
+        "directional_rel_err": 7.366929367242511e-08
+      },
+      "n_re": {
+        "finite": true,
+        "directional_rel_err": 3.507598991173018e-08
+      },
+      "n_im": {
+        "finite": true,
+        "directional_rel_err": 1.4268425114687345e-08
+      }
+    },
+    "bandlimited_pulse_fp32_vs_fp64_direct": {
+      "interior": {
+        "turns": {
+          "finite": true,
+          "max_abs": 9.988374029390457e-05,
+          "relative_l2": 2.4826259792143007e-06
+        },
+        "f0": {
+          "finite": true,
+          "max_abs": 6.528479181127506e-08,
+          "relative_l2": 2.2640628386221208e-05
+        },
+        "phases": {
+          "finite": true,
+          "max_abs": 2.3388067701968218e-07,
+          "relative_l2": 2.5951821736845633e-06
+        }
+      },
+      "exact_singularity": {
+        "turns": {
+          "finite": true,
+          "max_abs": 0.00018148342563506503,
+          "relative_l2": 9.428556764136872e-07
+        },
+        "f0": {
+          "finite": true,
+          "max_abs": 1.7417557077897307e-07,
+          "relative_l2": 4.139816716257303e-05
+        },
+        "phases": {
+          "finite": true,
+          "max_abs": 2.9098802167837334e-07,
+          "relative_l2": 2.9586070045637527e-07
+        }
+      },
+      "near_singularity_guard": {
+        "turns": {
+          "finite": true,
+          "max_abs": 0.19326554124310746,
+          "relative_l2": 0.0005707444849843784
+        },
+        "f0": {
+          "finite": true,
+          "max_abs": 1.1421593168361825e-07,
+          "relative_l2": 0.00043543837454123517
+        },
+        "phases": {
+          "finite": true,
+          "max_abs": 2.4008728490511246e-06,
+          "relative_l2": 1.0201346047869035e-06
+        }
+      },
+      "taper_boundary": {
+        "turns": {
+          "finite": true,
+          "max_abs": 0.00017744769161254226,
+          "relative_l2": 2.6434995967919707e-06
+        },
+        "f0": {
+          "finite": true,
+          "max_abs": 6.815843555546021e-08,
+          "relative_l2": 1.3355381090241537e-05
+        },
+        "phases": {
+          "finite": true,
+          "max_abs": 9.88883191825607e-07,
+          "relative_l2": 5.2714155517498175e-06
+        }
+      }
+    }
+  }
 }

@@ -123,6 +123,118 @@ def phase_check():
                 sliced_44100_nyquist_max_abs=float(basis[:, 941].abs().max()))
 
 
+def gradient_check():
+    """Verify backward stability for both filter synthesis (used in training) and bandlimited_pulse."""
+    erb, basis = build_erb_interpolation_matrix(256, 2048, 960, 48000)
+    erb64, basis64 = erb.double(), basis.double()
+    rng = torch.Generator().manual_seed(42)
+    h_log = torch.randn(1, 2, 256, 8, generator=rng, dtype=torch.float64, requires_grad=True)
+    h_dph = torch.randn(1, 2, 256, 8, generator=rng, dtype=torch.float64, requires_grad=True)
+    n_log = torch.randn(1, 3, 256, 8, generator=rng, dtype=torch.float64, requires_grad=True)
+    n_re = torch.randn(1, 3, 256, 8, generator=rng, dtype=torch.float64, requires_grad=True)
+    n_im = torch.randn(1, 3, 256, 8, generator=rng, dtype=torch.float64, requires_grad=True)
+    harm_stft = torch.complex(
+        torch.randn(1, 2, 1025, 8, generator=rng, dtype=torch.float64),
+        torch.randn(1, 2, 1025, 8, generator=rng, dtype=torch.float64),
+    )
+    noise_stft = torch.complex(
+        torch.randn(1, 3, 1025, 8, generator=rng, dtype=torch.float64),
+        torch.randn(1, 3, 1025, 8, generator=rng, dtype=torch.float64),
+    )
+    win = torch.hann_window(960, dtype=torch.float64)
+
+    def filter_synth(hl, hd, nl, nr, ni):
+        hl_c = hl.clamp(-12.0, 4.5)
+        hd_c = torch.tanh(hd) * np.pi
+        h_log_lin = torch.einsum("bcet,ef->bcft", hl_c, erb64)
+        h_ph_lin = torch.einsum("bcet,ef->bcft", hl_c, basis64) + torch.einsum("bcet,ef->bcft", hd_c, erb64)
+        spec_h = (harm_stft * torch.polar(torch.exp(h_log_lin), h_ph_lin)).sum(dim=1)
+        n_log_lin = torch.einsum("bcet,ef->bcft", nl.clamp(-12.0, 4.5), erb64)
+        nr_l = torch.einsum("bcet,ef->bcft", nr, erb64)
+        ni_l = torch.einsum("bcet,ef->bcft", ni, erb64)
+        n_norm = torch.sqrt(nr_l * nr_l + ni_l * ni_l + 1e-6)
+        n_mag = torch.exp(n_log_lin)
+        spec_n = (noise_stft * torch.complex(n_mag * (nr_l / n_norm), n_mag * (ni_l / n_norm))).sum(dim=1)
+        wav = torch.istft(spec_h + spec_n, n_fft=2048, hop_length=240, win_length=960,
+                          window=win, center=True, length=1680)
+        return torch.tanh(wav)
+
+    inputs = (h_log, h_dph, n_log, n_re, n_im)
+    out = filter_synth(*inputs)
+    weight = torch.randn(out.shape, generator=rng, dtype=torch.float64)
+    grads = torch.autograd.grad((out * weight).sum(), inputs)
+    eps = 1e-6
+    filter_path = {}
+    for name, x, g in zip(("h_log", "h_dph", "n_log", "n_re", "n_im"), inputs, grads):
+        direction = torch.randn(x.shape, generator=rng, dtype=torch.float64)
+        direction = direction / direction.norm()
+        with torch.no_grad():
+            f_plus = (filter_synth(*[t + eps * direction if t is x else t for t in inputs]) * weight).sum()
+            f_minus = (filter_synth(*[t - eps * direction if t is x else t for t in inputs]) * weight).sum()
+        fd = float((f_plus - f_minus) / (2 * eps))
+        ag = float((g * direction).sum().detach())
+        filter_path[name] = dict(
+            finite=bool(torch.isfinite(g).all()),
+            directional_rel_err=abs(ag - fd) / max(abs(fd), 1e-12),
+        )
+
+    # Differentiate bandlimited_pulse directly against float64 direct summation
+    sr = 48000
+    top_hz = 0.99 * sr / 2.0
+    phases_val = torch.tensor([0.0, 2.39996, 4.79993, 0.91671, 3.31667, 5.71664, 1.83342], dtype=torch.float32)
+
+    def direct_pulse(turns, f0, phases):
+        k = torch.arange(1, int(top_hz / 35.0) + 1, dtype=torch.float64)
+        f = f0.double()[..., None] * k
+        start_hz = top_hz - 800.0
+        taper = 0.5 + 0.5 * torch.cos(np.pi * ((f - start_hz) / 800.0).clamp(0.0, 1.0))
+        taper = torch.where(f >= top_hz, torch.zeros_like(taper), taper)
+        ph = 2.0 * np.pi * turns.double()[..., None] * k + phases.double()[k.long() % len(phases)]
+        raw = (taper * torch.cos(ph)).sum(dim=-1)
+        n_harm = (top_hz / f0.double() - 0.5).clamp_min(1.0)
+        return raw * torch.rsqrt(0.5 * n_harm) * 0.25
+
+    cases = {
+        "interior": (
+            torch.tensor([[0.1234, 0.3712, 0.6180, 0.8871]], dtype=torch.float64),
+            torch.tensor([[110.0, 220.0, 440.0, 880.0]], dtype=torch.float32),
+        ),
+        "exact_singularity": (
+            torch.tensor([[0.0, 1.0 / 7.0, 2.0 / 7.0, 0.5]], dtype=torch.float64),
+            torch.tensor([[150.0, 150.0, 300.0, 600.0]], dtype=torch.float32),
+        ),
+        "near_singularity_guard": (
+            torch.tensor([[4.5e-8, 5.0e-8, 1.0e-7, 1.0e-6]], dtype=torch.float64),
+            torch.tensor([[150.0, 150.0, 150.0, 150.0]], dtype=torch.float32),
+        ),
+        "taper_boundary": (
+            torch.tensor([[0.13, 0.27, 0.41, 0.73]], dtype=torch.float64),
+            torch.tensor([[top_hz / 100.0, (top_hz - 800.0) / 100.0,
+                           top_hz / 50.0 - 1e-3, (top_hz - 800.0) / 50.0 + 1e-3]], dtype=torch.float32),
+        ),
+    }
+    source_path = {}
+    for label, (t_val, f_val) in cases.items():
+        t_c = t_val.clone().requires_grad_(True)
+        f_c = f_val.clone().requires_grad_(True)
+        p_c = phases_val.clone().requires_grad_(True)
+        gt_c, gf_c, gp_c = torch.autograd.grad(bandlimited_pulse(t_c, f_c, p_c, top_hz).sum(), (t_c, f_c, p_c))
+        t_d = t_val.clone().requires_grad_(True)
+        f_d = f_val.double().clone().requires_grad_(True)
+        p_d = phases_val.double().clone().requires_grad_(True)
+        gt_d, gf_d, gp_d = torch.autograd.grad(direct_pulse(t_d, f_d, p_d).sum(), (t_d, f_d, p_d))
+        entry = {}
+        for var, gc, gd in (("turns", gt_c, gt_d), ("f0", gf_c, gf_d), ("phases", gp_c, gp_d)):
+            gc64 = gc.double()
+            entry[var] = dict(
+                finite=bool(torch.isfinite(gc).all()),
+                max_abs=float((gc64 - gd).abs().max()),
+                relative_l2=float((gc64 - gd).norm() / gd.norm().clamp_min(1e-12)),
+            )
+        source_path[label] = entry
+    return {"filter_synthesis_fp64": filter_path, "bandlimited_pulse_fp32_vs_fp64_direct": source_path}
+
+
 @torch.inference_mode()
 def timing_check(checkpoint, device):
     generator, _ = HSVCGenerator.from_package(str(checkpoint), device=device, target_sr=44100)
@@ -160,7 +272,8 @@ if __name__ == "__main__":
     torch.set_num_threads(2)
     result = {"torch": torch.__version__, "source_fp32": source_check(), "phase_fp32": phase_check(),
               "crest_delta_db_percentiles_5_50_95": crest_check(),
-              "oversampling_disagreement_db_48k": modulation_check()}
+              "oversampling_disagreement_db_48k": modulation_check(),
+              "gradients": gradient_check()}
     if args.checkpoint:
         result["timing_44100"] = timing_check(args.checkpoint, args.device)
     print(json.dumps(result, indent=2))
