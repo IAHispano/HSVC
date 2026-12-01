@@ -2,132 +2,196 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
-[![Pretrained Weights](https://img.shields.io/badge/HuggingFace-HSVC--Base--48k__v2__21M-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M)
+[![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](paper/HSVC_Technical_Report.pdf)
 
-**HSVC** (*Harmonic-Spectral Voice Conversion*) is a standalone, real-time-capable **48 kHz** voice conversion architecture and Python package developed by [IA Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio) and third-party audio pipelines.
+**A harmonic-spectral architecture for speech and singing voice conversion, with native 48 kHz synthesis, multi-rate checkpoint adaptation, and windowed feature streaming.**
 
-Instead of upsampling raw waveforms with transposed convolutions (`ConvTranspose1d`), HSVC synthesizes speech and singing directly in the **harmonic-spectral STFT domain** using tapered harmonic excitation, energy-gated glottal-synchronized noise, and 256-band spectral filtering with a cepstral phase prior.
+Developed by [IA Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio), HSVC is also available as a standalone Python package for research, training, and integration into custom audio pipelines.
 
----
+HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-## Highlights
+[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
-- **Standalone Pip-Installable Package**: Zero Applio runtime dependency and zero `librosa` dependency — drop `hsvc` directly into any Python service, plugin, or training pipeline.
-- **Multi-Rate Checkpoint Adaptation (`24k / 32k / 40k / 44.1k / 48k`)**: Near-constant frame durations and FFT bin spacing let one 48 kHz checkpoint synthesize at the listed rates without additional training.
-- **Quiet Pauses**: The source and output use energy gating, and the released checkpoint disables additive STFT residuals. Measurements for digital silence, quiet speech, and live callbacks use separate protocols.
-- **Real-Time Streaming Ready**: Bounded-lookahead ConvNeXt-FiLM backbone + phase-continuous overlap-add `HSVCStreamer`.
-- **End-to-End CLI & Python API**: Voice conversion, batch conversion, streaming, FAISS `.index` retrieval, optional FFmpeg/DeepFilterNet3 cleanup + soft noise gate, single-speaker fine-tuning, multi-speaker pretraining, and checkpoint sample-rate conversion.
-- **100% Applio Checkpoint Compatible**: `.pth` packages exported by `hsvc` load seamlessly in Applio (and vice versa).
+## At a glance
 
----
+| | HSVC Base v2 |
+| :--- | :--- |
+| Native sample rate | 48 kHz |
+| Evaluated output rates | 16, 24, 32, 40, 44.1, and 48 kHz (fixed controls) |
+| Generator parameters | 21.33M |
+| Discriminator parameters | 10.99M |
+| Released training checkpoint | 156,000 steps |
+| Generator checkpoint size | 85.4 MB (FP32) / 42.8 MB (FP16) |
+| Training audio | 729.80 hours |
+| Training speaker IDs | 597 |
+| Languages | 15 |
+| Interfaces | Python API and CLI |
+| Source code license | MIT |
+
+## Features
+
+- **Closed-form harmonic excitation** — exact raised-cosine-tapered harmonic sum in real arithmetic, with cost independent of partial count for a fixed number of phase classes; learned complex harmonic and noise filtering.
+- **Multi-rate inference from a single checkpoint** — adapt the 48 kHz model to supported sample rates without additional training, while maintaining near-constant frame durations and FFT-bin spacing.
+- **Streaming support** — overlapping feature windows, shared oscillator phase and noise, and crossfaded synthesis through `HSVCStreamer`.
+- **Silence-aware decoding** — energy gating at the excitation, filtered spectrum, and output; additive STFT residuals are disabled in the released checkpoint.
+- **Standalone integration** — no Applio runtime or `librosa` dependency. Supports HSVC `.pth` checkpoints shared with Applio.
+- **End-to-end workflows** — file and batch conversion, optional FAISS retrieval, FFmpeg/DeepFilterNet3 cleanup, soft noise gating, single-speaker fine-tuning, multilingual pretraining, and checkpoint conversion.
 
 ## Installation
 
-```bash
-# Install directly from GitHub
-pip install git+https://github.com/IAHispano/HSVC.git
+Requires Python 3.10 or later.
 
-# Or editable local install
+```bash
+pip install git+https://github.com/IAHispano/HSVC.git
+```
+
+For local development or training:
+
+```bash
 git clone https://github.com/IAHispano/HSVC.git
 cd HSVC
 pip install -e .
 ```
 
-Optional extras:
+<details>
+<summary>Optional dependencies</summary>
 
 ```bash
-pip install -e ".[train]"   # TensorBoard & spectrogram/audio diagnostics
+pip install -e ".[train]"   # TensorBoard and spectrogram/audio diagnostics
 pip install -e ".[faiss]"   # FAISS feature retrieval (.index support)
-pip install -e ".[all]"     # Training telemetry + FAISS
+pip install -e ".[all]"     # Training telemetry and FAISS
 pip install -e ".[dev]"     # pytest
 ```
 
-> **Note:** Install PyTorch (`torch` / `torchaudio`) with the CUDA / ROCm / CPU build appropriate for your hardware if you want GPU acceleration.
+</details>
 
----
+> Install the PyTorch and torchaudio builds appropriate for your hardware (CUDA, ROCm, or CPU).
 
 ## Quickstart
 
-### Python API (Zero-Shot / Multi-Speaker Inference)
+### Command line
 
-Pretrained weights (`HSVC-Base-48k_v2_21M`), RMVPE, and ContentVec are downloaded and SHA-256 verified automatically into `~/.cache/hsvc` (override with `HSVC_CACHE_DIR`):
+Convert an audio file using the official pretrained model:
+
+```bash
+hsvc infer --model v2 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
+```
+
+To discover the available pretrained speakers:
+
+```bash
+hsvc infer --model v2 --list-speakers
+```
+
+### Python
 
 ```python
 from hsvc import HSVCPipeline
 
-# Load official 48 kHz pretrained base model (or pass any local .pth checkpoint)
-pipe = HSVCPipeline.from_pretrained("v2")  # or "v2-fp16" (41 MB)
+pipe = HSVCPipeline.from_pretrained("v2")  # or "v2-fp16" for a smaller checkpoint
 
-# Inspect built-in pretrained speakers
 print(pipe.list_speakers()[:10])
 
-# Convert an audio file
 pipe.convert_file(
     "input.wav",
     "output.wav",
-    speaker_id="exp_ex01",   # speaker name or integer ID
-    pitch_shift=0.0,         # semitones
-    streaming=False,         # set True for bounded-context streaming
+    speaker_id="exp_ex01",  # Speaker name or integer ID
+    pitch_shift=0.0,        # Semitones
+    streaming=False,
 )
 ```
 
-Zero-shot conversion at another sample rate (e.g. `32 kHz` or `40 kHz`) from the same 48 kHz checkpoint:
+The pretrained generator, RMVPE, and ContentVec weights are downloaded and SHA-256 verified automatically. Files are stored in `~/.cache/hsvc` by default; set `HSVC_CACHE_DIR` to use another directory.
+
+The examples above convert to an existing pretrained speaker. For a custom target voice, see [fine-tuning](#fine-tuning).
+
+### Multi-rate inference
+
+The same 48 kHz checkpoint can be adapted to a different supported sample rate without retraining:
 
 ```python
 pipe_32k = HSVCPipeline.from_pretrained("v2-fp16", target_sr=32000)
 pipe_32k.convert_file("input.wav", "output_32k.wav", speaker_id="exp_ex01")
 ```
 
-### Low-Level Generator & Streaming API
+You can also batch-convert a directory at 40 kHz using a local HSVC checkpoint:
 
-For custom engines (e.g., Applio Realtime, VST/AU hosts, or custom feature pipelines):
+```bash
+hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
+```
+
+## Pretrained models
+
+The official [HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) model family is available on Hugging Face.
+
+| Model alias | Component | File | Size |
+| :--- | :--- | :--- | ---: |
+| `v2` | FP32 generator | `HSVC-Base-48k_v2_21M.pth` | 85.4 MB |
+| `v2-fp16` | FP16 generator | `HSVC-Base-48k_v2_21M_fp16.pth` | 42.8 MB |
+| `v2-disc` | Discriminator | `HSVC-Base-48k_v2_21M_d.pth` | 44.0 MB |
+
+Use `v2` or `v2-fp16` for inference. The discriminator is used for training.
+
+```bash
+hsvc download --all  # Generator, RMVPE, and ContentVec
+hsvc download --model v2 v2-fp16 v2-disc
+```
+
+<details>
+<summary>SHA-256 checksums</summary>
+
+| Model alias | SHA-256 |
+| :--- | :--- |
+| `v2` | `8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c` |
+| `v2-fp16` | `48943469f97206ea8cf72cba1ed48f228cd58f3a4aa3cb6459e31f5589bd20a1` |
+| `v2-disc` | `834deec81f2d7d28e5e800c43ce8f5602bd6291774d607c7b83c80758c2f132d` |
+
+</details>
+
+## Streaming and integration
+
+The high-level pipeline supports windowed streaming through `streaming=True` in Python or `--streaming` in the CLI:
+
+```bash
+hsvc infer --model logs/my_voice/my_voice.pth -i input.wav -o out.wav \
+  --noise-gate-db -50 --streaming
+```
+
+### Low-level API
+
+For custom inference engines, such as Applio Realtime or audio plugin hosts, HSVC exposes its generator and streaming synthesizer directly:
 
 ```python
 from hsvc import HSVCGenerator, HSVCStreamer
 
-model, speaker_map = HSVCGenerator.from_package("my_voice.pth", device="cuda", target_sr=48000)
-streamer = HSVCStreamer(model, context_frames=60, lookahead_frames=2, device="cuda")
+model, speaker_map = HSVCGenerator.from_package(
+    "my_voice.pth", device="cuda", target_sr=48000
+)
+streamer = HSVCStreamer(
+    model, context_frames=60, lookahead_frames=2, device="cuda"
+)
 
-# Synthesize overlapping windows from features in 80 ms chunks (8 frames at 100 Hz)
+# Synthesize from pre-extracted, aligned features in 80 ms chunks.
+# T is the number of frames at 100 Hz.
 wav = streamer.stream_full_features(
-    content_100hz,   # [T, 768]
-    f0_100hz,        # [T]
-    vuv_conf,        # [T]
-    energy_db,       # [T]
-    hf_energy_db,    # [T]
+    content_100hz,  # [T, 768]
+    f0_100hz,       # [T]
+    vuv_conf,       # [T]
+    energy_db,      # [T]
+    hf_energy_db,   # [T]
     sid=0,
     chunk_frames=8,
 )
 ```
 
----
+Decoder-level artifact reduction targets high-note buzz, low-frequency rumble, and high-frequency transients during training and conversion. It also works in streaming mode and with existing HSVC checkpoints. Use `--no-reduce-artifacts` to compare with legacy synthesis.
 
-## Command-Line Interface (`hsvc`)
+## Training
 
-### 1. Convert Audio (`hsvc infer`)
+### Fine-tuning
 
-```bash
-# Single file using official v2 pretrained base
-hsvc infer --model v2 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
-
-# Custom fine-tuned voice with soft noise gate and streaming
-hsvc infer --model logs/my_voice/my_voice.pth -i input.wav -o out.wav \
-  --noise-gate-db -50 --streaming
-
-# Batch-convert an entire folder at 40 kHz
-hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
-
-# List speakers in a checkpoint
-hsvc infer --model v2 --list-speakers
-```
-
-HSVC controls high-note buzz, low-frequency rumble, and high-frequency transients
-in the decoder during training and conversion. This works with `--streaming` and
-existing checkpoints. Use `--no-reduce-artifacts` to compare with legacy synthesis.
-
-### 2. Fine-Tune on Your Own Voice (`hsvc train`)
-
-Put clean WAV/FLAC/OGG clips of your target voice in a folder and run:
+Place clean WAV, FLAC, or OGG recordings of the target voice in a directory:
 
 ```bash
 hsvc train \
@@ -138,27 +202,32 @@ hsvc train \
   --batch-size 6
 ```
 
-`hsvc train` automatically:
-1. Builds a manifest and extracts sharded compact int8+scale ContentVec + RMVPE features into `logs/my_voice/prepared/`.
-2. Downloads and verifies `HSVC-Base-48k_v2_21M` (`v2`) and its `DualDomainDiscriminator` (`v2-disc`).
-3. Freezes the GRL-purified content bottleneck to preserve speaker disentanglement while fine-tuning timbre and backbone.
-4. Exports `logs/my_voice/my_voice.pth` (add `--fp16-export` for a ~41 MB FP16 checkpoint, or `--sample-rate 40000` to fine-tune natively at 40 kHz).
+The training command automatically:
 
-It also supports pre-extracted manifests (`--manifest` + `--feat-dir`), scratch training (`--from-scratch`), and Applio experiment directories (`--exp-dir logs/my_voice`).
+1. Builds a manifest and extracts sharded int8+scale ContentVec and RMVPE features into `logs/my_voice/prepared/`.
+2. Downloads and verifies the pretrained generator (`v2`) and DualDomainDiscriminator (`v2-disc`).
+3. Freezes the content bottleneck trained with gradient reversal (GRL) while fine-tuning timbre and backbone.
+4. Exports the resulting checkpoint to `logs/my_voice/my_voice.pth`.
 
-### 3. Multi-Speaker / Multilingual Base Pretraining (`hsvc prepare` & `hsvc pretrain`)
+Additional options include `--fp16-export`, `--sample-rate 40000` for native 40 kHz fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for Applio experiment directories.
 
-Arrange audio as `<corpus>/<speaker>/*.flac` or `<corpus>/<domain>/<speaker>/*.flac` (domains starting with `singing` are balanced in the singing pool):
+### Multi-speaker pretraining
+
+Organize the corpus as `<corpus>/<speaker>/*.flac` or `<corpus>/<domain>/<speaker>/*.flac`. Domains whose names start with `singing` are balanced in the singing pool.
+
+First, build the manifest and extract features into 256 sharded int8+scale buckets:
 
 ```bash
-# Step 1: Build manifest and extract 256-bucket sharded int8+scale features
 hsvc prepare \
   --dataset-dir /path/to/corpus \
   --manifest logs/pretrain/manifest.json \
   --feat-dir logs/pretrain/features \
   --holdout-speakers spk_eval_1,spk_eval_2
+```
 
-# Step 2: Run multi-speaker base pretraining (XLS-R sampling + GRL + hinged ContentVec anchor)
+Then train the base model using XLS-R-style sampling, gradient reversal, and a hinged ContentVec anchor:
+
+```bash
 hsvc pretrain \
   --manifest logs/pretrain/manifest.json \
   --feat-dir logs/pretrain/features \
@@ -169,72 +238,144 @@ hsvc pretrain \
   --singing-ratio 0.25
 ```
 
-### 4. Convert Sample Rate / Quantize to FP16 (`hsvc convert-sr`) & Inspect (`hsvc info`)
+## Checkpoint utilities
+
+Convert a 48 kHz checkpoint to 32 kHz and export it in FP16 without additional training:
 
 ```bash
-# Convert a 48 kHz checkpoint to 32 kHz FP16 without retraining
 hsvc convert-sr --input my_voice.pth --output my_voice_32k_fp16.pth --target-sr 32000 --fp16
+```
 
-# Batch-export 32k, 40k, 44.1k, and 48k FP16 packages
+Batch-export multiple sample rates:
+
+```bash
 hsvc convert-sr --input v2 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
+```
 
-# Inspect any HSVC checkpoint
+Inspect a checkpoint:
+
+```bash
 hsvc info my_voice.pth
 ```
 
-### 5. Pre-Download Weights (`hsvc download`)
+## CLI reference
+
+| Command | Purpose |
+| :--- | :--- |
+| `hsvc infer` | Single-file, batch, and streaming inference |
+| `hsvc train` | Single-speaker fine-tuning or scratch training |
+| `hsvc prepare` | Dataset manifests and feature extraction |
+| `hsvc pretrain` | Multi-speaker base-model training |
+| `hsvc convert-sr` | Sample-rate adaptation and FP16 export |
+| `hsvc info` | Checkpoint inspection |
+| `hsvc download` | Download and verify model weights |
+
+## Architecture
+
+```mermaid
+flowchart TD
+    C[ContentVec · 768-d] --> B[Speaker-regularized content bottleneck]
+    P[F0 · voicing · energy] --> F[19-d prosody frontend]
+    T[Learned target speaker] --> M[Timbre memory bank · 16 prototypes]
+    B --> N[100 Hz ConvNeXt-FiLM backbone]
+    F --> N
+    M --> N
+    N --> R[200 Hz sub-frame refiner]
+    R --> H[1D spectral head]
+    R --> D[2D frequency-coordinate refiner]
+    P --> S[Closed-form harmonic and glottal noise excitation]
+    S --> A[STFT analysis]
+    A --> D
+    D --> K[256-band complex spectral filters]
+    H --> K
+    A --> K
+    K --> I[Energy-gated iSTFT]
+    I --> O[Converted audio]
+```
+
+The generator uses two harmonic excitation channels (aligned and seven-class phase-scattered), three noise channels, and learned complex filters on a **256-band Slaney Mel grid**. At 48 kHz, synthesis uses a 2048-point FFT, 20 ms Hann window and 5 ms hop. The cepstral phase calculation is expressed as a precomputed matrix projection; learned phase residuals mean the final filter is not constrained to minimum phase.
+
+The raised-cosine cutoff bounds the partial frequencies at stationary pitch. It does not guarantee globally alias-free synthesis under modulation or the final waveform nonlinearity. The convolutional right context is finite, but window-level GroupNorm and frontend processing prevent interpreting that context as a fixed end-to-end algorithmic delay.
+
+See Figure 1 and Sections 3–4 of the [technical report](paper/HSVC_Technical_Report.pdf) for the full architecture and derivations.
+
+### Training corpus
+
+The v2 training split contains **729.80 hours** across 566,485 clips and 597 dataset-scoped speaker IDs, with 15 language labels. The manifest includes speech, singing, and a synthetic speech subset. The pretraining recipe uses modality-aware temperature sampling (75% speech / 25% singing, language exponent 0.5), a gradient-reversal content regularizer, cross-speaker swap objectives, and multi-resolution spectral and adversarial losses.
+
+See Sections 5 and C of the report for the split construction, source inventory, and provenance limitations.
+
+## Evaluation
+
+The following results are reported in the [technical report](paper/HSVC_Technical_Report.pdf). The protocols measure different aspects of the system and should not be interpreted as a single quality or latency benchmark.
+
+### Model size
+
+| Component | HSVC v2 | RVC v2 (48 kHz) |
+| :--- | ---: | ---: |
+| Generator | 21.33M | 37.64M |
+| Discriminator | 10.99M | 71.41M |
+
+HSVC has approximately 43% fewer generator parameters in this architectural comparison. Parameter count alone does not establish a quality or speed advantage.
+
+### Known-target conversion
+
+| Metric | HSVC v1 / 100k | HSVC v2 / 156k | v2 historical feature streaming |
+| :--- | ---: | ---: | ---: |
+| ContentVec cosine ↑ | 0.847 | 0.865 | 0.861 |
+| Pitch F1 (50 cents) ↑ | 0.806 | 0.780 | 0.779 |
+| Pitch error (cents) ↓ | 12.32 | 15.55 | 14.77 |
+| RMS correlation ↑ | 0.906 | 0.908 | 0.908 |
+| WavLM target cosine ↑ | 0.835 | 0.811 | 0.812 |
+| WavLM identity margin ↑ | 0.107 | 0.066 | 0.067 |
+| Composite VC score ↑ | 70.82 | 70.22 | 69.99 |
+
+The source-held-out development matrix uses 54 speech and singing clips from 22 source speakers, three learned targets, and five acoustic conditions (810 matched rows per system). The v2 checkpoint improves ContentVec similarity while trading off pitch accuracy and target identity similarity relative to v1. The matrix informed checkpoint selection, and ContentVec is also used during training. These are descriptive development results, not an independent test or proof of perceptual superiority.
+
+### Throughput and streaming
+
+Measured on an NVIDIA GeForce RTX 3060 Ti (8 GB):
+
+| Protocol | Result |
+| :--- | ---: |
+| v2 full conversion, synthetic 10-second input | 74.95× real time |
+| v2 historical feature-streaming conversion, same throughput probe | 7.04× real time |
+| v2 48 kHz FP32 generator only, pre-extracted speech controls | 169.0× real time |
+| Current 48 kHz feature streamer, 80 ms blocks | 14.61 ms median window-start interval |
+| Current 48 kHz feature streamer, 48-second replay | 0 / 600 intervals over 80 ms |
+
+The current streamer test includes synthesis, transfers, and overlap assembly but excludes feature extraction and audio-device I/O. At 44.1 kHz, two of 600 intervals exceeded the block period. None of these measurements represents physical microphone-to-speaker latency.
+
+### Multi-rate synthesis
+
+One 48 kHz checkpoint was evaluated at six output rates with fixed controls from three speech and three singing clips. At 44.1 kHz, native synthesis achieved **0.9919–0.9981 log-spectral correlation** with the corresponding resampled 48 kHz outputs. Results depend on the clip and rate; this is a spectral agreement diagnostic, not a listening test.
+
+### Reproducibility
+
+The report directory contains anonymized benchmark rows, provenance records, figure scripts and DSP validation tools. From the repository root:
 
 ```bash
-hsvc download --all               # v2 generator + RMVPE + ContentVec
-hsvc download --model v2 v2-fp16 v2-disc
+python paper/benchmark_analysis.py --test
+python paper/benchmark_analysis.py
+python paper/dsp_validation.py
+python paper/engineering_checks.py
 ```
 
----
+See Appendix J for GPU replay options, software revisions, and the inputs needed to reproduce specific experiments. Historical waveform reruns require original data and software revisions that are not fully recorded.
 
-## Architecture Overview
+## Limitations and responsible use
 
-```text
-ContentVec (50 Hz -> 100 Hz linear) ──► Speaker-Invariant Bottleneck (768 -> 256 -> 384)
-                                                    │
-F0 + VUV Conf + 10 ms Energy + HF Energy ──► Prosody Frontend (19-d Fourier/Dynamics)
-                                                    │
-                                     ┌──────────────▼──────────────┐
-                                     │   Neural Timbre Memory Bank │  (16 prototypes/spk)
-                                     └──────────────┬──────────────┘
-                                                    │
-                     100 Hz Bounded-Lookahead ConvNeXt-FiLM Backbone (8 blocks, 20 ms lookahead)
-                                                    │
-                     200 Hz Sub-Frame ConvNeXt-FiLM Refiner (4 blocks, 5 ms lookahead)
-                                                    │
-             ┌──────────────────────────────────────┴──────────────────────────────────────┐
-             ▼                                                                             ▼
-   Bandlimited Alias-Free Source                                             FreqCoord 2D Spectral Refiner
-  • Aligned + golden-ratio phase-scattered pulses                           • 128-bin ERB + log/lin freq coords
-  • Strictly energy-gated glottal-sync noise                                • 4 × 2D ConvNeXt-GLU FiLM blocks
-             │                                                                             │
-             └─────────────────────────► 256-Band Cepstral Prior ◄──────────────────────┘
-                                          Complex Harmonic & Noise Filtering
-                                                    │
-                                   Silence-Gated 2048-pt iSTFT (48 kHz)
-```
+- The released v2 checkpoint converts to learned target speaker slots. Unseen-target enrollment remains experimental; it is not an established zero-shot capability.
+- The current report does not establish listener preference or matched external conversion superiority for the 156k checkpoint. Reverberation remains a significant challenge.
+- Multi-rate fixed-control tests and feature-streaming timing do not establish perceptual equivalence or device-to-device latency.
+- Obtain explicit consent from target speakers for training, conversion, and distribution. Do not use the project for impersonation or fraud.
+- The MIT source license does not establish clearance of all training-audio rights or checkpoint redistribution terms. The report documents an open provenance and rights audit.
 
----
+Report suspected misuse to [blaise@applio.org](mailto:blaise@applio.org).
 
-## Official Pretrained Checkpoints (`HSVC-Base-48k_v2_21M`)
+## Citation
 
-Hosted at [IAHispano/HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) (trained on `729.80 h` across `597` speakers and singers in `15` languages):
-
-| Variant | File | Size | SHA-256 |
-|---|---|---|---|
-| `v2` | `HSVC-Base-48k_v2_21M.pth` (FP32 Generator) | 82 MB | `8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c` |
-| `v2-fp16` | `HSVC-Base-48k_v2_21M_fp16.pth` (FP16 Generator) | 41 MB | `48943469f97206ea8cf72cba1ed48f228cd58f3a4aa3cb6459e31f5589bd20a1` |
-| `v2-disc` | `HSVC-Base-48k_v2_21M_d.pth` (Discriminator) | 42 MB | `834deec81f2d7d28e5e800c43ce8f5602bd6291774d607c7b83c80758c2f132d` |
-
----
-
-## Technical Report & Citation
-
-A LaTeX technical report with signal-processing derivations, benchmark protocols, and evaluation limitations is included in [`paper/`](paper/) ([`HSVC_Technical_Report.pdf`](paper/HSVC_Technical_Report.pdf) and [`arxiv_submission.tar.gz`](paper/arxiv_submission.tar.gz)):
+If you use HSVC in your research, please cite the technical report:
 
 ```bibtex
 @misc{aznar2026hsvc,
@@ -246,15 +387,15 @@ A LaTeX technical report with signal-processing derivations, benchmark protocols
 }
 ```
 
----
+- [Technical report (PDF)](paper/HSVC_Technical_Report.pdf)
+- [LaTeX source and report materials](paper/)
+- [arXiv submission archive](paper/arxiv_submission.tar.gz)
 
-## Related Projects
+## Related projects
 
-- **Applio**: [IAHispano/Applio](https://github.com/IAHispano/Applio) — WebUI & Realtime voice conversion studio integrating HSVC alongside RVC v2.
-- **VC Benchmark**: [Applio benchmark harness](https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark) — Objective voice conversion evaluation and reporting.
-
----
+- [**Applio**](https://github.com/IAHispano/Applio) — web-based and real-time voice conversion studio integrating HSVC alongside RVC v2.
+- [**VC Benchmark**](https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark) — objective voice conversion evaluation and reporting harness.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+The HSVC package source is released under the [MIT License](LICENSE). The checkpoint repository displays MIT metadata; underlying corpus terms, speaker permissions, and checkpoint redistribution rights require separate review. See Section 7 of the technical report.
