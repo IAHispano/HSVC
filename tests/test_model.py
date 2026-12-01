@@ -205,6 +205,21 @@ def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
     torch.testing.assert_close(taper_excess_upper_noise(balanced, confidence, frequency), balanced)
 
 
+def test_upper_noise_taper_allows_mild_excess_and_has_monotonic_output():
+    from hsvc.spectral import taper_excess_upper_noise
+
+    frequency = torch.tensor([6000.0, 13000.0])[None, :, None]
+    excess_db = torch.tensor([0.0, 0.2, 0.5, 1.0, 1.75, 4.0, 14.0, 20.0])
+    upper = torch.sqrt(0.45 * 10.0 ** (excess_db / 10.0))
+    spectrum = torch.stack((torch.ones_like(upper), upper), dim=1)
+    spectrum = spectrum[:, :, None].expand(-1, -1, 3).to(torch.complex64)
+    filtered = taper_excess_upper_noise(spectrum, torch.zeros(len(upper), 3), frequency)
+    measured = filtered[:, 1, 1].abs()
+    torch.testing.assert_close(measured[:2], upper[:2])
+    assert torch.all(measured.diff() >= -1e-6)
+    assert measured[-1] < upper[-1] / 3
+
+
 @pytest.mark.parametrize("target_sr", [32000, 44100, 48000])
 def test_synthesis_tapers_are_on_by_default_at_multiple_rates(target_sr):
     model = HSVCGenerator(_tiny_config(target_sr)).eval()
