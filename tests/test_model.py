@@ -160,6 +160,35 @@ def test_weak_voiced_offset_tapers_upper_harmonics():
     assert harmonic[0, 1, -1] == 1
 
 
+def test_weak_voicing_tapers_low_aperiodic_energy():
+    from hsvc.spectral import synthesis_artifact_gains
+
+    f0 = torch.tensor([[0.0, 120.0]])
+    confidence = torch.tensor([[0.0, 0.9]])
+    frequency = torch.tensor([140.0, 700.0])[None, :, None]
+    _, noise = synthesis_artifact_gains(f0, confidence, frequency, 2, 24000.0)
+    torch.testing.assert_close(noise[0, 0], torch.tensor([0.2, 1.0]))
+    torch.testing.assert_close(noise[0, 1], torch.ones(2))
+
+
+def test_interleaved_harmonic_synthesis_rejects_decoder_hop_image():
+    model = HSVCGenerator(_tiny_config(48000)).eval()
+    samples = model.config.sample_rate
+    phase = (2 * torch.pi * 437 / samples) * torch.arange(samples)
+    excitation = torch.stack((phase.sin(), torch.zeros(samples)))[None]
+    spectrum = model._stft(excitation.flatten(0, 1)).unsqueeze(0)
+    response = torch.zeros_like(spectrum)
+    response[:, :, 16] = 1.0
+    original = model._istft((spectrum * response).sum(dim=1), length=samples)
+    shifted = model._shifted_harmonic_synthesis(excitation, response)
+    window = torch.hann_window(samples)
+    original_power = torch.fft.rfft(original[0] * window).abs()
+    interleaved_power = torch.fft.rfft((original[0] + shifted[0]) * (0.5 * window)).abs()
+    assert original_power[237] > 1.0
+    assert interleaved_power[237] < original_power[237] / 100
+    torch.testing.assert_close(interleaved_power[437], original_power[437], rtol=0.001, atol=0)
+
+
 def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
     from hsvc.spectral import taper_excess_upper_noise
 

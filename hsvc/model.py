@@ -305,6 +305,27 @@ class HSVCGenerator(nn.Module):
             length=length,
         )
 
+    def _shifted_harmonic_synthesis(
+        self, excitation: torch.Tensor, response: torch.Tensor
+    ) -> torch.Tensor:
+        """Filter the excitation on a second grid offset by half a decoder hop."""
+        batch, channels, samples = excitation.shape
+        hop = self.config.hop_dec
+        offset = hop // 2
+        fraction = offset / hop
+        padded = F.pad(excitation, (offset, 0), mode="reflect")
+        shifted = self._stft(padded.reshape(batch * channels, -1))
+        shifted = shifted.reshape(batch, channels, self.n_bins_dec, -1)
+
+        between = response[..., 1:].lerp(response[..., :-1], fraction)
+        shifted_response = torch.cat((response[..., :1], between), dim=-1)
+        if shifted.shape[-1] > response.shape[-1]:
+            shifted_response = torch.cat((shifted_response, response[..., -1:]), dim=-1)
+        shifted_wave = self._istft(
+            (shifted * shifted_response).sum(dim=1), length=samples + offset
+        )
+        return shifted_wave[..., offset:]
+
     def encode_content(self, content_100hz: torch.Tensor) -> torch.Tensor:
         """Project 768-d ContentVec frames into the speaker-invariant 256-d content bottleneck."""
         c_in = self.content_norm(content_100hz)
@@ -435,6 +456,12 @@ class HSVCGenerator(nn.Module):
                 spec_noise = taper_excess_upper_noise(
                     spec_noise * noise_gain, vuv_conf, frequency
                 )
+                # Averaging two interleaved overlap-add grids suppresses the
+                # harmonic images spaced one decoder frame rate from F0.
+                shifted_harmonic = self._shifted_harmonic_synthesis(
+                    harm_wav, h_filt * (harmonic_gain * g_sil_stft).unsqueeze(1)
+                )
+                spec_harm = 0.5 * spec_harm
 
             if c.use_spec_res:
                 res_re = torch.einsum("bet,ef->bft", torch.tanh(params_erb[:, 13]) * 0.4, self.W_erb)
@@ -445,6 +472,8 @@ class HSVCGenerator(nn.Module):
                 spec_total = (spec_harm + spec_noise) * g_sil_stft
 
             audio = self._istft(spec_total, length=samples)
+            if reduce_artifacts:
+                audio = audio + 0.5 * shifted_harmonic
             sil_sr = F.interpolate(g_sil.unsqueeze(1).float(), size=samples, mode="linear", align_corners=False).squeeze(1)
             audio = (torch.tanh(audio) * sil_sr).unsqueeze(1)
 
