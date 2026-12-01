@@ -215,6 +215,55 @@ class TestHSVCPrepareDSP(unittest.TestCase):
         self.assertAlmostEqual(float(f0_h[3]), 1350.0, places=1)
         self.assertGreater(float(vuv_h[3]), 0.85)
 
+    def test_pretrain_dataset_highpass_gain_and_quality_sampling(self):
+        from hsvc.losses import compute_sub_f0_noise_loss
+        from hsvc.pretrain import PretrainHSVCDataset, compute_xlsr_sampling_weights
+        from hsvc.prepare import _discover_audio_files
+
+        with tempfile.TemporaryDirectory() as tmp:
+            spk_a = os.path.join(tmp, "speech_vctk", "p229")
+            spk_h = os.path.join(tmp, "speech_vctk", "p225")
+            os.makedirs(spk_a, exist_ok=True)
+            os.makedirs(spk_h, exist_ok=True)
+            wav = self._make_tone(1.2, freq=220.0, amp=0.1) + self._make_tone(1.2, freq=20.0, amp=0.2)
+            p_a = os.path.join(spk_a, "a.flac")
+            p_h = os.path.join(spk_h, "h.flac")
+            sf.write(p_a, wav, self.sr, subtype="PCM_16")
+            sf.write(p_h, wav, self.sr, subtype="PCM_16")
+
+            entries, spk_map = _discover_audio_files(tmp, holdout_speakers=["p225"])
+            self.assertEqual(len(spk_map), 1)
+            self.assertTrue(any(e["is_holdout"] for e in entries))
+            self.assertTrue(any(not e["is_holdout"] for e in entries))
+
+            feat_dir = os.path.join(tmp, "feats")
+            os.makedirs(feat_dir, exist_ok=True)
+            n_f = 100
+            np.savez(
+                os.path.join(feat_dir, "clip_ok.npz"),
+                content_q=np.zeros((50, 768), dtype=np.int8),
+                content_scale=np.ones((50,), dtype=np.float16),
+                f0_100hz=np.full(n_f, 300.0, dtype=np.float32),
+                vuv_conf=np.ones(n_f, dtype=np.float16),
+                energy_db=np.full(n_f, -20.0, dtype=np.float16),
+                hf_energy_db=np.full(n_f, -50.0, dtype=np.float16),
+                n_frames=np.int32(n_f),
+            )
+            items = [
+                {"id": "clip_ok", "path": p_a, "domain": "speech_vctk", "lang": "en", "duration": 1.2, "sid": 0, "gain_db": 6.0, "quality_score": 1.0},
+                {"id": "clip_ok", "path": p_a, "domain": "speech_vctk", "lang": "en", "duration": 1.2, "sid": 0, "gain_db": 0.0, "quality_score": 0.4},
+                {"id": "clip_q", "path": p_a, "domain": "speech_vctk", "lang": "en", "duration": 1.2, "sid": 0, "quarantine_reason": "heavy_clipping"},
+            ]
+            ds = PretrainHSVCDataset(items, feat_dir, sample_rate=self.sr, crop_frames=80, silence_aug_prob=0.0, gain_aug_db=0.0, highpass_hz=45.0)
+            self.assertEqual(len(ds), 2)
+            w, _, _ = compute_xlsr_sampling_weights(ds.items)
+            self.assertGreater(w[0], w[1] * 2.0)
+
+            _, f0_t, _, e_t, _, wav_t, _ = ds[0]
+            self.assertEqual(wav_t.shape[-1], 80 * 480)
+            loss_sub = compute_sub_f0_noise_loss(wav_t.unsqueeze(0), wav_t.unsqueeze(0), f0_t.unsqueeze(0), e_t.unsqueeze(0), self.sr, 480)
+            self.assertAlmostEqual(float(loss_sub.item()), 0.0, places=5)
+
 
 if __name__ == "__main__":
     unittest.main()

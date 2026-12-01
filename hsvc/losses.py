@@ -206,3 +206,37 @@ def compute_band_log_energy(
     e_mid = _band(m_mid)
     e_hf = _band(m_hf) if m_hf.any() else e_mid
     return e_sub, e_low, e_mid, e_hf
+
+
+def compute_sub_f0_noise_loss(
+    y_hat: torch.Tensor,
+    y_ref: torch.Tensor,
+    f0_100hz: torch.Tensor,
+    energy_db: torch.Tensor,
+    sr: int,
+    hop_in: int,
+) -> torch.Tensor:
+    """Penalize excess sub-fundamental noise energy (60 Hz .. 0.72*f0) on voiced singing frames."""
+    n_fft = 2048 if sr >= 32000 else 1024
+    hop = hop_in
+    win = torch.hann_window(n_fft, device=y_hat.device, dtype=torch.float32)
+    sg = torch.stft(y_hat[:, 0].float(), n_fft, hop, n_fft, win, center=True, return_complex=True).abs().pow(2)
+    sr_p = torch.stft(y_ref[:, 0].float(), n_fft, hop, n_fft, win, center=True, return_complex=True).abs().pow(2)
+    T = min(sg.shape[-1], f0_100hz.shape[-1])
+    sg, sr_p = sg[..., :T], sr_p[..., :T]
+    f0_t = f0_100hz[:, :T].float()
+    e_t = energy_db[:, :T].float()
+
+    voiced_high = (f0_t > 220.0) & (e_t > -50.0)
+    if not voiced_high.any():
+        return y_hat.new_tensor(0.0)
+
+    freqs = torch.linspace(0.0, sr / 2.0, n_fft // 2 + 1, device=y_hat.device, dtype=torch.float32).view(1, -1, 1)
+    sub_mask = (freqs >= 60.0) & (freqs <= (0.72 * f0_t).unsqueeze(1)) & voiced_high.unsqueeze(1)
+    if not sub_mask.any():
+        return y_hat.new_tensor(0.0)
+
+    sub_g = torch.log(sg.clamp_min(1e-10))
+    sub_r = torch.log(sr_p.clamp_min(1e-10))
+    excess = F.relu(sub_g - sub_r - 0.35)
+    return (excess * sub_mask.float()).sum() / sub_mask.float().sum().clamp_min(1.0)

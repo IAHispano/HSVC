@@ -16,6 +16,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
+from scipy import signal as scipy_signal
 import soundfile as sf
 import soxr
 import torch
@@ -33,6 +34,7 @@ from hsvc.losses import (
     HSVCLoss,
     compute_10ms_log_rms,
     compute_band_log_energy,
+    compute_sub_f0_noise_loss,
     discriminator_loss,
     feature_loss,
     generator_loss,
@@ -65,6 +67,7 @@ class PretrainHSVCDataset(Dataset):
         crop_frames: int = 80,
         silence_aug_prob: float = 0.18,
         gain_aug_db: float = 4.0,
+        highpass_hz: float = 0.0,
     ):
         self.items: List[Tuple[dict, str]] = []
         self.sample_rate = sample_rate
@@ -72,7 +75,15 @@ class PretrainHSVCDataset(Dataset):
         self.crop_frames = crop_frames
         self.silence_aug_prob = silence_aug_prob
         self.gain_aug_db = gain_aug_db
+        self.highpass_hz = float(highpass_hz)
+        self._hp_sos = (
+            scipy_signal.butter(4, self.highpass_hz, btype="high", fs=sample_rate, output="sos")
+            if self.highpass_hz > 0.0 and self.highpass_hz < 0.45 * sample_rate
+            else None
+        )
         for it in items:
+            if it.get("quarantine_reason"):
+                continue
             cid = it["id"]
             b = hashlib.md5(cid.encode("utf-8")).hexdigest()[:2]
             fp = os.path.join(feat_dir, b, f"{cid}.npz")
@@ -88,24 +99,41 @@ class PretrainHSVCDataset(Dataset):
     def __len__(self) -> int:
         return len(self.items)
 
-    def _read_crop_audio(self, path: str, start_frame: int, num_frames: int) -> np.ndarray:
+    def _read_crop_audio(
+        self, path: str, start_frame: int, num_frames: int, gain_db: float = 0.0
+    ) -> np.ndarray:
         info = sf.info(path)
         target_samples = num_frames * self.hop_in
+        margin_frames = 5 if self._hp_sos is not None else 0
+        read_start_f = max(0, start_frame - margin_frames)
+        left_lead_f = start_frame - read_start_f
+        read_frames = left_lead_f + num_frames + margin_frames
+        read_samples = read_frames * self.hop_in
+
         if info.samplerate == self.sample_rate:
-            wav, _ = sf.read(path, start=start_frame * self.hop_in, frames=target_samples, dtype="float32")
+            wav, _ = sf.read(path, start=read_start_f * self.hop_in, frames=read_samples, dtype="float32")
         else:
             src_hop = info.samplerate / 100.0
-            s0 = int(round(start_frame * src_hop))
-            n_src = int(round(num_frames * src_hop)) + 16
+            s0 = int(round(read_start_f * src_hop))
+            n_src = int(round(read_frames * src_hop)) + 16
             wav, sr = sf.read(path, start=s0, frames=n_src, dtype="float32")
             if wav.ndim > 1:
                 wav = wav.mean(axis=1)
             wav = soxr.resample(wav, sr, self.sample_rate, quality="HQ").astype(np.float32)
         if wav.ndim > 1:
             wav = wav.mean(axis=1)
+        if self._hp_sos is not None and wav.size >= 32:
+            padlen = min(3 * (2 * len(self._hp_sos) + 1), max(0, wav.size - 1))
+            if padlen >= 1:
+                wav = scipy_signal.sosfiltfilt(self._hp_sos, wav, padlen=padlen).astype(np.float32)
+        if left_lead_f > 0:
+            wav = wav[left_lead_f * self.hop_in :]
         if len(wav) < target_samples:
             wav = np.pad(wav, (0, target_samples - len(wav)), mode="constant")
-        return wav[:target_samples].astype(np.float32)
+        wav = wav[:target_samples].astype(np.float32)
+        if gain_db != 0.0:
+            wav = np.clip(wav * float(10.0 ** (gain_db / 20.0)), -0.99, 0.99).astype(np.float32)
+        return wav
 
     def __getitem__(self, idx: int):
         for attempt in range(5):
@@ -122,18 +150,19 @@ class PretrainHSVCDataset(Dataset):
         n_frames = int(d["n_frames"])
         c50 = load_content_50hz(d)
         C = self.crop_frames
+        item_gain_db = float(it.get("gain_db", 0.0))
 
         if n_frames >= C:
             start = np.random.randint(0, n_frames - C + 1)
             end = start + C
-            wav = self._read_crop_audio(it["path"], start, C)
+            wav = self._read_crop_audio(it["path"], start, C, gain_db=item_gain_db)
             content = linear_upsample_content(c50, n_frames)[start:end]
             f0 = d["f0_100hz"].astype(np.float32)[start:end]
             vuv_conf = d["vuv_conf"].astype(np.float32)[start:end]
             energy_db = d["energy_db"].astype(np.float32)[start:end]
             hf_energy_db = d["hf_energy_db"].astype(np.float32)[start:end]
         else:
-            wav = self._read_crop_audio(it["path"], 0, n_frames)
+            wav = self._read_crop_audio(it["path"], 0, n_frames, gain_db=item_gain_db)
             content = linear_upsample_content(c50, n_frames)
             f0 = d["f0_100hz"].astype(np.float32)[:n_frames]
             vuv_conf = d["vuv_conf"].astype(np.float32)[:n_frames]
@@ -281,7 +310,11 @@ def compute_xlsr_sampling_weights(
             for d in doms:
                 mld_prob[(mode, lang, d)] = p_ml * (counts_by_mld[(mode, lang, d)] / max(tot_c, 1))
 
-    weights = [mld_prob[(m, l, d)] / max(counts_by_mld[(m, l, d)], 1) for (m, l, d) in item_meta]
+    weights = [
+        (mld_prob[(m, l, d)] / max(counts_by_mld[(m, l, d)], 1))
+        * max(0.35, float(it.get("quality_score", 1.0)))
+        for (it, _), (m, l, d) in zip(items, item_meta)
+    ]
     eff_lang_pct: Dict[str, float] = {}
     for (_, l), p in lang_prob_by_ml.items():
         eff_lang_pct[l] = eff_lang_pct.get(l, 0.0) + p * 100.0
@@ -349,6 +382,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--embedder", type=str, default="contentvec")
     parser.add_argument("--sampling-alpha", type=float, default=0.5, help="XLS-R language temperature alpha (0.5 balanced, 1.0 proportional).")
     parser.add_argument("--singing-ratio", type=float, default=0.25, help="Global sampling share reserved for singing domains.")
+    parser.add_argument("--highpass-hz", type=float, default=0.0, help="Optional on-the-fly zero-phase Butterworth high-pass cutoff in Hz (0 = auto from manifest).")
+    parser.add_argument("--sub-f0-weight", type=float, default=1.5, help="Sub-fundamental noise penalty weight on voiced singing frames (f0 > 220 Hz).")
+    parser.add_argument("--no-keep-milestones", action="store_true", help="Do not keep per-milestone <prefix>_<step>k.pth snapshots.")
     args = parser.parse_args(argv)
 
     torch.set_float32_matmul_precision("high")
@@ -403,6 +439,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     params_d = sum(p.numel() for p in net_d.parameters()) / 1e6
     print(f"[HSVC-Pretrain] Params G={params_g:.2f}M, D={params_d:.2f}M | Speakers={manifest['num_speakers']}", flush=True)
 
+    eff_hp_hz = float(args.highpass_hz) if float(args.highpass_hz) > 0.0 else float(manifest.get("highpass_hz", 0.0))
     ds = PretrainHSVCDataset(
         manifest["train"],
         args.feat_dir,
@@ -412,10 +449,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         crop_frames=tcfg["crop_frames"],
         silence_aug_prob=tcfg["silence_aug_prob"],
         gain_aug_db=4.0,
+        highpass_hz=eff_hp_hz,
     )
     if len(ds) == 0:
         raise RuntimeError(f"No matching .npz feature files found in {args.feat_dir} for manifest {args.manifest}")
-    print(f"[HSVC-Pretrain] Cached training clips: {len(ds):,}", flush=True)
+    print(f"[HSVC-Pretrain] Cached training clips: {len(ds):,} (highpass_hz={eff_hp_hz:.1f}, sub_f0_w={args.sub_f0_weight:.2f})", flush=True)
 
     weights, eff_lang_pct, dom_counts = compute_xlsr_sampling_weights(
         ds.items,
@@ -595,6 +633,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                     + 3.0 * losses["rms"]
                     + 35.0 * losses["silence"]
                 )
+                if float(args.sub_f0_weight) > 0.0 and step >= 5000:
+                    sub_f0_w = float(args.sub_f0_weight) * min(1.0, (step - 5000) / 5000.0)
+                    loss_spec = loss_spec + sub_f0_w * compute_sub_f0_noise_loss(
+                        y_hat, wave, f0, energy_db, mcfg.sample_rate, mcfg.hop_in
+                    )
                 grl_ramp = min(1.0, step / 4000.0)
                 grl_lam = args.grl_lambda * grl_ramp
                 u_logits = spk_adv(z_content.float(), active_mask, lambd=grl_lam)
@@ -774,6 +817,12 @@ def main(argv: Optional[List[str]] = None) -> None:
 
                 if step % args.save_every == 0 or step == args.steps:
                     ema_g.export_package(os.path.join(args.out_dir, f"{args.export_prefix}.pth"), speaker_map=manifest["speaker_to_id"])
+                    if not args.no_keep_milestones:
+                        tag = f"{step // 1000}k" if step % 1000 == 0 else str(step)
+                        ema_g.export_package(
+                            os.path.join(args.out_dir, f"{args.export_prefix}_{tag}.pth"),
+                            speaker_map=manifest["speaker_to_id"],
+                        )
                     ema_g.export_package(
                         os.path.join(args.out_dir, f"{args.export_prefix}_fp16.pth"),
                         speaker_map=manifest["speaker_to_id"],

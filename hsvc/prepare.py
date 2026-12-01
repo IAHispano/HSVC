@@ -549,12 +549,14 @@ def _discover_audio_files(
     single_speaker_name: Optional[str] = None,
     default_domain: str = "speech_custom",
     default_lang: str = "en",
+    holdout_speakers: Optional[Sequence[str]] = None,
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     """Discover audio files across flat, 2-level speaker, or 3-level domain layouts."""
     root = os.path.abspath(dataset_dir)
     if not os.path.isdir(root):
         raise FileNotFoundError(f"Dataset directory does not exist: '{root}'")
 
+    holdout_set = {str(s).strip() for s in (holdout_speakers or []) if str(s).strip()}
     audio_files = sorted(
         p
         for p in glob.glob(os.path.join(root, "**", "*"), recursive=True)
@@ -587,18 +589,31 @@ def _discover_audio_files(
             speaker = "speaker_0"
             explicit_sid = 0
 
-        if speaker not in speaker_to_id:
-            if explicit_sid is not None and explicit_sid not in speaker_to_id.values():
-                speaker_to_id[speaker] = explicit_sid
-            else:
-                speaker_to_id[speaker] = len(speaker_to_id)
+        is_holdout = bool(
+            holdout_set
+            and (
+                speaker in holdout_set
+                or (len(parts) >= 2 and parts[-2] in holdout_set)
+                or (len(parts) >= 3 and parts[1] in holdout_set)
+            )
+        )
+        if is_holdout:
+            sid_val = -1
+        else:
+            if speaker not in speaker_to_id:
+                if explicit_sid is not None and explicit_sid not in speaker_to_id.values():
+                    speaker_to_id[speaker] = explicit_sid
+                else:
+                    speaker_to_id[speaker] = len(speaker_to_id)
+            sid_val = int(speaker_to_id[speaker])
 
         entries.append(
             {
                 "src_path": os.path.abspath(path),
                 "rel": rel,
                 "speaker": speaker,
-                "sid": int(speaker_to_id[speaker]),
+                "sid": sid_val,
+                "is_holdout": is_holdout,
                 "domain": domain,
                 "lang": _infer_lang_from_domain(domain, default_lang=default_lang),
             }
@@ -988,6 +1003,7 @@ def prepare_dataset_hsvc(
     workers: int = 4,
     macro_batch_clips: int = 256,
     single_speaker_name: Optional[str] = None,
+    holdout_speakers: Optional[Sequence[str]] = None,
     exp_dir: Optional[str] = None,
     audio_format: str = "flac",
     overwrite: bool = False,
@@ -1034,6 +1050,7 @@ def prepare_dataset_hsvc(
     source_entries, speaker_to_id = _discover_audio_files(
         dataset_dir=dataset_dir,
         single_speaker_name=single_speaker_name,
+        holdout_speakers=holdout_speakers,
     )
 
     def _log(msg: str) -> None:
@@ -1194,6 +1211,7 @@ def prepare_dataset_hsvc(
                 "duration": qa["duration_sec"],
                 "quality_score": q_score,
                 "n_frames": int(n_frames),
+                "_is_holdout": bool(entry.get("is_holdout", False)),
                 "_feat_path": feat_p,
                 "_need_extract": need_extract,
             }
@@ -1295,6 +1313,7 @@ def prepare_dataset_hsvc(
 
     # Streaming macro-batch execution: bounded RAM regardless of corpus size
     manifest_train: List[Dict[str, Any]] = []
+    manifest_unseen: List[Dict[str, Any]] = []
     all_qa: List[Dict[str, float]] = []
     quarantined_counts: Dict[str, int] = {}
     skipped_files = 0
@@ -1312,19 +1331,21 @@ def prepare_dataset_hsvc(
                 quarantined_counts[k] = quarantined_counts.get(k, 0) + v
             all_qa.extend(qas)
             for r in recs:
-                manifest_train.append(
-                    {
-                        "id": r["id"],
-                        "path": r["path"],
-                        "speaker": r["speaker"],
-                        "sid": r["sid"],
-                        "domain": r["domain"],
-                        "lang": r["lang"],
-                        "style": r["style"],
-                        "duration": r["duration"],
-                        "quality_score": r["quality_score"],
-                    }
-                )
+                item_meta = {
+                    "id": r["id"],
+                    "path": r["path"],
+                    "speaker": r["speaker"],
+                    "domain": r["domain"],
+                    "lang": r["lang"],
+                    "style": r["style"],
+                    "duration": r["duration"],
+                    "quality_score": r["quality_score"],
+                }
+                if r.get("_is_holdout"):
+                    manifest_unseen.append(item_meta)
+                else:
+                    item_meta["sid"] = r["sid"]
+                    manifest_train.append(item_meta)
                 if r["_need_extract"]:
                     pending_buf.append(r)
                 if len(pending_buf) >= macro_limit:
@@ -1370,7 +1391,7 @@ def prepare_dataset_hsvc(
         "num_speakers": len(speaker_to_id),
         "speaker_to_id": speaker_to_id,
         "train": manifest_train,
-        "unseen_eval": [],
+        "unseen_eval": manifest_unseen,
         "qa": qa_summary,
     }
     with open(manifest_path, "w", encoding="utf-8") as f:
@@ -1436,6 +1457,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--workers", type=int, default=4, help="CPU worker threads for decoding and slicing.")
     parser.add_argument("--macro-batch-clips", type=int, default=256, help="Max slices held in RAM before GPU flush.")
     parser.add_argument("--single-speaker-name", type=str, default=None, help="Optional single speaker name (merges all clips to sid=0).")
+    parser.add_argument("--holdout-speakers", type=str, default="", help="Comma-separated speaker names to route into manifest['unseen_eval'].")
     parser.add_argument("--audio-format", type=str, default="flac", choices=("flac", "wav"))
     parser.add_argument("--overwrite", action="store_true", help="Rebuild prepared slices and features from scratch.")
     parser.add_argument("--cache-dir", type=str, default=None, help="Override HSVC cache directory.")
@@ -1472,6 +1494,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         workers=args.workers,
         macro_batch_clips=args.macro_batch_clips,
         single_speaker_name=args.single_speaker_name,
+        holdout_speakers=[s.strip() for s in args.holdout_speakers.split(",") if s.strip()] or None,
         exp_dir=exp_dir,
         audio_format=args.audio_format,
         overwrite=args.overwrite,
