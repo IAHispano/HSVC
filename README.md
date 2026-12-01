@@ -121,9 +121,9 @@ hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
 hsvc infer --model v2 --list-speakers
 ```
 
-Use `--reduce-artifacts` to opt into synthesis filtering for high-note buzz,
-low-frequency rumble, and high-frequency transients. The flag works with
-`--streaming` and existing HSVC checkpoints.
+HSVC controls high-note buzz, low-frequency rumble, and high-frequency transients
+in the decoder during training and conversion. This works with `--streaming` and
+existing checkpoints. Use `--no-reduce-artifacts` to compare with legacy synthesis.
 
 ### 2. Fine-Tune on Your Own Voice (`hsvc train`)
 

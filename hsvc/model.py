@@ -328,7 +328,7 @@ class HSVCGenerator(nn.Module):
         source_f0_sr: Optional[torch.Tensor] = None,
         source_noise: Optional[torch.Tensor] = None,
         *,
-        reduce_artifacts: bool = False,
+        reduce_artifacts: bool = True,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Synthesize 48 kHz waveform from bottleneck content, prosody controls, and speaker ID.
@@ -344,7 +344,7 @@ class HSVCGenerator(nn.Module):
             source_noise: Optional unit-variance white noise shared by overlapping stream windows.
             init_turns (Optional[torch.Tensor]): Initial harmonic phase [B, 1] for streaming.
             noise_scale (float): Scalar multiplier for the aperiodic noise branch (default: 1.0).
-            reduce_artifacts: Apply optional synthesis tapers for buzz and transients.
+            reduce_artifacts: Control synthesis buzz and transients (enabled by default).
             ref_timbre (Optional[Tuple[torch.Tensor, torch.Tensor]]): Optional one-shot timbre
                 override ``(global_emb [B, spk_dim], proto_values [B, num_protos, spk_dim])``.
 
@@ -465,7 +465,7 @@ class HSVCGenerator(nn.Module):
         source_f0_sr: Optional[torch.Tensor] = None,
         source_noise: Optional[torch.Tensor] = None,
         *,
-        reduce_artifacts: bool = False,
+        reduce_artifacts: bool = True,
     ):
         """
         Full forward pass from 100 Hz ContentVec and prosody controls to 48 kHz audio.
@@ -482,7 +482,7 @@ class HSVCGenerator(nn.Module):
             init_turns (Optional[torch.Tensor]): Optional initial streaming phase [B, 1].
             return_bottleneck (bool): If True, also return (z_content, end_turns).
             noise_scale (float): Aperiodic noise branch scaling factor (default: 1.0).
-            reduce_artifacts: Apply optional synthesis tapers for buzz and transients.
+            reduce_artifacts: Control synthesis buzz and transients (enabled by default).
             ref_timbre (Optional[Tuple[torch.Tensor, torch.Tensor]]): Optional one-shot timbre
                 override ``(global_emb [B, spk_dim], proto_values [B, num_protos, spk_dim])``.
 

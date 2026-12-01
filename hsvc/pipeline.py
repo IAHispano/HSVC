@@ -220,7 +220,7 @@ class HSVCPipeline:
         cleanup_stage: str = "input",
         noise_gate_db: float = -100.0,
         *,
-        reduce_artifacts: bool = False,
+        reduce_artifacts: bool = True,
     ) -> np.ndarray:
         """Convert an in-memory waveform to the target speaker at ``self.sr``."""
         work_audio = audio
@@ -289,7 +289,7 @@ class HSVCPipeline:
         noise_gate_db: float = -100.0,
         subtype: str = "PCM_16",
         *,
-        reduce_artifacts: bool = False,
+        reduce_artifacts: bool = True,
     ) -> str:
         """Convert an audio file on disk and write the converted waveform to ``output_path``."""
         wav, sr = sf.read(input_path, dtype="float32")

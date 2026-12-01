@@ -65,7 +65,7 @@ class HSVCStreamer:
         noise_scale: float = 1.0,
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         *,
-        reduce_artifacts: bool = False,
+        reduce_artifacts: bool = True,
     ) -> np.ndarray:
         """
         Process a full 100 Hz feature sequence chunk-by-chunk with phase-continuous OLA.
@@ -79,7 +79,7 @@ class HSVCStreamer:
             sid (int): Target speaker ID.
             chunk_frames (int): Output chunk size in 10 ms frames (e.g., 8 = 80 ms).
             noise_scale (float): Aperiodic noise scaling factor (default: 1.0).
-            reduce_artifacts: Enable the optional synthesis tapers in each window.
+            reduce_artifacts: Control synthesis artifacts in each window (enabled by default).
 
         Returns:
             np.ndarray: Clipped 48 kHz mono waveform, shape [T * hop_in].
@@ -98,7 +98,7 @@ class HSVCStreamer:
         source_noise = f0_all.new_empty((1, 0))
         noise_start = 0
 
-        artifact_options = {"reduce_artifacts": True} if reduce_artifacts else {}
+        artifact_options = {} if reduce_artifacts else {"reduce_artifacts": False}
         out_chunks = []
         prev_tail = None
         extra_tail_frames = 1

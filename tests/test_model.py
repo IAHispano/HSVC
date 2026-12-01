@@ -177,7 +177,7 @@ def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
 
 
 @pytest.mark.parametrize("target_sr", [32000, 44100, 48000])
-def test_synthesis_tapers_are_opt_in_at_multiple_rates(target_sr):
+def test_synthesis_tapers_are_on_by_default_at_multiple_rates(target_sr):
     model = HSVCGenerator(_tiny_config(target_sr)).eval()
     inputs = _make_dummy_inputs(batch=1, frames=12)
     inputs[1].fill_(450.0)
@@ -186,7 +186,7 @@ def test_synthesis_tapers_are_opt_in_at_multiple_rates(target_sr):
         baseline = model(*inputs, source_noise=source_noise)
         disabled = model(*inputs, source_noise=source_noise, reduce_artifacts=False)
         enabled = model(*inputs, source_noise=source_noise, reduce_artifacts=True)
-    torch.testing.assert_close(baseline, disabled, atol=0, rtol=0)
+    torch.testing.assert_close(baseline, enabled, atol=0, rtol=0)
     assert torch.isfinite(enabled).all()
     assert enabled.shape == baseline.shape
-    assert not torch.equal(enabled, baseline)
+    assert not torch.equal(disabled, baseline)
