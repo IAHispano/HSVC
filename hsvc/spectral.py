@@ -11,6 +11,64 @@ import torch.nn.functional as F
 from hsvc.audio import mel_frequencies
 
 
+def stabilize_harmonic_log_envelope(
+    h_log_erb: torch.Tensor,
+    f0_100hz: torch.Tensor,
+    erb_hz: torch.Tensor,
+    med_k: int = 7,
+    margin: float = 0.85,
+) -> torch.Tensor:
+    """Suppress isolated high-frequency harmonic filter spikes at voicing boundaries and mid-vowel.
+
+    Neural harmonic filter heads are unsupervised on unvoiced frames and can emit isolated
+    1..3 frame (+20..50 dB) high-frequency log-gain spikes that leak through the 20 ms STFT
+    window as sharp clicks. This routine caps non-interior boundary/unvoiced frames to the
+    nearby interior voiced ceiling, soft-limits isolated >1.6 kHz upward outliers relative
+    to a short temporal median, and damps residual gain on pure unvoiced frames.
+    """
+    B, C, E, T_stft = h_log_erb.shape
+    if T_stft < med_k:
+        return h_log_erb
+
+    voiced_100 = (f0_100hz > 1.0).float()
+    v_pad = F.pad(voiced_100.unsqueeze(1), (2, 2), mode="replicate")
+    interior_100 = (F.avg_pool1d(v_pad, kernel_size=5, stride=1) > (1.0 - 1e-4)).squeeze(1)
+    interior_stft = F.interpolate(interior_100.float().unsqueeze(1), size=T_stft, mode="nearest") > 0.5
+
+    # Local interior voiced ceiling over +/-30 ms (radius=6 at 200 Hz, streaming-safe).
+    r = 6
+    masked = torch.where(interior_stft.unsqueeze(1), h_log_erb, torch.full_like(h_log_erb, -12.0))
+    flat = masked.reshape(B * C * E, 1, T_stft)
+    local_ceil = F.max_pool1d(F.pad(flat, (r, r), mode="replicate"), kernel_size=2 * r + 1, stride=1).view(
+        B, C, E, T_stft
+    )
+    has_int = (
+        F.max_pool1d(F.pad(interior_stft.float(), (r, r), mode="replicate"), kernel_size=2 * r + 1, stride=1) > 0.5
+    )
+
+    hf_w = ((erb_hz.to(device=h_log_erb.device, dtype=h_log_erb.dtype) - 1600.0) / 1400.0).clamp(0.0, 1.0)
+    hf_w = hf_w.view(1, 1, E, 1)
+    # Strictly cap >1.6 kHz boundary frames (+0.25 above nearby interior voiced ceiling) while
+    # keeping low-frequency onset/offset vocal energy intact (+1.5 margin below 1.6 kHz).
+    fallback_cap = torch.where(hf_w > 0.5, torch.full_like(h_log_erb, -2.5), h_log_erb)
+    boundary_cap = torch.where(has_int.unsqueeze(1), local_ceil + 0.25 + 1.5 * (1.0 - hf_w), fallback_cap)
+    h_stab = torch.where(interior_stft.unsqueeze(1), h_log_erb, torch.minimum(h_log_erb, boundary_cap))
+
+    # Soft-cap isolated 1..3 frame upward >1.6 kHz spikes above a 35 ms (7-frame) temporal median.
+    half = med_k // 2
+    pad_t = F.pad(h_stab, (half, half, 0, 0), mode="replicate")
+    med = pad_t.unfold(-1, med_k, 1).median(dim=-1).values
+    excess = (h_stab - (med + margin)).clamp_min(0.0)
+    capped_excess = 0.3 * torch.tanh(excess / 0.3)
+    h_stab = h_stab - hf_w * (excess - capped_excess)
+
+    # Gently damp residual high-frequency harmonic filter gain on pure unvoiced frames so
+    # 20 ms STFT overlap stays click-free without notching low-band syllable onsets/offsets.
+    v_stft = F.interpolate(voiced_100.unsqueeze(1), size=T_stft, mode="linear", align_corners=False)
+    unv_damp = (v_stft / 0.25).clamp(0.15, 1.0).log().unsqueeze(1)
+    return h_stab + hf_w * unv_damp
+
+
 def synthesis_artifact_gains(
     f0: torch.Tensor,
     confidence: torch.Tensor,
@@ -34,12 +92,15 @@ def synthesis_artifact_gains(
     boundary = F.interpolate(boundary, size=frames, mode="linear", align_corners=False)
     harmonic_gain = 1 - 0.95 * boundary * ((frequency - 5000) / 4000).clamp(0, 1)
 
-    # The noise branch can synthesize subharmonic buzz with pitch far above
-    # the training register. Preserve its midband gain on unvoiced frames.
+    # The noise branch can synthesize subharmonic buzz below F0 across both high
+    # and mid/low vocal registers. Preserve its midband gain on unvoiced frames.
     pitch = on_grid(f0)
     vuv = on_grid(confidence).clamp(0, 1)
     below_pitch = ((0.95 - frequency / pitch.clamp_min(1)) / 0.23).clamp(0, 1)
     high_pitch = ((pitch - 250) / 80).clamp(0, 1)
+    below_pitch_low = ((0.80 - frequency / pitch.clamp_min(1)) / 0.18).clamp(0, 1)
+    mid_pitch = ((pitch - 90) / 50).clamp(0, 1)
+    sub_f0_att = torch.maximum(below_pitch * high_pitch * vuv, 0.85 * below_pitch_low * mid_pitch * vuv)
     voiced_mix = ((pitch - 200) / 140).clamp(0, 1) * (vuv / 0.65).clamp(0, 1)
     # Taper the voiced attenuation from 1.8 to 4.4 kHz.
     voiced_band = ((4400 - frequency) / 2600).clamp(0, 1)
@@ -50,7 +111,7 @@ def synthesis_artifact_gains(
     noise_gain = (
         rumble_taper * nyquist_taper
         * (1 - 0.9 * voiced_mix * voiced_band)
-        * (1 - below_pitch * high_pitch * vuv)
+        * (1 - sub_f0_att)
         * (1 - 0.8 * unvoiced * unvoiced_low_band)
     )
     return harmonic_gain, noise_gain

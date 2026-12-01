@@ -143,7 +143,13 @@ def compute_energy_100hz_torch(
     if hf_spec.shape[-1] < n_frames:
         hf_spec = F.pad(hf_spec, (0, n_frames - hf_spec.shape[-1]), mode="replicate")
     scale = float(n_fft) / 2.0
-    hf_rms = torch.sqrt((hf_spec / scale).pow(2).mean(dim=1) + 1e-12)
+    # Normalize >3 kHz power to the 48 kHz reference STFT grid (n_fft=1024, win=960, 449 bins)
+    # so 16k/24k/32k/40k/44.1k inputs match 48k hf_energy_db calibration without narrowband bias.
+    # At 48 kHz this simplifies identically to mean((hf_spec / scale)^2).
+    win_norm = (float(win_stft) / float(n_fft)) / (960.0 / 1024.0)
+    bw_ratio = (float(sr) / float(n_fft)) / (48000.0 / 1024.0)
+    hf_power = (hf_spec / scale).pow(2).sum(dim=1) * bw_ratio / (449.0 * (win_norm * win_norm))
+    hf_rms = torch.sqrt(hf_power + 1e-12)
     hf_energy_db = 20.0 * torch.log10(hf_rms.clamp_min(1e-6))
     return energy_db, hf_energy_db
 
@@ -156,14 +162,20 @@ def clean_hsvc_controls(
     hf_energy_db: torch.Tensor,
     min_voiced_frames: int = 3,
     calibrate_quiet: bool = True,
+    max_gap_frames: int = 2,
+    active_peak_db: Optional[float] = None,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-    """Clean 100 Hz HSVC control curves to eliminate noise-floor F0 thumps, clicks, and gate chatter.
+    """Clean 100 Hz HSVC control curves to eliminate noise-floor F0 thumps, clicks, and voicing cutouts.
 
-    1. Gently lifts severely quiet recordings (p98 in [-68, -26] dBFS with >12 dB vocal dynamic range)
-       so active speech/singing clears HSVC's -64 dBFS silence gate without boosting flat static noise.
-    2. Suppresses spurious F0/VUV detections on background room tone, mic rumble, and faint stem bleed
-       (below ``clamp(p98 - 34 dB, -58, -42)`` dBFS, or low-confidence RMVPE salience near the floor).
-    3. Removes isolated 1..2 frame (<= 20 ms) voiced F0 blips that otherwise fire short glottal thumps.
+    1. Noise-floor-aware quiet calibration: lifts severely quiet recordings (p98 in [-68, -26] dBFS
+       with >12 dB vocal dynamic range) above HSVC's -64 dBFS silence gate without amplifying
+       background room tone (p10 > -70 dBFS) into hiss.
+    2. Hysteresis voicing floor: suppresses spurious F0/VUV hallucinations in background noise
+       (below ``clamp(peak - 34 dB, -58, -42)`` dBFS) while preserving smooth pitch-continuous
+       voiced decay tails so syllables fade naturally instead of snapping off into clicks.
+    3. Morphological opening: removes isolated 1..2 frame (<= 20 ms) voiced F0 blips.
+    4. Micro-dropout bridging: smoothly log-interpolates isolated 1..2 frame (10..20 ms) unvoiced
+       pitch glitches inside continuous voiced notes when pitch and energy stay consistent.
 
     Returns:
         Tuple[f0, vuv_conf, energy_db, hf_energy_db, voice_floor_db]
@@ -172,28 +184,47 @@ def clean_hsvc_controls(
     vuv = vuv_conf.float().clamp(0.0, 1.0).clone()
     e_db = energy_db.float().clone()
     hf_db = hf_energy_db.float().clone()
-    T = f0.shape[-1]
+    B, T = f0.shape
 
     if calibrate_quiet and T >= 16:
         p98 = torch.quantile(e_db, 0.98, dim=-1, keepdim=True)
         p10 = torch.quantile(e_db, 0.10, dim=-1, keepdim=True)
         quiet_voice = (p98 < -26.0) & (p98 > -68.0) & ((p98 - p10) > 12.0)
         gain_db = torch.where(quiet_voice, (-18.0 - p98).clamp(0.0, 42.0), torch.zeros_like(p98))
-        e_db = e_db + gain_db
-        hf_db = hf_db + gain_db
+        has_room_noise = p10 > -70.0
+        above_floor = torch.sigmoid((e_db - (p10 + 6.0)) / 3.5)
+        frame_gain = torch.where(has_room_noise, gain_db * above_floor, gain_db)
+        e_db = e_db + frame_gain
+        hf_db = hf_db + frame_gain
 
-    if T >= 8:
+    if active_peak_db is not None:
+        active_peak = torch.full((B, 1), float(active_peak_db), device=e_db.device, dtype=e_db.dtype)
+    elif T >= 8:
         active_peak = torch.quantile(e_db, 0.98, dim=-1, keepdim=True)
     else:
         active_peak = e_db.amax(dim=-1, keepdim=True)
     voice_floor_db = (active_peak - 34.0).clamp(min=-58.0, max=-42.0)
 
-    # Gate out spurious F0 hallucinations in background room noise / faint bleed
+    # Gate out spurious F0 hallucinations in background room noise while preserving smooth voiced tails
+    voiced_raw = f0 > 1.0
     low_e = e_db < voice_floor_db
     weak_near_floor = (e_db < (voice_floor_db + 8.0)) & (vuv < 0.20)
-    suppress = low_e | weak_near_floor
-    f0 = torch.where(suppress, torch.zeros_like(f0), f0)
-    vuv = torch.where(suppress, torch.zeros_like(vuv), vuv)
+    strong_voiced = voiced_raw & ~(low_e | weak_near_floor)
+
+    tail_floor_db = (voice_floor_db - 8.0).clamp(min=-58.0)
+    cand_tail = voiced_raw & (e_db >= tail_floor_db) & (vuv >= 0.08)
+    keep_voiced = strong_voiced.clone()
+
+    if T > 1:
+        log_f0 = torch.log2(f0.clamp_min(1.0))
+        step_ok = (log_f0[:, 1:] - log_f0[:, :-1]).abs() <= (2.5 / 12.0)
+        for _ in range(4):
+            fwd = F.pad(keep_voiced[:, :-1] & step_ok, (1, 0), value=False)
+            bwd = F.pad(keep_voiced[:, 1:] & step_ok, (0, 1), value=False)
+            keep_voiced = keep_voiced | (cand_tail & (fwd | bwd))
+
+    f0 = torch.where(keep_voiced, f0, torch.zeros_like(f0))
+    vuv = torch.where(keep_voiced, vuv, torch.zeros_like(vuv))
 
     # Morphological opening: remove isolated <= (min_voiced_frames - 1) frame voiced F0 blips
     k = int(min_voiced_frames)
@@ -203,6 +234,51 @@ def clean_hsvc_controls(
         keep = F.max_pool1d(F.pad(runs, (k - 1, k - 1)), kernel_size=k, stride=1).squeeze(1) > 0.5
         f0 = torch.where(keep, f0, torch.zeros_like(f0))
         vuv = torch.where(keep, vuv, torch.zeros_like(vuv))
+
+    # Bridge isolated 1..max_gap_frames (10..20 ms) unvoiced dropouts inside continuous voiced notes
+    # when flanking pitches match smoothly and energy does not plunge into a stop closure.
+    gap_limit = int(max_gap_frames)
+    if gap_limit >= 1 and T >= gap_limit + 2:
+        for b in range(B):
+            vb = (f0[b] > 1.0).cpu().numpy()
+            f0_np = f0[b].cpu().numpy()
+            vuv_np = vuv[b].cpu().numpy()
+            e_np = e_db[b].cpu().numpy()
+            tf_b = float(tail_floor_db[b, 0])
+            changed = False
+            i = 0
+            while i < T:
+                if not vb[i]:
+                    j = i
+                    while j < T and not vb[j]:
+                        j += 1
+                    gap = j - i
+                    if 1 <= gap <= gap_limit and i > 0 and j < T:
+                        f_l, f_r = float(f0_np[i - 1]), float(f0_np[j])
+                        vl, vr = float(vuv_np[i - 1]), float(vuv_np[j])
+                        semitones = abs(12.0 * math.log2(max(f_r, 1.0) / max(f_l, 1.0)))
+                        edge_e = min(float(e_np[i - 1]), float(e_np[j]))
+                        min_gap_e = float(np.min(e_np[i:j]))
+                        if (
+                            min(vl, vr) >= 0.20
+                            and semitones <= 3.0
+                            and (edge_e - min_gap_e) <= 8.0
+                            and min_gap_e >= tf_b
+                        ):
+                            lf_l, lf_r = math.log2(f_l), math.log2(f_r)
+                            for g in range(gap):
+                                alpha = (g + 1.0) / (gap + 1.0)
+                                f0_np[i + g] = 2.0 ** (lf_l * (1.0 - alpha) + lf_r * alpha)
+                                vuv_np[i + g] = max(
+                                    float(vuv_np[i + g]), 0.65 * (vl * (1.0 - alpha) + vr * alpha)
+                                )
+                            changed = True
+                    i = j
+                else:
+                    i += 1
+            if changed:
+                f0[b] = torch.from_numpy(f0_np).to(f0.device)
+                vuv[b] = torch.from_numpy(vuv_np).to(vuv.device)
 
     return f0, vuv, e_db, hf_db, voice_floor_db
 

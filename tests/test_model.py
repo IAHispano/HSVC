@@ -234,3 +234,52 @@ def test_synthesis_tapers_are_on_by_default_at_multiple_rates(target_sr):
     assert torch.isfinite(enabled).all()
     assert enabled.shape == baseline.shape
     assert not torch.equal(disabled, baseline)
+
+
+def test_stabilize_harmonic_envelope_suppresses_boundary_and_midvowel_spikes():
+    from hsvc.audio import mel_frequencies
+    from hsvc.spectral import stabilize_harmonic_log_envelope
+
+    E, T_100 = 64, 20
+    T_stft = 2 * T_100 + 1
+    erb_hz = torch.from_numpy(mel_frequencies(n_mels=E, fmin=0.0, fmax=24000.0).astype(np.float32))
+    f0 = torch.tensor([[200.0] * 12 + [0.0] * 8])
+    h_log = torch.full((1, 2, E, T_stft), -5.0)
+    # Inject a +5.5 neper (+48 dB) mid-vowel 1-frame spike on ch0 high bands
+    h_log[0, 0, 40:, 10] = 0.5
+    # Inject a +5.5 neper (+48 dB) voicing-offset spike right at the boundary
+    h_log[0, 0, 40:, 24] = 0.5
+
+    stab = stabilize_harmonic_log_envelope(h_log, f0, erb_hz)
+    # Interior smooth frames stay untouched
+    torch.testing.assert_close(stab[0, 0, :, 6], h_log[0, 0, :, 6])
+    # Both spikes are strongly suppressed (at least 3.5 nepers / 30 dB lower)
+    assert float(stab[0, 0, 50, 10]) < -3.5
+    assert float(stab[0, 0, 50, 24]) < -4.0
+
+
+def test_shifted_harmonic_synthesis_polar_avoids_phase_cancellation():
+    model = HSVCGenerator(_tiny_config(48000)).eval()
+    samples = 4800
+    phase = (2 * torch.pi * 400 / 48000) * torch.arange(samples)
+    excitation = torch.stack((phase.sin(), torch.zeros(samples)))[None]
+    spectrum = model._stft(excitation.flatten(0, 1)).unsqueeze(0)
+    # Alternating +1 and -1 complex filter across adjacent frames would cancel to 0 under Cartesian lerp!
+    T_stft = spectrum.shape[-1]
+    signs = torch.where(torch.arange(T_stft) % 2 == 0, 1.0, -1.0).view(1, 1, 1, T_stft)
+    response = torch.complex(signs, torch.zeros_like(signs)).expand_as(spectrum)
+    shifted = model._shifted_harmonic_synthesis(excitation, response)
+    assert float(shifted.abs().max()) > 0.5
+
+
+def test_low_mid_pitch_sub_f0_attenuation():
+    from hsvc.spectral import synthesis_artifact_gains
+
+    f0 = torch.tensor([[160.0] * 4])
+    confidence = torch.tensor([[0.9] * 4])
+    frequency = torch.tensor([80.0, 160.0, 500.0])[None, :, None]
+    _, noise = synthesis_artifact_gains(f0, confidence, frequency, 4, 24000.0)
+    # Below 0.8*F0 (80 Hz < 128 Hz) is strongly attenuated; F0 and above remain preserved
+    assert float(noise[0, 0, 2]) < 0.25
+    assert float(noise[0, 1, 2]) > 0.95
+    assert float(noise[0, 2, 2]) > 0.95

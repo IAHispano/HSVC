@@ -5,6 +5,7 @@ import torch
 
 from hsvc.audio import (
     apply_soft_noise_gate,
+    clean_hsvc_controls,
     compute_energy_100hz_torch,
     mel_filterbank,
     mel_frequencies,
@@ -73,3 +74,69 @@ def test_soft_noise_gate_attenuates_quiet_floor_and_preserves_speech():
     # Loud region preserved closely, quiet region attenuated substantially (>15 dB)
     assert abs(20.0 * np.log10(loud_out_rms / loud_in_rms)) < 0.5
     assert 20.0 * np.log10(quiet_out_rms / quiet_in_rms) < -15.0
+
+
+def test_compute_energy_100hz_hf_consistent_across_sample_rates():
+    # A 5 kHz tone sits inside the >3 kHz band for 16k, 32k, 44.1k, and 48k.
+    n_frames = 40
+    hf_vals = {}
+    for sr in (16000, 32000, 44100, 48000):
+        t = np.arange(n_frames * (sr // 100), dtype=np.float32) / sr
+        tone = torch.from_numpy(0.25 * np.sin(2 * np.pi * 5000.0 * t))
+        _, hf = compute_energy_100hz_torch(tone, sr, n_frames)
+        hf_vals[sr] = float(hf[0, 5:-5].median())
+    for sr in (16000, 32000, 44100):
+        assert abs(hf_vals[sr] - hf_vals[48000]) < 0.5, f"HF bias at {sr} Hz: {hf_vals}"
+
+
+def test_clean_hsvc_controls_bridges_micro_dropouts_and_preserves_tails():
+    T = 40
+    f0 = torch.full((1, T), 180.0)
+    vuv = torch.full((1, T), 0.75)
+    e_db = torch.full((1, T), -18.0)
+    hf_db = torch.full((1, T), -32.0)
+
+    # 1. Isolated 2-frame voicing glitch mid-vowel with steady energy should be bridged
+    f0[0, 12:14] = 0.0
+    vuv[0, 12:14] = 0.02
+
+    # 2. Voiceless stop closure (energy plunges 20 dB) must NOT be bridged
+    f0[0, 22:24] = 0.0
+    vuv[0, 22:24] = 0.01
+    e_db[0, 22:24] = -40.0
+
+    # 3. Smooth decaying tail below main floor (-46 dB, vuv=0.15) should stay voiced
+    e_db[0, 30:33] = torch.tensor([-44.0, -47.0, -49.0])
+    vuv[0, 30:33] = torch.tensor([0.16, 0.14, 0.11])
+    f0[0, 30:33] = torch.tensor([176.0, 173.0, 170.0])
+
+    # 4. Isolated 2-frame noise-floor hallucination in silence must still be removed
+    e_db[0, 34:] = -70.0
+    f0[0, 34:] = 0.0
+    vuv[0, 34:] = 0.0
+    f0[0, 36:38] = 250.0
+    vuv[0, 36:38] = 0.4
+
+    f0_c, vuv_c, _, _, _ = clean_hsvc_controls(f0, vuv, e_db, hf_db)
+    assert float(f0_c[0, 12]) > 170.0 and float(f0_c[0, 13]) > 170.0
+    assert float(vuv_c[0, 12]) > 0.3
+    assert float(f0_c[0, 22]) == 0.0 and float(f0_c[0, 23]) == 0.0
+    assert float(f0_c[0, 30]) > 160.0 and float(f0_c[0, 32]) > 160.0
+    assert float(f0_c[0, 36]) == 0.0 and float(f0_c[0, 37]) == 0.0
+
+
+def test_clean_hsvc_controls_quiet_calibration_preserves_room_noise_floor():
+    T = 50
+    f0 = torch.zeros((1, T))
+    vuv = torch.zeros((1, T))
+    # Quiet speech (-34 dBFS) with -50 dBFS room noise floor
+    e_db = torch.full((1, T), -50.0)
+    e_db[0, 10:35] = -34.0
+    f0[0, 10:35] = 200.0
+    vuv[0, 10:35] = 0.8
+    hf_db = e_db - 10.0
+
+    _, _, e_c, _, _ = clean_hsvc_controls(f0, vuv, e_db, hf_db, calibrate_quiet=True)
+    # Active quiet speech is lifted near -18 dBFS, while room noise stays near -50 dBFS (not lifted +16 dB!)
+    assert float(e_c[0, 20]) > -22.0
+    assert float(e_c[0, 2]) < -46.0

@@ -16,6 +16,7 @@ from hsvc.spectral import (
     NeuralTimbreBank,
     StreamingConvNeXtFiLMBlock,
     build_erb_interpolation_matrix,
+    stabilize_harmonic_log_envelope,
     synthesis_artifact_gains,
     taper_excess_upper_noise,
 )
@@ -197,6 +198,10 @@ class HSVCGenerator(nn.Module):
         )
         self.register_buffer("W_erb", W_erb_ref[:, : self.n_bins_dec].contiguous(), persistent=False)
         self.register_buffer("W_minphase", W_phase_ref[:, : self.n_bins_dec].contiguous(), persistent=False)
+        erb_out_hz = torch.from_numpy(
+            mel_frequencies(n_mels=c.n_erb_bands, fmin=0.0, fmax=c.ref_sample_rate / 2.0).astype(np.float32)
+        )
+        self.register_buffer("erb_out_hz", erb_out_hz, persistent=False)
 
         # 7. Frequency-coordinate-aware 2D spectral refinement backbone (calibrated to ref_sample_rate)
         erb_hz = mel_frequencies(n_mels=c.erb_2d_bins, fmin=0.0, fmax=c.ref_sample_rate / 2.0).astype(
@@ -308,7 +313,7 @@ class HSVCGenerator(nn.Module):
     def _shifted_harmonic_synthesis(
         self, excitation: torch.Tensor, response: torch.Tensor
     ) -> torch.Tensor:
-        """Filter the excitation on a second grid offset by half a decoder hop."""
+        """Filter the excitation on a second grid offset by half a decoder hop using polar interpolation."""
         batch, channels, samples = excitation.shape
         hop = self.config.hop_dec
         offset = hop // 2
@@ -317,7 +322,15 @@ class HSVCGenerator(nn.Module):
         shifted = self._stft(padded.reshape(batch * channels, -1))
         shifted = shifted.reshape(batch, channels, self.n_bins_dec, -1)
 
-        between = response[..., 1:].lerp(response[..., :-1], fraction)
+        # Polar magnitude + shortest-arc unwrapped phase interpolation avoids
+        # Cartesian phasor cancellation when filter phase varies rapidly.
+        mag = response.abs()
+        ph = response.angle()
+        mag_between = mag[..., 1:].lerp(mag[..., :-1], fraction)
+        dph = torch.remainder(ph[..., :-1] - ph[..., 1:] + math.pi, 2.0 * math.pi) - math.pi
+        ph_between = ph[..., 1:] + fraction * dph
+        between = torch.polar(mag_between, ph_between)
+
         shifted_response = torch.cat((response[..., :1], between), dim=-1)
         if shifted.shape[-1] > response.shape[-1]:
             shifted_response = torch.cat((shifted_response, response[..., -1:]), dim=-1)
@@ -428,6 +441,8 @@ class HSVCGenerator(nn.Module):
             g_sil_stft = F.interpolate(g_sil.unsqueeze(1).float(), size=T_stft, mode="linear", align_corners=False)
 
             h_log_erb = params_erb[:, 0:2].clamp(-12.0, 4.5)
+            if reduce_artifacts:
+                h_log_erb = stabilize_harmonic_log_envelope(h_log_erb, f0_100hz, self.erb_out_hz)
             h_dph_erb = torch.tanh(params_erb[:, 2:4]) * math.pi
             h_log_lin = torch.einsum("bcet,ef->bcft", h_log_erb, self.W_erb)
             h_ph_lin = (
