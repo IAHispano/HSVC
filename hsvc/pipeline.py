@@ -219,6 +219,8 @@ class HSVCPipeline:
         cleanup_strength: float = 12.0,
         cleanup_stage: str = "input",
         noise_gate_db: float = -100.0,
+        *,
+        reduce_artifacts: bool = False,
     ) -> np.ndarray:
         """Convert an in-memory waveform to the target speaker at ``self.sr``."""
         work_audio = audio
@@ -250,6 +252,7 @@ class HSVCPipeline:
                 chunk_frames=eff_chunk,
                 noise_scale=noise_scale,
                 ref_timbre=ref_timbre,
+                reduce_artifacts=reduce_artifacts,
             )
         else:
             c_t = torch.from_numpy(content).unsqueeze(0).to(self.device)
@@ -259,7 +262,8 @@ class HSVCPipeline:
             hf_t = torch.from_numpy(hf_energy_db).unsqueeze(0).to(self.device)
             sid_t = torch.tensor([sid], dtype=torch.long, device=self.device)
             out = self.model(
-                c_t, f0_t, vc_t, e_t, hf_t, sid_t, noise_scale=noise_scale, ref_timbre=ref_timbre
+                c_t, f0_t, vc_t, e_t, hf_t, sid_t,
+                noise_scale=noise_scale, ref_timbre=ref_timbre, reduce_artifacts=reduce_artifacts,
             )[0, 0].cpu().float().numpy()
 
         if cleanup_mode != "off" and cleanup_stage in ("output", "both"):
@@ -284,6 +288,8 @@ class HSVCPipeline:
         cleanup_stage: str = "input",
         noise_gate_db: float = -100.0,
         subtype: str = "PCM_16",
+        *,
+        reduce_artifacts: bool = False,
     ) -> str:
         """Convert an audio file on disk and write the converted waveform to ``output_path``."""
         wav, sr = sf.read(input_path, dtype="float32")
@@ -301,6 +307,7 @@ class HSVCPipeline:
             cleanup_strength=cleanup_strength,
             cleanup_stage=cleanup_stage,
             noise_gate_db=noise_gate_db,
+            reduce_artifacts=reduce_artifacts,
         )
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         sf.write(output_path, out, self.sr, subtype=subtype)

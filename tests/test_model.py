@@ -126,3 +126,37 @@ def test_reference_encoder_one_shot_integration(tmp_path):
     g2, p2 = enc2.encode_audio(ref_wav, 48000)
     assert torch.allclose(global_emb, g2, atol=1e-5)
     assert torch.allclose(proto_vals, p2, atol=1e-5)
+
+
+def test_synthesis_tapers_preserve_unvoiced_midband_and_lower_harmonics():
+    from hsvc.spectral import synthesis_artifact_gains
+
+    f0 = torch.tensor([[0.0, 0.0, 0.0, 400.0, 400.0, 400.0, 400.0, 400.0]])
+    confidence = torch.tensor([[0.0, 0.0, 0.0, 0.1, 0.9, 0.9, 0.9, 0.9]])
+    nyquist = 24000.0
+    frequency = torch.tensor([40.0, 200.0, 8000.0, 12000.0, nyquist])[None, :, None]
+    harmonic, noise = synthesis_artifact_gains(f0, confidence, frequency, 8, nyquist)
+    assert harmonic[0, 0, 3] == 1
+    assert harmonic[0, 3, 3] < 0.1
+    assert harmonic[0, 3, -1] == 1
+    assert noise[0, 0, -1] == 0
+    assert noise[0, 2, 0] == 1
+    assert noise[0, 2, -1] < 0.11
+    assert noise[0, 1, -1] < 0.02
+    assert noise[0, -1, -1] == 0
+
+
+@pytest.mark.parametrize("target_sr", [32000, 44100, 48000])
+def test_synthesis_tapers_are_opt_in_at_multiple_rates(target_sr):
+    model = HSVCGenerator(_tiny_config(target_sr)).eval()
+    inputs = _make_dummy_inputs(batch=1, frames=12)
+    inputs[1].fill_(450.0)
+    source_noise = torch.randn(1, 12 * model.config.hop_in)
+    with torch.inference_mode():
+        baseline = model(*inputs, source_noise=source_noise)
+        disabled = model(*inputs, source_noise=source_noise, reduce_artifacts=False)
+        enabled = model(*inputs, source_noise=source_noise, reduce_artifacts=True)
+    torch.testing.assert_close(baseline, disabled, atol=0, rtol=0)
+    assert torch.isfinite(enabled).all()
+    assert enabled.shape == baseline.shape
+    assert not torch.equal(enabled, baseline)

@@ -121,6 +121,10 @@ hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
 hsvc infer --model v2 --list-speakers
 ```
 
+Use `--reduce-artifacts` to opt into synthesis filtering for high-note buzz,
+low-frequency rumble, and weak voiced-onset clicks. The flag works with
+`--streaming` and existing HSVC checkpoints.
+
 ### 2. Fine-Tune on Your Own Voice (`hsvc train`)
 
 Put clean WAV/FLAC/OGG clips of your target voice in a folder and run:

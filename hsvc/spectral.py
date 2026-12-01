@@ -11,6 +11,45 @@ import torch.nn.functional as F
 from hsvc.audio import mel_frequencies
 
 
+def synthesis_artifact_gains(
+    f0: torch.Tensor,
+    confidence: torch.Tensor,
+    frequency: torch.Tensor,
+    frames: int,
+    nyquist: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Return separate harmonic-onset and aperiodic gains on the synthesis grid."""
+    def on_grid(curve):
+        return F.interpolate(
+            curve.unsqueeze(1).float(), size=frames, mode="linear", align_corners=False
+        )
+
+    # Weak voicing onsets can create a high-frequency impulse. Leave the low
+    # harmonics intact and taper only around the transition.
+    voiced = f0 > 1
+    previous = F.pad(voiced[:, :-1], (1, 0), value=True)
+    weak_onset = voiced & ~previous & (confidence < 0.2)
+    onset = F.max_pool1d(weak_onset.unsqueeze(1).float(), 5, stride=1, padding=2)
+    onset = F.interpolate(onset, size=frames, mode="linear", align_corners=False)
+    harmonic_gain = 1 - 0.95 * onset * ((frequency - 5000) / 4000).clamp(0, 1)
+
+    # The noise branch can synthesize subharmonic buzz with pitch far above
+    # the training register. Preserve its midband gain on unvoiced frames.
+    pitch = on_grid(f0)
+    vuv = on_grid(confidence).clamp(0, 1)
+    below_pitch = ((0.95 - frequency / pitch.clamp_min(1)) / 0.23).clamp(0, 1)
+    high_pitch = ((pitch - 250) / 80).clamp(0, 1)
+    voiced_mix = ((pitch - 200) / 140).clamp(0, 1) * (vuv / 0.65).clamp(0, 1)
+    rumble_taper = ((frequency - 55) / 45).clamp(0, 1)
+    nyquist_taper = ((0.99 - frequency / nyquist) / 0.065).clamp(0, 1)
+    noise_gain = (
+        rumble_taper * nyquist_taper
+        * (1 - 0.9 * voiced_mix)
+        * (1 - below_pitch * high_pitch * vuv)
+    )
+    return harmonic_gain, noise_gain
+
+
 def build_erb_interpolation_matrix(
     n_bands: int = 256, n_fft: int = 2048, win_length: int = 960, sr: int = 48000
 ) -> Tuple[torch.Tensor, torch.Tensor]:

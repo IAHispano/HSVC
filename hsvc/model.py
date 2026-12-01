@@ -16,6 +16,7 @@ from hsvc.spectral import (
     NeuralTimbreBank,
     StreamingConvNeXtFiLMBlock,
     build_erb_interpolation_matrix,
+    synthesis_artifact_gains,
 )
 
 
@@ -325,6 +326,8 @@ class HSVCGenerator(nn.Module):
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         source_f0_sr: Optional[torch.Tensor] = None,
         source_noise: Optional[torch.Tensor] = None,
+        *,
+        reduce_artifacts: bool = False,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Synthesize 48 kHz waveform from bottleneck content, prosody controls, and speaker ID.
@@ -340,6 +343,7 @@ class HSVCGenerator(nn.Module):
             source_noise: Optional unit-variance white noise shared by overlapping stream windows.
             init_turns (Optional[torch.Tensor]): Initial harmonic phase [B, 1] for streaming.
             noise_scale (float): Scalar multiplier for the aperiodic noise branch (default: 1.0).
+            reduce_artifacts: Apply the optional synthesis tapers for buzz and weak voiced onsets.
             ref_timbre (Optional[Tuple[torch.Tensor, torch.Tensor]]): Optional one-shot timbre
                 override ``(global_emb [B, spk_dim], proto_values [B, num_protos, spk_dim])``.
 
@@ -420,6 +424,15 @@ class HSVCGenerator(nn.Module):
             n_filt = torch.complex(n_mag * (n_re / n_norm), n_mag * (n_im / n_norm))
             spec_noise = (noise_stft * n_filt).sum(dim=1) * float(noise_scale)
 
+            if reduce_artifacts:
+                frequency = torch.arange(self.n_bins_dec, device=h.device, dtype=torch.float32)
+                frequency = frequency.view(1, -1, 1) * (c.sample_rate / c.n_fft_dec)
+                harmonic_gain, noise_gain = synthesis_artifact_gains(
+                    f0_100hz, vuv_conf, frequency, T_stft, c.sample_rate / 2
+                )
+                spec_harm = spec_harm * harmonic_gain
+                spec_noise = spec_noise * noise_gain
+
             if c.use_spec_res:
                 res_re = torch.einsum("bet,ef->bft", torch.tanh(params_erb[:, 13]) * 0.4, self.W_erb)
                 res_im = torch.einsum("bet,ef->bft", torch.tanh(params_erb[:, 14]) * 0.4, self.W_erb)
@@ -448,6 +461,8 @@ class HSVCGenerator(nn.Module):
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         source_f0_sr: Optional[torch.Tensor] = None,
         source_noise: Optional[torch.Tensor] = None,
+        *,
+        reduce_artifacts: bool = False,
     ):
         """
         Full forward pass from 100 Hz ContentVec and prosody controls to 48 kHz audio.
@@ -464,6 +479,7 @@ class HSVCGenerator(nn.Module):
             init_turns (Optional[torch.Tensor]): Optional initial streaming phase [B, 1].
             return_bottleneck (bool): If True, also return (z_content, end_turns).
             noise_scale (float): Aperiodic noise branch scaling factor (default: 1.0).
+            reduce_artifacts: Apply the optional synthesis tapers for buzz and weak voiced onsets.
             ref_timbre (Optional[Tuple[torch.Tensor, torch.Tensor]]): Optional one-shot timbre
                 override ``(global_emb [B, spk_dim], proto_values [B, num_protos, spk_dim])``.
 
@@ -482,6 +498,7 @@ class HSVCGenerator(nn.Module):
             source_f0_sr=source_f0_sr,
             source_noise=source_noise,
             noise_scale=noise_scale,
+            reduce_artifacts=reduce_artifacts,
             ref_timbre=ref_timbre,
         )
         if return_bottleneck:

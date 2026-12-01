@@ -121,3 +121,18 @@ def test_harmonic_source_gain_is_continuous_at_cutoff():
     turns = torch.full_like(f0, 0.001)
     waveform = bandlimited_pulse(turns, f0, torch.zeros(1), top_hz)
     torch.testing.assert_close(waveform[:, 0], waveform[:, 1], atol=1e-4, rtol=0)
+
+
+def test_streaming_artifact_control_preserves_silence():
+    model = _tiny_model()
+    streamer = HSVCStreamer(model, context_frames=12, lookahead_frames=2, device="cpu")
+    n_frames = 24
+    content = np.zeros((n_frames, 768), dtype=np.float32)
+    f0 = np.zeros(n_frames, dtype=np.float32)
+    energy = np.full(n_frames, -96.0, dtype=np.float32)
+    output = streamer.stream_full_features(
+        content, f0, f0, energy, energy, sid=0, chunk_frames=8, reduce_artifacts=True
+    )
+    assert output.shape == (n_frames * model.config.hop_in,)
+    assert np.isfinite(output).all()
+    assert np.sqrt(np.mean(output**2)) < 1e-5
