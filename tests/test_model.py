@@ -134,14 +134,15 @@ def test_synthesis_tapers_preserve_unvoiced_midband_and_lower_harmonics():
     f0 = torch.tensor([[0.0, 0.0, 0.0, 400.0, 400.0, 400.0, 400.0, 400.0]])
     confidence = torch.tensor([[0.0, 0.0, 0.0, 0.1, 0.9, 0.9, 0.9, 0.9]])
     nyquist = 24000.0
-    frequency = torch.tensor([40.0, 200.0, 8000.0, 12000.0, nyquist])[None, :, None]
+    frequency = torch.tensor([40.0, 200.0, 800.0, 8000.0, 12000.0, nyquist])[None, :, None]
     harmonic, noise = synthesis_artifact_gains(f0, confidence, frequency, 8, nyquist)
     assert harmonic[0, 0, 3] == 1
-    assert harmonic[0, 3, 3] < 0.1
-    assert harmonic[0, 3, -1] == 1
+    assert harmonic[0, 4, 3] < 0.1
+    assert harmonic[0, 4, -1] == 1
     assert noise[0, 0, -1] == 0
     assert noise[0, 2, 0] == 1
     assert noise[0, 2, -1] < 0.11
+    assert noise[0, 3, -1] == 1
     assert noise[0, 1, -1] < 0.02
     assert noise[0, -1, -1] == 0
 

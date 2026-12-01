@@ -40,11 +40,13 @@ def synthesis_artifact_gains(
     below_pitch = ((0.95 - frequency / pitch.clamp_min(1)) / 0.23).clamp(0, 1)
     high_pitch = ((pitch - 250) / 80).clamp(0, 1)
     voiced_mix = ((pitch - 200) / 140).clamp(0, 1) * (vuv / 0.65).clamp(0, 1)
+    # Taper the voiced attenuation from 1.8 to 4.4 kHz.
+    voiced_band = ((4400 - frequency) / 2600).clamp(0, 1)
     rumble_taper = ((frequency - 55) / 45).clamp(0, 1)
     nyquist_taper = ((0.99 - frequency / nyquist) / 0.065).clamp(0, 1)
     noise_gain = (
         rumble_taper * nyquist_taper
-        * (1 - 0.9 * voiced_mix)
+        * (1 - 0.9 * voiced_mix * voiced_band)
         * (1 - below_pitch * high_pitch * vuv)
     )
     return harmonic_gain, noise_gain
