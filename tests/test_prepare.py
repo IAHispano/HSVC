@@ -195,20 +195,25 @@ class TestHSVCPrepareDSP(unittest.TestCase):
         _, r_noise = compute_clip_quality_score(broken_noise)
         self.assertEqual(r_noise, "severe_noise")
 
-    def test_hybrid_pitch_fusion_suppresses_false_voicing_and_recovers_high_register(self):
-        # Frame 0: agree at 220 Hz; Frame 1: RMVPE false-voicing (Swift unvoiced); Frame 2: soprano 1350 Hz (RMVPE octave-folded to 675 Hz)
-        f0_r = np.array([220.0, 180.0, 675.0], dtype=np.float32)
-        vuv_r = np.array([0.92, 0.70, 0.85], dtype=np.float32)
-        f0_s = np.array([221.0, 0.0, 1350.0], dtype=np.float32)
-        vuv_s = np.array([0.95, 0.05, 0.90], dtype=np.float32)
+    def test_hybrid_pitch_fusion_preserves_soft_onsets_suppresses_weak_blips_and_recovers_high_register(self):
+        # Frame 0: strong agreement at 220 Hz
+        # Frame 1: weak single-model RMVPE noise blip (r_v=0.08 < 0.12, Swift unvoiced) -> suppressed
+        # Frame 2: soft voiced onset where both agree within 100 cents (r_v=0.18, s_v=0.22) -> preserved!
+        # Frame 3: soprano 1350 Hz (RMVPE octave-folded to 675 Hz) -> recovered from SwiftF0
+        f0_r = np.array([220.0, 180.0, 175.0, 675.0], dtype=np.float32)
+        vuv_r = np.array([0.92, 0.08, 0.18, 0.85], dtype=np.float32)
+        f0_s = np.array([221.0, 0.0, 176.0, 1350.0], dtype=np.float32)
+        vuv_s = np.array([0.95, 0.02, 0.22, 0.90], dtype=np.float32)
 
         f0_h, vuv_h = fuse_hybrid_pitch(f0_r, vuv_r, f0_s, vuv_s)
         self.assertGreater(float(f0_h[0]), 220.0)
         self.assertLess(float(f0_h[0]), 221.0)
         self.assertEqual(float(f0_h[1]), 0.0)
-        self.assertLess(float(vuv_h[1]), 0.42)
-        self.assertAlmostEqual(float(f0_h[2]), 1350.0, places=1)
-        self.assertGreater(float(vuv_h[2]), 0.85)
+        self.assertLess(float(vuv_h[1]), 0.12)
+        self.assertGreater(float(f0_h[2]), 175.0)
+        self.assertLess(float(f0_h[2]), 176.0)
+        self.assertAlmostEqual(float(f0_h[3]), 1350.0, places=1)
+        self.assertGreater(float(vuv_h[3]), 0.85)
 
 
 if __name__ == "__main__":

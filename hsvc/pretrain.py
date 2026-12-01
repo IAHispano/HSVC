@@ -563,7 +563,10 @@ def main(argv: Optional[List[str]] = None) -> None:
                     content_g = content
 
                 with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                    y_hat, z_content, _ = net_g(content_g, f0, vuv_conf, energy_db, hf_energy_db, sid, return_bottleneck=True)
+                    y_hat, z_content, _ = net_g(
+                        content_g, f0, vuv_conf, energy_db, hf_energy_db, sid,
+                        return_bottleneck=True, reduce_artifacts=False,
+                    )
 
                 total_s = wave.shape[-1]
                 d_start = int(np.random.randint(0, total_s - disc_samples + 1)) if total_s > disc_samples else 0
@@ -635,7 +638,10 @@ def main(argv: Optional[List[str]] = None) -> None:
                     else:
                         ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        y_swap = net_g(content_g, f0 * ratio.unsqueeze(1), vuv_conf, energy_db, hf_energy_db, tgt_sid)
+                        y_swap = net_g(
+                            content_g, f0 * ratio.unsqueeze(1), vuv_conf, energy_db, hf_energy_db, tgt_sid,
+                            reduce_artifacts=False,
+                        )
                     sc_logits_s, sc_emb_s = spk_critic(y_swap, active_mask, apply_specaug=True)
                     loss_swap_ce = F.cross_entropy(sc_logits_s, tgt_sid, label_smoothing=0.1)
                     loss_swap_cos = (1.0 - F.cosine_similarity(sc_emb_s, spk_critic.centroids[tgt_sid], dim=-1)).mean()

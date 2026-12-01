@@ -436,12 +436,16 @@ class HSVCGenerator(nn.Module):
         out_2d = F.interpolate(self.head_2d(f2d), size=(c.n_erb_bands, T_stft), mode="bilinear", align_corners=False)
         params_erb = (out_1d + out_2d).float()
 
-        # Apply harmonic and complex noise filtering in float32
+        # Apply harmonic and complex noise filtering in float32.
+        # Inference artifact tapers must NEVER run during training, otherwise the
+        # generator boosts its raw filter by +25-35 dB to invert the low-band /
+        # upper-band attenuation and explodes on breaths/pauses at inference.
+        apply_artifact_controls = bool(reduce_artifacts) and (not self.training)
         with torch.amp.autocast(device_type=h.device.type, enabled=False):
             g_sil_stft = F.interpolate(g_sil.unsqueeze(1).float(), size=T_stft, mode="linear", align_corners=False)
 
             h_log_erb = params_erb[:, 0:2].clamp(-12.0, 4.5)
-            if reduce_artifacts:
+            if apply_artifact_controls:
                 h_log_erb = stabilize_harmonic_log_envelope(h_log_erb, f0_100hz, self.erb_out_hz)
             h_dph_erb = torch.tanh(params_erb[:, 2:4]) * math.pi
             h_log_lin = torch.einsum("bcet,ef->bcft", h_log_erb, self.W_erb)
@@ -461,7 +465,7 @@ class HSVCGenerator(nn.Module):
             n_filt = torch.complex(n_mag * (n_re / n_norm), n_mag * (n_im / n_norm))
             spec_noise = (noise_stft * n_filt).sum(dim=1) * float(noise_scale)
 
-            if reduce_artifacts:
+            if apply_artifact_controls:
                 frequency = torch.arange(self.n_bins_dec, device=h.device, dtype=torch.float32)
                 frequency = frequency.view(1, -1, 1) * (c.sample_rate / c.n_fft_dec)
                 harmonic_gain, noise_gain = synthesis_artifact_gains(
@@ -487,7 +491,7 @@ class HSVCGenerator(nn.Module):
                 spec_total = (spec_harm + spec_noise) * g_sil_stft
 
             audio = self._istft(spec_total, length=samples)
-            if reduce_artifacts:
+            if apply_artifact_controls:
                 audio = audio + 0.5 * shifted_harmonic
             sil_sr = F.interpolate(g_sil.unsqueeze(1).float(), size=samples, mode="linear", align_corners=False).squeeze(1)
             audio = (torch.tanh(audio) * sil_sr).unsqueeze(1)

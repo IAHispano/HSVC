@@ -725,12 +725,13 @@ def fuse_hybrid_pitch(
     agree_cents: float = 100.0,
     voicing_thresh: float = 0.42,
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Soft-consensus RMVPE + SwiftF0 fusion (0.792 Pitch F1 on lars76/pitch-benchmark v2.1).
+    """Soft-consensus RMVPE + SwiftF0 fusion calibrated for clean onsets & noisy speech.
 
     When RMVPE and SwiftF0 agree within ``agree_cents``, fuses their log-frequencies weighted
-    by confidence and averages their voicing posteriors. When they disagree, down-weights
-    confidence (0.55 * max) to suppress noise/reverb false voicing while automatically
-    trusting SwiftF0 on high-register (>950 Hz) frames above RMVPE's ceiling.
+    by confidence and retains soft voiced onsets (``max(r_v, s_v) >= 0.08``) without dropping
+    breathy/phrase-initial frames. When they disagree, trusts SwiftF0 on high-register (>950 Hz)
+    frames above RMVPE's ceiling, preserves confident RMVPE voiced frames (``r_v >= 0.12``;
+    >5x above RMVPE's 99th-percentile unvoiced floor), and suppresses single-model noise blips.
     """
     r_f0 = f0_rmvpe.astype(np.float64)
     r_v = np.clip(vuv_rmvpe.astype(np.float32), 0.0, 1.0)
@@ -743,7 +744,7 @@ def fuse_hybrid_pitch(
     agree = both_pos & (cents <= agree_cents)
 
     # High-register (>950 Hz) where RMVPE hits its ceiling or octave-folds
-    high_swift = (s_f0 >= 950.0) & (~agree)
+    high_swift = (s_f0 >= 950.0) & (~agree) & (s_v >= voicing_thresh)
 
     w_r = np.maximum(r_v.astype(np.float64), 1e-4)
     w_s = np.maximum(s_v.astype(np.float64), 1e-4)
@@ -752,18 +753,26 @@ def fuse_hybrid_pitch(
         (w_r * np.log2(np.maximum(r_f0, 1.0)) + w_s * np.log2(np.maximum(s_f0, 1.0))) / (w_r + w_s),
     )
 
+    voiced_agree = agree & (np.maximum(r_v, s_v) >= 0.08)
+    voiced_r_only = (~agree) & (~high_swift) & (r_f0 > 1.0) & (r_v >= 0.12)
+    voiced_s_only = (~agree) & (~high_swift) & (~voiced_r_only) & (s_f0 > 1.0) & (s_v >= 0.70)
+
     cand_f0 = np.where(
-        agree,
+        voiced_agree,
         fused_agree_f0,
-        np.where(high_swift, s_f0, np.where(s_v >= r_v, s_f0, r_f0)),
+        np.where(high_swift | voiced_s_only, s_f0, np.where(voiced_r_only, r_f0, 0.0)),
     )
     out_vuv = np.where(
-        agree,
+        voiced_agree,
         0.5 * (r_v + s_v),
-        np.where(high_swift, s_v, 0.55 * np.maximum(r_v, s_v)),
+        np.where(
+            high_swift | voiced_s_only,
+            s_v,
+            np.where(voiced_r_only, r_v, 0.55 * np.minimum(r_v, s_v)),
+        ),
     )
     out_vuv = np.clip(out_vuv, 0.0, 1.0)
-    out_f0 = np.where((out_vuv >= voicing_thresh) & (cand_f0 > 1.0), cand_f0, 0.0)
+    out_f0 = np.where(cand_f0 > 1.0, cand_f0, 0.0)
     return out_f0.astype(np.float32), out_vuv.astype(np.float16)
 
 
@@ -819,9 +828,10 @@ def extract_batch_features(
             )
             return [(cq, cscale, f0_hi, vuv_hi)]
         assert swift_predictor is not None
-        f0_s, vuv_s = swift_predictor.infer_100hz(wav_16k, n_frames)
         if method == "swiftf0":
+            f0_s, vuv_s = swift_predictor.infer_100hz(wav_16k, n_frames)
             return [(cq, cscale, f0_s, vuv_s.astype(np.float16))]
+        f0_s, vuv_s = swift_predictor.infer_100hz(wav_16k, n_frames, threshold=0.05)
         f0_hyb, vuv_hyb = fuse_hybrid_pitch(f0_r, vuv_r, f0_s, vuv_s)
         return [(cq, cscale, f0_hyb, vuv_hyb)]
 
@@ -886,7 +896,7 @@ def extract_batch_features(
             results.append((cq, cscale, f0_s, vuv_s.astype(np.float16)))
         else:
             assert swift_predictor is not None
-            f0_s, vuv_s = swift_predictor.infer_100hz(batch_wavs_16k[i], n_frames)
+            f0_s, vuv_s = swift_predictor.infer_100hz(batch_wavs_16k[i], n_frames, threshold=0.05)
             f0_hyb, vuv_hyb = fuse_hybrid_pitch(f0_r, vuv_r, f0_s, vuv_s)
             results.append((cq, cscale, f0_hyb, vuv_hyb))
     return results

@@ -283,3 +283,16 @@ def test_low_mid_pitch_sub_f0_attenuation():
     assert float(noise[0, 0, 2]) < 0.25
     assert float(noise[0, 1, 2]) > 0.95
     assert float(noise[0, 2, 2]) > 0.95
+
+
+def test_training_mode_bypasses_inference_artifact_tapers():
+    """Training must never backpropagate through inference-only spectral tapers."""
+    model = HSVCGenerator(_tiny_config(48000)).train()
+    inputs = _make_dummy_inputs(batch=1, frames=12)
+    inputs[1].fill_(450.0)
+    source_noise = torch.randn(1, 12 * model.config.hop_in)
+    torch.manual_seed(0)
+    out_default = model(*inputs, source_noise=source_noise)
+    torch.manual_seed(0)
+    out_disabled = model(*inputs, source_noise=source_noise, reduce_artifacts=False)
+    torch.testing.assert_close(out_default, out_disabled, atol=0, rtol=0)
