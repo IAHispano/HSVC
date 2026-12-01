@@ -145,7 +145,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--streaming", action="store_true", help="Use bounded-context phase-continuous streaming.")
     p_inf.add_argument("--chunk-frames", type=int, default=8, help="Streaming chunk size in 10 ms frames (default: 8 = 80 ms).")
     p_inf.add_argument("--noise-scale", type=float, default=1.0, help="Aperiodic/breath noise multiplier.")
-    p_inf.add_argument("--reduce-artifacts", action="store_true", help="Taper noise and high-frequency impulses at weak voiced onsets.")
+    p_inf.add_argument("--reduce-artifacts", action="store_true", help="Reduce buzz, rumble, and high-frequency synthesis transients.")
     p_inf.add_argument("--index", default="", help="Optional FAISS .index path.")
     p_inf.add_argument("--index-rate", type=float, default=0.0, help="FAISS retrieval blend ratio [0..1].")
     p_inf.add_argument("--ref-audio", default="", help="Optional one-shot reference audio clip.")

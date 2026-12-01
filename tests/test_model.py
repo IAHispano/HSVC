@@ -147,6 +147,35 @@ def test_synthesis_tapers_preserve_unvoiced_midband_and_lower_harmonics():
     assert noise[0, -1, -1] == 0
 
 
+def test_weak_voiced_offset_tapers_upper_harmonics():
+    from hsvc.spectral import synthesis_artifact_gains
+
+    f0 = torch.tensor([[400.0] * 5 + [0.0] * 4])
+    confidence = torch.tensor([[0.9] * 4 + [0.1] + [0.0] * 4])
+    frequency = torch.tensor([800.0, 12000.0])[None, :, None]
+    harmonic, _ = synthesis_artifact_gains(f0, confidence, frequency, 9, 24000.0)
+    assert harmonic[0, 0, 4] == 1
+    assert harmonic[0, 1, 4] < 0.1
+    assert harmonic[0, 1, 0] == 1
+    assert harmonic[0, 1, -1] == 1
+
+
+def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
+    from hsvc.spectral import taper_excess_upper_noise
+
+    frequency = torch.tensor([6000.0, 8000.0, 12000.0, 14000.0])[None, :, None]
+    spectrum = torch.tensor([1.0, 1.0, 3.0, 3.0], dtype=torch.complex64)
+    spectrum = spectrum[None, :, None].expand(1, 4, 6)
+    confidence = torch.tensor([[0.0, 0.0, 0.0, 0.8, 0.8, 0.8]])
+    filtered = taper_excess_upper_noise(spectrum, confidence, frequency)
+    torch.testing.assert_close(filtered[:, :2], spectrum[:, :2], atol=0, rtol=0)
+    torch.testing.assert_close(filtered[:, :, 3:], spectrum[:, :, 3:], atol=0, rtol=0)
+    assert filtered[0, 2, 0].abs() < 1
+    balanced = spectrum.clone()
+    balanced[:, 2:] *= 0.1
+    torch.testing.assert_close(taper_excess_upper_noise(balanced, confidence, frequency), balanced)
+
+
 @pytest.mark.parametrize("target_sr", [32000, 44100, 48000])
 def test_synthesis_tapers_are_opt_in_at_multiple_rates(target_sr):
     model = HSVCGenerator(_tiny_config(target_sr)).eval()

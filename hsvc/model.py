@@ -17,6 +17,7 @@ from hsvc.spectral import (
     StreamingConvNeXtFiLMBlock,
     build_erb_interpolation_matrix,
     synthesis_artifact_gains,
+    taper_excess_upper_noise,
 )
 
 
@@ -343,7 +344,7 @@ class HSVCGenerator(nn.Module):
             source_noise: Optional unit-variance white noise shared by overlapping stream windows.
             init_turns (Optional[torch.Tensor]): Initial harmonic phase [B, 1] for streaming.
             noise_scale (float): Scalar multiplier for the aperiodic noise branch (default: 1.0).
-            reduce_artifacts: Apply the optional synthesis tapers for buzz and weak voiced onsets.
+            reduce_artifacts: Apply optional synthesis tapers for buzz and transients.
             ref_timbre (Optional[Tuple[torch.Tensor, torch.Tensor]]): Optional one-shot timbre
                 override ``(global_emb [B, spk_dim], proto_values [B, num_protos, spk_dim])``.
 
@@ -431,7 +432,9 @@ class HSVCGenerator(nn.Module):
                     f0_100hz, vuv_conf, frequency, T_stft, c.sample_rate / 2
                 )
                 spec_harm = spec_harm * harmonic_gain
-                spec_noise = spec_noise * noise_gain
+                spec_noise = taper_excess_upper_noise(
+                    spec_noise * noise_gain, vuv_conf, frequency
+                )
 
             if c.use_spec_res:
                 res_re = torch.einsum("bet,ef->bft", torch.tanh(params_erb[:, 13]) * 0.4, self.W_erb)
@@ -479,7 +482,7 @@ class HSVCGenerator(nn.Module):
             init_turns (Optional[torch.Tensor]): Optional initial streaming phase [B, 1].
             return_bottleneck (bool): If True, also return (z_content, end_turns).
             noise_scale (float): Aperiodic noise branch scaling factor (default: 1.0).
-            reduce_artifacts: Apply the optional synthesis tapers for buzz and weak voiced onsets.
+            reduce_artifacts: Apply optional synthesis tapers for buzz and transients.
             ref_timbre (Optional[Tuple[torch.Tensor, torch.Tensor]]): Optional one-shot timbre
                 override ``(global_emb [B, spk_dim], proto_values [B, num_protos, spk_dim])``.
 

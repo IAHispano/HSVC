@@ -18,20 +18,21 @@ def synthesis_artifact_gains(
     frames: int,
     nyquist: float,
 ) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Return separate harmonic-onset and aperiodic gains on the synthesis grid."""
+    """Return separate harmonic-transition and aperiodic gains on the synthesis grid."""
     def on_grid(curve):
         return F.interpolate(
             curve.unsqueeze(1).float(), size=frames, mode="linear", align_corners=False
         )
 
-    # Weak voicing onsets can create a high-frequency impulse. Leave the low
-    # harmonics intact and taper only around the transition.
+    # Weak voicing boundaries can create a high-frequency impulse. Taper around
+    # onsets and offsets while leaving the low harmonics intact.
     voiced = f0 > 1
     previous = F.pad(voiced[:, :-1], (1, 0), value=True)
-    weak_onset = voiced & ~previous & (confidence < 0.2)
-    onset = F.max_pool1d(weak_onset.unsqueeze(1).float(), 5, stride=1, padding=2)
-    onset = F.interpolate(onset, size=frames, mode="linear", align_corners=False)
-    harmonic_gain = 1 - 0.95 * onset * ((frequency - 5000) / 4000).clamp(0, 1)
+    following = F.pad(voiced[:, 1:], (0, 1), value=True)
+    weak_boundary = voiced & ~(previous & following) & (confidence < 0.2)
+    boundary = F.max_pool1d(weak_boundary.unsqueeze(1).float(), 5, stride=1, padding=2)
+    boundary = F.interpolate(boundary, size=frames, mode="linear", align_corners=False)
+    harmonic_gain = 1 - 0.95 * boundary * ((frequency - 5000) / 4000).clamp(0, 1)
 
     # The noise branch can synthesize subharmonic buzz with pitch far above
     # the training register. Preserve its midband gain on unvoiced frames.
@@ -50,6 +51,27 @@ def synthesis_artifact_gains(
         * (1 - below_pitch * high_pitch * vuv)
     )
     return harmonic_gain, noise_gain
+
+
+def taper_excess_upper_noise(
+    noise: torch.Tensor, confidence: torch.Tensor, frequency: torch.Tensor
+) -> torch.Tensor:
+    """Limit excess upper-band aperiodic energy during unvoiced consonants."""
+    upper = ((frequency - 10500) / 1500).clamp(0, 1)
+    mid = ((frequency - 4500) / 1000).clamp(0, 1) * (1 - upper)
+    power = noise.abs().square()
+
+    def band_power(weight):
+        frame_power = (power * weight).sum(dim=1, keepdim=True)
+        return F.avg_pool1d(F.pad(frame_power, (1, 1), mode="replicate"), 3, stride=1)
+
+    budget = 0.45 * band_power(mid)
+    amplitude = ((budget + 1e-8) / (band_power(upper) + 1e-8)).clamp(0.05, 1).sqrt()
+    vuv = F.interpolate(
+        confidence.unsqueeze(1).float(), size=noise.shape[-1], mode="linear", align_corners=False
+    )
+    unvoiced = (1 - vuv / 0.65).clamp(0, 1)
+    return noise * (1 - (1 - amplitude) * upper * unvoiced)
 
 
 def build_erb_interpolation_matrix(

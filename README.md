@@ -122,7 +122,7 @@ hsvc infer --model v2 --list-speakers
 ```
 
 Use `--reduce-artifacts` to opt into synthesis filtering for high-note buzz,
-low-frequency rumble, and weak voiced-onset clicks. The flag works with
+low-frequency rumble, and high-frequency transients. The flag works with
 `--streaming` and existing HSVC checkpoints.
 
 ### 2. Fine-Tune on Your Own Voice (`hsvc train`)
