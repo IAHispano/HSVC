@@ -21,13 +21,16 @@ COMPONENTS = {
 METRICS = (*COMPONENTS, "f0_cents_med", "sv_source", "sv_shift", "comb_200hz_db", "vc_score")
 
 
-def score(row):
+def score(row, weights=None, *, clip=True):
     """Replicate composite_vc_score in Applio ce22254, with null standing for NaN."""
     numerator = denominator = 0.0
     for metric, (offset, scale, weight) in COMPONENTS.items():
+        if weights is not None:
+            weight = weights[metric]
         value = row.get(metric)
         if value is not None and not np.isnan(value):
-            numerator += weight * np.clip((value - offset) / scale, 0.0, 1.0)
+            normalized = (value - offset) / scale
+            numerator += weight * (np.clip(normalized, 0.0, 1.0) if clip else normalized)
             denominator += weight
     return 100 * numerator / denominator if denominator else np.nan
 
@@ -90,6 +93,25 @@ def analyze(rows):
             for group in sorted({row[field] for row in v1.values()})
         }
 
+    def rescored(records, weights=None, *, clip=True):
+        return {k: dict(row, vc_score=score(row, weights, clip=clip)) for k, row in records.items()}
+
+    equal_weights = dict.fromkeys(COMPONENTS, 1.0)
+    alternatives = {
+        "equal_component_weights": (equal_weights, True),
+        "original_weights_without_clipping": (None, False),
+        "without_contentvec": ({metric: (0.0 if metric == "contentvec_sim" else spec[2])
+                                for metric, spec in COMPONENTS.items()}, True),
+    }
+
+    def condition_records(records, condition):
+        return {k[:2]: row for k, row in records.items() if row["condition"] == condition}
+
+    clean = condition_records(v2, "clean")
+    reverb = condition_records(v2, "reverb_room")
+    if clean.keys() != reverb.keys():
+        raise ValueError("Reverberation and clean rows must use the same clip and target pairs.")
+
     score_deltas = paired_samples(v1, v2, "vc_score")
     target_deltas = {}
     for target in sorted({row["target_speaker"] for row in v1.values()}):
@@ -121,6 +143,15 @@ def analyze(rows):
             "decreased": int((score_deltas < 0).sum()),
         },
         "by_condition": grouped_score("condition"),
+        "v2_paired_reverb_minus_clean": {
+            metric: interval(paired_samples(clean, reverb, metric))
+            for metric in (*COMPONENTS, "sv_shift", "vc_score")
+        },
+        "v2_minus_v1_composite_sensitivity": {
+            name: interval(paired_samples(rescored(v1, weights, clip=clip),
+                                          rescored(v2, weights, clip=clip), "vc_score"))
+            for name, (weights, clip) in alternatives.items()
+        },
         "by_subset": grouped_score("corpus"),
     }
 

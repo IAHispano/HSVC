@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import sys
 import time
+from unittest.mock import patch
 
 import numpy as np
 from scipy.signal import welch
@@ -23,6 +24,7 @@ from hsvc.streaming import HSVCStreamer
 
 
 RATES = (16000, 24000, 32000, 40000, 44100, 48000)
+ENDPOINT_SEED = 42
 
 
 def synchronize(device):
@@ -115,8 +117,7 @@ def compare(ref, wave, rate):
                 log_psd_mae_db=float(np.mean(np.abs(base_db - db))))
 
 
-@torch.inference_mode()
-def checkpoint_checks(checkpoint, applio_root, device):
+def load_probe_inputs(checkpoint, applio_root, device):
     pipe = HSVCPipeline(str(checkpoint), device=str(device),
                         rmvpe_path=str(applio_root / "models/predictors/rmvpe.pt"),
                         embedder_name=str(applio_root / "models/embedders/contentvec"))
@@ -130,16 +131,64 @@ def checkpoint_checks(checkpoint, applio_root, device):
         audio, input_rate = sf.read(row["path"], frames=192000, dtype="float32")
         controls[split] = pipe.extract_features(audio, input_rate)
     target = pipe.resolve_speaker("ears_p001")
+    return pipe.model, controls, target
+
+
+@torch.inference_mode()
+def endpoint_checks(checkpoint, applio_root, device):
+    model, controls, target = load_probe_inputs(checkpoint, applio_root, device)
+    speaker = torch.tensor([target], dtype=torch.long, device=device)
+    original_istft = model._istft
+
+    def projected_istft(spectrum, length):
+        # A real inverse FFT uses only the real parts at the two self-conjugate bins.
+        spectrum = spectrum.clone()
+        spectrum.imag[:, (0, -1), :] = 0
+        return original_istft(spectrum, length)
+
+    results = {}
+    for rate in (16000, 24000, 44100, 48000):
+        model.adapt_sample_rate(rate)
+        basis = model.W_minphase
+        # The sliced buffer may share storage with the reference basis.
+        zeroed = basis.clone()
+        zeroed[:, -1] = 0
+        cases = {}
+        for case, values in controls.items():
+            features = [torch.as_tensor(x, device=device)[None] for x in values]
+            torch.manual_seed(ENDPOINT_SEED)
+            ref = model(*features, speaker)[0, 0].cpu().numpy()
+            torch.manual_seed(ENDPOINT_SEED)
+            with patch.object(model, "_istft", side_effect=projected_istft):
+                projected = model(*features, speaker)[0, 0].cpu().numpy()
+            torch.manual_seed(ENDPOINT_SEED)
+            with patch.object(model, "W_minphase", zeroed):
+                zero_prior = model(*features, speaker)[0, 0].cpu().numpy()
+            delta = zero_prior - ref
+            cases[case] = {
+                "projection_max_abs_sample_error": float(np.max(np.abs(projected - ref))),
+                "zero_prior_max_abs_sample_error": float(np.max(np.abs(delta))),
+                "zero_prior_difference_rms": rms(delta),
+                "original_rms": rms(ref),
+            }
+        results[str(rate)] = {"sliced_nyquist_max_abs_rad": float(basis[:, -1].abs().max()), "cases": cases}
+    return {"checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+            "precision": "float32", "synthesis_seed": ENDPOINT_SEED, "rates": results}
+
+
+@torch.inference_mode()
+def checkpoint_checks(checkpoint, applio_root, device):
+    model, controls, target = load_probe_inputs(checkpoint, applio_root, device)
     speaker = torch.tensor([target], dtype=torch.long, device=device)
 
     outputs = {}
     for rate in RATES:
-        pipe.model.adapt_sample_rate(rate)
+        model.adapt_sample_rate(rate)
         outputs[rate] = {}
         for case, values in controls.items():
             features = [torch.as_tensor(x, device=device)[None] for x in values]
             torch.manual_seed(42)
-            wave = pipe.model(*features, speaker)[0, 0].cpu().numpy()
+            wave = model(*features, speaker)[0, 0].cpu().numpy()
             outputs[rate][case] = wave
     rows = {
         str(rate): {case: compare(soxr.resample(outputs[48000][case], 48000, rate, quality="HQ"), wave, rate)
@@ -152,8 +201,8 @@ def checkpoint_checks(checkpoint, applio_root, device):
     joined = tuple(np.concatenate(items * 2, axis=0) for items in zip(*controls.values()))
     streaming = []
     for rate in (44100, 48000):
-        pipe.model.adapt_sample_rate(rate)
-        streamer = HSVCStreamer(pipe.model)
+        model.adapt_sample_rate(rate)
+        streamer = HSVCStreamer(model)
         starts = []
 
         def start_window(_model, _args):
@@ -161,7 +210,7 @@ def checkpoint_checks(checkpoint, applio_root, device):
 
         with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
             torch.manual_seed(42)
-            hook = pipe.model.register_forward_pre_hook(start_window)
+            hook = model.register_forward_pre_hook(start_window)
             try:
                 begin = time.perf_counter()
                 waveform = streamer.stream_full_features(*joined, sid=target)
@@ -173,7 +222,7 @@ def checkpoint_checks(checkpoint, applio_root, device):
         # The final interval also includes final output assembly.
         intervals = 1000 * np.diff([*starts, end])
         frames = len(joined[1])
-        if len(waveform) != frames * pipe.model.config.hop_in or not np.isfinite(waveform).all():
+        if len(waveform) != frames * model.config.hop_in or not np.isfinite(waveform).all():
             raise AssertionError(f"Incorrect or nonfinite streamer output at {rate} Hz")
         streaming.append(dict(sr=rate, frames=frames, samples=len(waveform), windows=len(starts),
                               processing_rtf=(end - begin) / (len(waveform) / rate),
@@ -188,18 +237,24 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--applio-root", type=Path)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--endpoint-only", action="store_true", help="Run the fixed-control Nyquist intervention.")
     args = parser.parse_args()
     if bool(args.checkpoint) != bool(args.applio_root):
         parser.error("--checkpoint and --applio-root must be supplied together")
+    if args.endpoint_only and not args.checkpoint:
+        parser.error("--endpoint-only requires --checkpoint and --applio-root")
     device = torch.device(args.device)
     torch.set_num_threads(2)
     torch.set_float32_matmul_precision("highest")
     result = {"device": str(device), "torch": torch.__version__, "platform": platform.platform(),
-              "cpu_threads": torch.get_num_threads(), "timing_warmup_calls": 3,
-              "timing_rounds": 9}
+              "cpu_threads": torch.get_num_threads()}
     if device.type == "cuda":
         result["gpu"] = torch.cuda.get_device_name(device)
-    result.update(kernel_checks(device))
-    if args.checkpoint:
-        result.update(checkpoint_checks(args.checkpoint, args.applio_root, device))
+    if args.endpoint_only:
+        result.update(endpoint_checks(args.checkpoint, args.applio_root, device))
+    else:
+        result.update(timing_warmup_calls=3, timing_rounds=9)
+        result.update(kernel_checks(device))
+        if args.checkpoint:
+            result.update(checkpoint_checks(args.checkpoint, args.applio_root, device))
     print(json.dumps(result, indent=2))

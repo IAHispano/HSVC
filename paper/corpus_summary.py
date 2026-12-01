@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 
 
 PREFIX_NAMES = {
@@ -29,7 +30,30 @@ def language(row, prefix):
     return {"m4": "zh", "ptbr": "pt"}.get(prefix, "en")
 
 
-def manifest_summary(path, features=None, fallback_features=None):
+def audit_uncached_audio(row):
+    import soundfile as sf
+
+    path = Path(row["path"])
+    if not path.is_file():
+        return "missing", None
+    try:
+        sf.read(path, dtype="float32")
+        loader_failed = False
+    except (ValueError, RuntimeError):
+        loader_failed = True
+    integrity = subprocess.run(["flac", "-t", "--silent", str(path)], capture_output=True)
+    if integrity.returncode:
+        return "flac_integrity_failure", loader_failed
+    decoded = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", "48000", "-"],
+        capture_output=True, check=True,
+    )
+    duration = len(decoded.stdout) / (4 * 48000)
+    # The published manifest stores durations to millisecond precision.
+    return ("shorter_than_manifest" if duration < row["duration"] - 0.001 else "duration_not_short"), loader_failed
+
+
+def manifest_summary(path, features=None, fallback_features=None, *, audit_audio=False):
     raw = path.read_bytes()
     manifest = json.loads(raw)
     stats = defaultdict(lambda: {"seconds": 0.0, "clips": 0, "speakers": set()})
@@ -96,6 +120,7 @@ def manifest_summary(path, features=None, fallback_features=None):
         # Match the historical loader's two current-cache paths and legacy fallback.
         missing_groups = Counter()
         missing_audio = 0
+        uncached_audio = defaultdict(Counter)
         for row in manifest["train"]:
             clip = row["id"]
             shard = hashlib.md5(clip.encode()).hexdigest()[:2]
@@ -103,8 +128,13 @@ def manifest_summary(path, features=None, fallback_features=None):
             if fallback_features is not None:
                 paths.append(fallback_features / f"{clip}.npz")
             if not any(path.exists() for path in paths):
-                missing_groups[PREFIX_NAMES[clip.split("_")[0]]] += 1
+                group = PREFIX_NAMES[clip.split("_")[0]]
+                missing_groups[group] += 1
                 missing_audio += not Path(row["path"]).is_file()
+                if audit_audio:
+                    disposition, loader_failed = audit_uncached_audio(row)
+                    uncached_audio[group][disposition] += 1
+                    uncached_audio[group]["original_read_failures"] += int(bool(loader_failed))
         missing = sum(missing_groups.values())
         result["local_feature_cache"] = {
             "cached_training_clips": len(training_ids) - missing,
@@ -112,6 +142,8 @@ def manifest_summary(path, features=None, fallback_features=None):
             "missing_by_source_group": dict(sorted(missing_groups.items())),
             "missing_audio_files_among_uncached_clips": missing_audio,
         }
+        if audit_audio:
+            result["local_feature_cache"]["uncached_audio_read_audit"] = dict(uncached_audio)
     return result
 
 
@@ -120,10 +152,14 @@ if __name__ == "__main__":
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--features", type=Path)
     parser.add_argument("--fallback-features", type=Path)
+    parser.add_argument("--audit-uncached-audio", action="store_true", help="Check uncached media with SoundFile, FLAC and FFmpeg.")
     args = parser.parse_args()
     for path in (args.features, args.fallback_features):
         if path is not None and not path.is_dir():
             parser.error(f"Feature directory does not exist: {path}")
     if args.fallback_features and not args.features:
         parser.error("--fallback-features requires --features")
-    print(json.dumps(manifest_summary(args.manifest, args.features, args.fallback_features), indent=2))
+    if args.audit_uncached_audio and not args.features:
+        parser.error("--audit-uncached-audio requires --features")
+    print(json.dumps(manifest_summary(args.manifest, args.features, args.fallback_features,
+                                      audit_audio=args.audit_uncached_audio), indent=2))

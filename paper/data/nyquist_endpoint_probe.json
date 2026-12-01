@@ -1,0 +1,175 @@
+{
+  "device": "cpu",
+  "torch": "2.11.0+cu128",
+  "platform": "Linux-7.3.4-arch1-2-x86_64-with-glibc2.44",
+  "cpu_threads": 2,
+  "checkpoint_sha256": "8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c",
+  "rates": {
+    "16000": {
+      "sliced_nyquist_max_abs_rad": 0.4804268479347229,
+      "cases": {
+        "unseen_vctk": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 2.0856037735939026e-05,
+          "zero_prior_difference_rms": 1.2140341073579082e-06,
+          "original_rms": 0.11343779882783792
+        },
+        "unseen_ears": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 8.149072527885437e-06,
+          "zero_prior_difference_rms": 4.999289753185417e-07,
+          "original_rms": 0.046968771787983137
+        },
+        "unseen_gtsinger": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 2.639368176460266e-06,
+          "zero_prior_difference_rms": 1.6269854501726498e-07,
+          "original_rms": 0.09631897676880095
+        },
+        "unseen_vocalset": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 1.577078364789486e-06,
+          "zero_prior_difference_rms": 9.252072220635359e-08,
+          "original_rms": 0.033299598829043896
+        },
+        "unseen_m4singer": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 9.923242032527924e-06,
+          "zero_prior_difference_rms": 4.4643312828290183e-07,
+          "original_rms": 0.08841309474484937
+        },
+        "unseen_spanish": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 4.040077328681946e-06,
+          "zero_prior_difference_rms": 2.227200688621467e-07,
+          "original_rms": 0.054863973469403735
+        }
+      }
+    },
+    "24000": {
+      "sliced_nyquist_max_abs_rad": 0.43952512741088867,
+      "cases": {
+        "unseen_vctk": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 1.7653219401836395e-06,
+          "zero_prior_difference_rms": 1.5396337795216594e-07,
+          "original_rms": 0.11291312867743383
+        },
+        "unseen_ears": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 3.7176068872213364e-06,
+          "zero_prior_difference_rms": 2.002439126716613e-07,
+          "original_rms": 0.04650023769367196
+        },
+        "unseen_gtsinger": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 3.9674341678619385e-07,
+          "zero_prior_difference_rms": 2.809156194409017e-08,
+          "original_rms": 0.09626960770519559
+        },
+        "unseen_vocalset": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 3.7153949961066246e-07,
+          "zero_prior_difference_rms": 2.0200352843443336e-08,
+          "original_rms": 0.03116509582420481
+        },
+        "unseen_m4singer": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 3.725290298461914e-07,
+          "zero_prior_difference_rms": 2.4215992460323656e-08,
+          "original_rms": 0.08817027933461023
+        },
+        "unseen_spanish": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 3.762543201446533e-07,
+          "zero_prior_difference_rms": 2.2711297693924254e-08,
+          "original_rms": 0.04622225979741681
+        }
+      }
+    },
+    "44100": {
+      "sliced_nyquist_max_abs_rad": 0.48462170362472534,
+      "cases": {
+        "unseen_vctk": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 2.034008502960205e-06,
+          "zero_prior_difference_rms": 1.3035869978005191e-07,
+          "original_rms": 0.1158339207045631
+        },
+        "unseen_ears": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 7.674098014831543e-07,
+          "zero_prior_difference_rms": 3.494759202097343e-08,
+          "original_rms": 0.048327258750728325
+        },
+        "unseen_gtsinger": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 1.4360994100570679e-06,
+          "zero_prior_difference_rms": 8.875517431190507e-08,
+          "original_rms": 0.10020563604652298
+        },
+        "unseen_vocalset": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 2.3618340492248535e-06,
+          "zero_prior_difference_rms": 1.0315626288413672e-07,
+          "original_rms": 0.03113548744013783
+        },
+        "unseen_m4singer": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 2.1606683731079102e-07,
+          "zero_prior_difference_rms": 1.0418408023220568e-08,
+          "original_rms": 0.09010574050352979
+        },
+        "unseen_spanish": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 2.7650967240333557e-06,
+          "zero_prior_difference_rms": 1.2685292337684908e-07,
+          "original_rms": 0.04661504846440332
+        }
+      }
+    },
+    "48000": {
+      "sliced_nyquist_max_abs_rad": 0.0,
+      "cases": {
+        "unseen_vctk": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 0.0,
+          "zero_prior_difference_rms": 0.0,
+          "original_rms": 0.11838620010117576
+        },
+        "unseen_ears": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 0.0,
+          "zero_prior_difference_rms": 0.0,
+          "original_rms": 0.04819898878278721
+        },
+        "unseen_gtsinger": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 0.0,
+          "zero_prior_difference_rms": 0.0,
+          "original_rms": 0.10073624572609644
+        },
+        "unseen_vocalset": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 0.0,
+          "zero_prior_difference_rms": 0.0,
+          "original_rms": 0.03145924205724294
+        },
+        "unseen_m4singer": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 0.0,
+          "zero_prior_difference_rms": 0.0,
+          "original_rms": 0.09009481918623258
+        },
+        "unseen_spanish": {
+          "projection_max_abs_sample_error": 0.0,
+          "zero_prior_max_abs_sample_error": 0.0,
+          "zero_prior_difference_rms": 0.0,
+          "original_rms": 0.048076743188769915
+        }
+      }
+    }
+  },
+  "precision": "float32",
+  "synthesis_seed": 42
+}

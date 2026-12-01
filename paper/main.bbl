@@ -1,44 +1,9 @@
-\begin{thebibliography}{43}
+\begin{thebibliography}{41}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
   \providecommand{\doi}[1]{doi: #1}\else
   \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
-
-\bibitem[{RVC Project}()]{rvc}
-{RVC Project}.
-\newblock {Retrieval-based Voice Conversion WebUI}.
-\newblock Software repository.
-\newblock URL
-  \url{https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI}.
-
-\bibitem[{IA Hispano}(2026)]{applio}
-{IA Hispano}.
-\newblock {Applio} voice conversion benchmark, 2026.
-\newblock URL
-  \url{https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark}.
-\newblock Commit ce22254e766227973e0012551dcac4d69663905a.
-
-\bibitem[Kim et~al.(2021)Kim, Kong, and Son]{kim2021vits}
-Jaehyeon Kim, Jungil Kong, and Juhee Son.
-\newblock Conditional variational autoencoder with adversarial learning for
-  end-to-end text-to-speech.
-\newblock In \emph{International Conference on Machine Learning (ICML)}, pages
-  5530--5540. PMLR, 2021.
-
-\bibitem[Wang et~al.(2019)Wang, Takaki, and Yamagishi]{wang2019nsf}
-Xin Wang, Shinji Takaki, and Junichi Yamagishi.
-\newblock Neural source-filter-based waveform model for statistical parametric
-  speech synthesis.
-\newblock In \emph{IEEE International Conference on Acoustics, Speech and
-  Signal Processing (ICASSP)}, pages 5916--5920, 2019.
-
-\bibitem[Kong et~al.(2020)Kong, Kim, and Bae]{kong2020hifigan}
-Jungil Kong, Jaehyeon Kim, and Jaekyoung Bae.
-\newblock {HiFi-GAN}: Generative adversarial networks for efficient and high
-  fidelity speech synthesis.
-\newblock In \emph{Advances in Neural Information Processing Systems
-  (NeurIPS)}, volume~33, pages 17022--17033, 2020.
 
 \bibitem[Hsu et~al.(2021)Hsu, Bolte, Tsai, Lakhotia, Salakhutdinov, and
   Mohamed]{hsu2021hubert}
@@ -76,11 +41,25 @@ Haojie Wei, Xueke Cao, Tangpeng Dan, and Yueguo Chen.
 \newblock URL
   \url{https://www.isca-archive.org/interspeech_2023/wei23b_interspeech.html}.
 
+\bibitem[Kim et~al.(2021)Kim, Kong, and Son]{kim2021vits}
+Jaehyeon Kim, Jungil Kong, and Juhee Son.
+\newblock Conditional variational autoencoder with adversarial learning for
+  end-to-end text-to-speech.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, pages
+  5530--5540. PMLR, 2021.
+
 \bibitem[Li et~al.(2023)Li, Tu, and Xiao]{li2023freevc}
 Jingyi Li, Weiping Tu, and Li~Xiao.
 \newblock {FreeVC}: Towards high-quality text-free one-shot voice conversion.
 \newblock In \emph{IEEE International Conference on Acoustics, Speech and
   Signal Processing (ICASSP)}, pages 1--5, 2023.
+
+\bibitem[Kong et~al.(2020)Kong, Kim, and Bae]{kong2020hifigan}
+Jungil Kong, Jaehyeon Kim, and Jaekyoung Bae.
+\newblock {HiFi-GAN}: Generative adversarial networks for efficient and high
+  fidelity speech synthesis.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~33, pages 17022--17033, 2020.
 
 \bibitem[Liu(2024)]{liu2024seedvc}
 Songting Liu.
@@ -92,6 +71,13 @@ Jesse Engel, Lamtharn Hantrakul, Chenjie Gu, and Adam Roberts.
 \newblock {DDSP}: Differentiable digital signal processing.
 \newblock In \emph{International Conference on Learning Representations
   (ICLR)}, 2020.
+
+\bibitem[Wang et~al.(2019)Wang, Takaki, and Yamagishi]{wang2019nsf}
+Xin Wang, Shinji Takaki, and Junichi Yamagishi.
+\newblock Neural source-filter-based waveform model for statistical parametric
+  speech synthesis.
+\newblock In \emph{IEEE International Conference on Acoustics, Speech and
+  Signal Processing (ICASSP)}, pages 5916--5920, 2019.
 
 \bibitem[Yoneyama et~al.(2023)Yoneyama, Wu, and Toda]{yoneyama2023sifigan}
 Reo Yoneyama, Yi-Chiao Wu, and Tomoki Toda.
@@ -124,21 +110,6 @@ Timothy Stilson and Julius~O. Smith, III.
   pages 332--335, 1996.
 \newblock URL \url{https://quod.lib.umich.edu/i/icmc/bbp2372.1996.101}.
 
-\bibitem[Okabe et~al.(2018)Okabe, Koshinaka, and Shinoda]{okabe2018pooling}
-Koji Okabe, Takafumi Koshinaka, and Koichi Shinoda.
-\newblock Attentive statistics pooling for deep speaker embedding.
-\newblock In \emph{Interspeech}, pages 2252--2256, 2018.
-\newblock \doi{10.21437/Interspeech.2018-993}.
-\newblock URL
-  \url{https://www.isca-archive.org/interspeech_2018/okabe18_interspeech.html}.
-
-\bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
-  Demuynck]{desplanques2020ecapa}
-Brecht Desplanques, Jenthe Thienpondt, and Kris Demuynck.
-\newblock {ECAPA-TDNN}: Emphasized channel attention, propagation and
-  aggregation in {TDNN} based speaker verification.
-\newblock In \emph{INTERSPEECH}, pages 3830--3834, 2020.
-
 \bibitem[Perez et~al.(2018)Perez, Strub, De~Vries, Dumoulin, and
   Courville]{perez2018film}
 Ethan Perez, Florian Strub, Harm De~Vries, Vincent Dumoulin, and Aaron
@@ -146,11 +117,6 @@ Ethan Perez, Florian Strub, Harm De~Vries, Vincent Dumoulin, and Aaron
 \newblock {FiLM}: Visual reasoning with a general conditioning layer.
 \newblock In \emph{Proceedings of the AAAI Conference on Artificial
   Intelligence}, volume~32, 2018.
-
-\bibitem[Oppenheim and Schafer(2009)]{oppenheim2009dsp}
-Alan~V. Oppenheim and Ronald~W. Schafer.
-\newblock \emph{Discrete-Time Signal Processing}.
-\newblock Prentice Hall, 3rd edition, 2009.
 
 \bibitem[Babu et~al.(2022)Babu, Wang, Tjandra, Lakhotia, Xu, Goyal, Singh, von
   Platen, Saraf, Pino, Baevski, Conneau, and Auli]{babu2022xlsr}
@@ -160,6 +126,13 @@ Arun Babu, Changhan Wang, Andros Tjandra, Kushal Lakhotia, Qiantong Xu, Naman
 \newblock {XLS-R}: Self-supervised cross-lingual speech representation learning
   at scale.
 \newblock In \emph{INTERSPEECH}, pages 2278--2282, 2022.
+
+\bibitem[{IA Hispano}(2026)]{applio}
+{IA Hispano}.
+\newblock {Applio} voice conversion benchmark, 2026.
+\newblock URL
+  \url{https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark}.
+\newblock Commit ce22254e766227973e0012551dcac4d69663905a.
 
 \bibitem[Yamamoto et~al.(2020)Yamamoto, Song, and
   Kim]{yamamoto2020parallelwavegan}
@@ -195,19 +168,6 @@ Daniel~S. Park, William Chan, Yu~Zhang, Chung-Cheng Chiu, Barret Zoph, Ekin~D.
 \newblock {SpecAugment}: A simple data augmentation method for automatic speech
   recognition.
 \newblock In \emph{INTERSPEECH}, pages 2613--2617, 2019.
-
-\bibitem[Johnson et~al.(2019)Johnson, Douze, and J{\'e}gou]{johnson2019faiss}
-Jeff Johnson, Matthijs Douze, and Herv{\'e} J{\'e}gou.
-\newblock Billion-scale similarity search with {GPUs}.
-\newblock \emph{IEEE Transactions on Big Data}, 7\penalty0 (3):\penalty0
-  535--547, 2019.
-
-\bibitem[Schr{\"o}ter et~al.(2023)Schr{\"o}ter, Escalante-B., Rosenkranz, and
-  Maier]{schroter2023deepfilternet3}
-Hendrik Schr{\"o}ter, Alberto~N. Escalante-B., Tobias Rosenkranz, and Andreas
-  Maier.
-\newblock {DeepFilterNet}: Perceptually motivated real-time speech enhancement.
-\newblock \emph{arXiv preprint arXiv:2305.08227}, 2023.
 
 \bibitem[Kulkarni et~al.(2023)Kulkarni, Kulkarni, Shatnawi, and
   Aldarmaki]{kulkarni2023clartts}
@@ -318,6 +278,11 @@ Julia Wilkins, Prem Seetharaman, Alison Wahl, and Bryan Pardo.
 \newblock In \emph{International Society for Music Information Retrieval
   Conference (ISMIR)}, pages 468--474, 2018.
 
+\bibitem[Oppenheim and Schafer(2009)]{oppenheim2009dsp}
+Alan~V. Oppenheim and Ronald~W. Schafer.
+\newblock \emph{Discrete-Time Signal Processing}.
+\newblock Prentice Hall, 3rd edition, 2009.
+
 \bibitem[Bittner et~al.(2021)Bittner, Pasalo, Bosch, Meseguer-Brocal, and
   Rubinstein]{bittner2021vocadito}
 Rachel Bittner, Katherine Pasalo, Juan~Jos{\'e} Bosch, Gabriel Meseguer-Brocal,
@@ -332,5 +297,27 @@ Lars Nieradzik.
 \newblock {SwiftF0}: Fast and accurate monophonic pitch detection.
 \newblock \emph{arXiv preprint arXiv:2508.18440}, 2025.
 \newblock URL \url{https://arxiv.org/abs/2508.18440}.
+
+\bibitem[{International Telecommunication Union}(1996)]{itu1996p800}
+{International Telecommunication Union}.
+\newblock Methods for subjective determination of transmission quality.
+\newblock Technical Report Recommendation P.800, ITU-T, 1996.
+\newblock URL \url{https://www.itu.int/rec/T-REC-P.800-199608-I/en}.
+
+\bibitem[Radford et~al.(2023)Radford, Kim, Xu, Brockman, McLeavey, and
+  Sutskever]{radford2023whisper}
+Alec Radford, Jong~Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, and
+  Ilya Sutskever.
+\newblock Robust speech recognition via large-scale weak supervision.
+\newblock In \emph{Proceedings of the 40th International Conference on Machine
+  Learning}, pages 28492--28518, 2023.
+\newblock URL \url{https://proceedings.mlr.press/v202/radford23a.html}.
+
+\bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
+  Demuynck]{desplanques2020ecapa}
+Brecht Desplanques, Jenthe Thienpondt, and Kris Demuynck.
+\newblock {ECAPA-TDNN}: Emphasized channel attention, propagation and
+  aggregation in {TDNN} based speaker verification.
+\newblock In \emph{INTERSPEECH}, pages 3830--3834, 2020.
 
 \end{thebibliography}

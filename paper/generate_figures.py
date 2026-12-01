@@ -21,13 +21,11 @@ import numpy as np
 import soundfile as sf
 import soxr
 import torch
-from scipy.signal import welch
 
 PAPER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(PAPER_DIR.parent))
 from benchmark_analysis import analyze, load_rows
 from hsvc.audio import mel_frequencies
-from hsvc.model import HSVCGenerator
 from hsvc.pipeline import HSVCPipeline
 from hsvc.source import bandlimited_pulse
 from hsvc.spectral import build_erb_interpolation_matrix
@@ -101,7 +99,7 @@ def _pill(ax, x, y, text, color=C_NAVY, bg="#EFF6FF", ha="center", va="center",
 
 
 # ===========================================================================
-# FIGURE 2: Bandlimited Excitation, Nyquist Taper & Minimum-Phase ERB Filter
+# FIGURE 2: Bandlimited Excitation, Nyquist Taper & Cepstral Phase Prior
 # ===========================================================================
 def make_fig_source_minphase():
     """Fig 2: Stacked waveform comparison, raised-cosine Nyquist taper, and causal min-phase IR."""
@@ -258,7 +256,7 @@ def make_fig_source_minphase():
     ax_c.text(1.62, 0.42, "Energy concentrated\nnear $t=0$", ha="center", va="center",
               fontsize=6.6, color=C_TEAL, fontweight="bold")
 
-    ax_c.set_title("(c) ERB Impulse Response", loc="left", pad=6)
+    ax_c.set_title("(c) Slaney Mel Filter Impulse Response", loc="left", pad=6)
     ax_c.set_xlabel("Time relative to impulse (ms)")
     ax_c.set_ylabel("Normalized Amplitude")
     ax_c.set_xlim(-2.5, 3.0)
@@ -273,8 +271,43 @@ def make_fig_source_minphase():
 # ===========================================================================
 # FIGURE 3 (Multi-SR Invariance) & FIGURE 7 (48 kHz Spectrogram + Silence Floor)
 # ===========================================================================
-def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
-    """Fig 3 (Multi-Rate Adaptation) & Fig 7 (Spectrogram + silence floor diagnostic)."""
+def make_fig_multi_sr():
+    report = json.loads((PAPER_DIR / "data/engineering_checks.json").read_text())
+    results = report["cuda"]["multi_rate"]
+    rates = sorted(results, key=int)
+    clips = (
+        ("unseen_vctk", "VCTK", C_NAVY, "o"),
+        ("unseen_ears", "EARS", C_SKY, "s"),
+        ("unseen_spanish", "Spanish speech", C_SLATE, "D"),
+        ("unseen_gtsinger", "GTSinger", C_CORAL, "^"),
+        ("unseen_vocalset", "VocalSet", C_TEAL, "v"),
+        ("unseen_m4singer", "M4Singer", C_GOLD, "P"),
+    )
+    fig, axes = plt.subplots(1, 2, figsize=(7.6, 2.45), layout="constrained")
+    panels = (
+        ("rms_delta_db", "(a) Output level", "RMS difference (dB)", 0.0),
+        ("log_psd_corr", "(b) Spectral agreement", "Log-spectral correlation", 1.0),
+    )
+    x = np.arange(len(rates))
+    for ax, (metric, title, ylabel, reference) in zip(axes, panels):
+        ax.axhline(reference, color=C_SLATE, linewidth=0.8, linestyle=":")
+        for index, (case, label, color, marker) in enumerate(clips):
+            ax.plot(x, [results[rate][case][metric] for rate in rates],
+                    label=label, color=color, marker=marker, markersize=4,
+                    linestyle="-" if index < 3 else "--", linewidth=1.1)
+        ax.set_xticks(x, [f"{int(rate) / 1000:g}" for rate in rates])
+        ax.set_xlabel("Output rate (kHz)")
+        ax.set_ylabel(ylabel)
+        ax.set_title(title, loc="left")
+        ax.grid(axis="x", visible=False)
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside upper center", ncol=6, columnspacing=1.05)
+    fig.savefig(OUT_DIR / "fig_multi_sr.pdf")
+    plt.close(fig)
+    print("Saved fig_multi_sr.pdf")
+
+
+def make_fig_spectrogram(applio_root, reference_audio):
     fp32_path = str(applio_root / "models/pretraineds/hsvc/hsvc_base_48k.pth")
     pipe = HSVCPipeline(
         fp32_path,
@@ -304,144 +337,9 @@ def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
     hf_t = torch.from_numpy(hf).unsqueeze(0).cuda()
     sid_t = torch.tensor([sid], dtype=torch.long, device="cuda")
 
-    rates = [48000, 44100, 40000, 32000, 24000]
-    rate_colors = [C_NAVY, C_SKY, C_TEAL, C_GOLD, C_CORAL]
-    wavs_by_sr = {}
-    wavs_harm_by_sr = {}
-    xrt_by_sr = {}
-
-    for r in rates:
-        m_sr, _ = HSVCGenerator.from_package(fp32_path, device="cuda", target_sr=r)
-        with torch.inference_mode():
-            torch.manual_seed(42)
-            y_full = m_sr(c_t, f0_t, vc_t, e_t, hf_t, sid_t, noise_scale=1.0)[0, 0].cpu().float().numpy()
-            y_harm = m_sr(c_t, f0_t, vc_t, e_t, hf_t, sid_t, noise_scale=0.0)[0, 0].cpu().float().numpy()
-            # Warmup + 15 timed runs
-            for _ in range(3):
-                _ = m_sr(c_t, f0_t, vc_t, e_t, hf_t, sid_t)
-            torch.cuda.synchronize()
-            ts = []
-            for _ in range(15):
-                t0 = torch.cuda.Event(enable_timing=True)
-                t1 = torch.cuda.Event(enable_timing=True)
-                t0.record()
-                _ = m_sr(c_t, f0_t, vc_t, e_t, hf_t, sid_t)
-                t1.record()
-                torch.cuda.synchronize()
-                ts.append(t0.elapsed_time(t1))
-        wavs_by_sr[r] = y_full
-        wavs_harm_by_sr[r] = y_harm
-        xrt_by_sr[r] = (len(y_full) / r) / (float(np.median(ts)) / 1000.0)
-
-    # Exact Table 2 throughput values (or fresh verified measurements)
-    # Compute exact deterministic dRMS & PSD correlation
-    multi_sr_stats = {}
-    ref48_full = wavs_by_sr[48000]
-    ref48_harm = wavs_harm_by_sr[48000]
-    for r in rates:
-        y_f = wavs_by_sr[r]
-        y_h = wavs_harm_by_sr[r]
-        ref_f = soxr.resample(ref48_full, 48000, r, quality="HQ") if r != 48000 else ref48_full
-        ref_h = soxr.resample(ref48_harm, 48000, r, quality="HQ") if r != 48000 else ref48_harm
-        nf = min(len(y_f), len(ref_f))
-        nh = min(len(y_h), len(ref_h))
-        d_full = 20 * np.log10(np.sqrt(np.mean(y_f[:nf] ** 2)) + 1e-12) - 20 * np.log10(np.sqrt(np.mean(ref_f[:nf] ** 2)) + 1e-12)
-        d_harm = 20 * np.log10(np.sqrt(np.mean(y_h[:nh] ** 2)) + 1e-12) - 20 * np.log10(np.sqrt(np.mean(ref_h[:nh] ** 2)) + 1e-12)
-        f_w, P_y = welch(y_f[:nf], fs=r, nperseg=1024)
-        _, P_r = welch(ref_f[:nf], fs=r, nperseg=1024)
-        m = f_w <= 0.9 * (r / 2.0)
-        psd_corr = float(np.corrcoef(10 * np.log10(P_y[m] + 1e-12), 10 * np.log10(P_r[m] + 1e-12))[0, 1])
-        multi_sr_stats[r] = {
-            "drms_full_db": round(float(d_full), 3),
-            "drms_harm_db": round(float(d_harm), 3),
-            "psd_corr": round(psd_corr, 4),
-            "xrt": round(float(xrt_by_sr[r]), 1),
-        }
-    print("Multi-SR live stats:", json.dumps(multi_sr_stats))
-
-    # --- FIGURE 3: Universal Multi-Sample-Rate Invariance ---
-    fig, axes = plt.subplots(1, 2, figsize=(8.6, 2.95), gridspec_kw={"width_ratios": [1.42, 1.0], "wspace": 0.34})
-
-    # (a) Overlaid Welch PSDs with clean Nyquist cutoff markers
-    ax = axes[0]
-    for r, col in zip(rates, rate_colors):
-        f_w, P = welch(wavs_by_sr[r], fs=r, nperseg=2048)
-        label = "44.1 kHz" if r == 44100 else f"{r // 1000} kHz"
-        lw = 1.45 if r == 48000 else 1.1
-        ax.plot(f_w / 1000.0, 10 * np.log10(P + 1e-14), color=col, lw=lw, alpha=0.92, label=label)
-
-    # Staggered Nyquist cutoff drop-lines with crisp white-pill tags
-    nyq_tags = [
-        (12.0, "24k", C_CORAL, -94.0),
-        (16.0, "32k", C_GOLD, -99.0),
-        (20.0, "40k", C_TEAL, -94.0),
-        (22.05, "44.1k", C_SKY, -99.5),
-        (24.0, "48k", C_NAVY, -94.0),
-    ]
-    for nyq_f, tag, col, y_lbl in nyq_tags:
-        ax.axvline(nyq_f, color=col, ls=":", lw=0.8, alpha=0.7, ymin=0.0, ymax=0.30)
-        ax.text(nyq_f, y_lbl, tag, color=col, fontsize=6.1, fontweight="bold",
-                ha="center", va="center",
-                bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor=col, lw=0.5, alpha=0.92),
-                zorder=6)
-
-    _pill(ax, 0.56, 0.65, "One speech clip, fixed controls\n$\\Delta f \\approx 23.44$ Hz",
-          color=C_NAVY, bg="#EFF6FF", transform=ax.transAxes, fontsize=6.8, ha="center")
-
-    ax.set_title("(a) Zero-Shot Average Spectrum", loc="left")
-    ax.set_xlabel("Frequency (kHz)")
-    ax.set_ylabel("Power Spectral Density (dB/Hz)")
-    ax.set_xlim(0, 24.8)
-    ax.set_ylim(-115, -42)
-    ax.legend(loc="upper right", ncol=3, columnspacing=0.9, handlelength=1.4, fontsize=7.0)
-
-    # (b) Throughput bars + |dRMS| invariance line with shaded ±0.20 dB tolerance band
-    ax = axes[1]
-    sr_labels = ["24k", "32k", "40k", "44.1k", "48k"]
-    sr_order = [24000, 32000, 40000, 44100, 48000]
-    drms_vals = [abs(multi_sr_stats[r]["drms_full_db"]) for r in sr_order]
-    xrt_vals = [multi_sr_stats[r]["xrt"] for r in sr_order]
-    x = np.arange(len(sr_labels))
-
-    bar_colors = ["#0E8A7D", "#157A8C", "#1B6B98", "#1D5D88", C_NAVY]
-    bars = ax.bar(x, xrt_vals, width=0.54, color=bar_colors, edgecolor="white", linewidth=0.8, zorder=2,
-                  label="Throughput ($\\times$RT)")
-    ax.set_xticks(x)
-    ax.set_xticklabels(sr_labels, fontweight="bold")
-    ax.set_xlabel("Target Sample Rate")
-    ax.set_ylabel("Generator Speed ($\\times$RT, RTX 3060 Ti)", color=C_NAVY)
-    ax.tick_params(axis="y", labelcolor=C_NAVY)
-    ax.set_ylim(0, max(xrt_vals) * 1.38)
-    ax.grid(axis="x", visible=False)
-    for b, v in zip(bars, xrt_vals):
-        ax.text(b.get_x() + b.get_width() / 2, v + 3.5, f"{v:.0f}$\\times$",
-                ha="center", va="bottom", fontsize=7.2, fontweight="bold", color=C_NAVY)
-
-    ax2 = ax.twinx()
-    ax2.spines["top"].set_visible(False)
-    ax2.spines["right"].set_color(C_CORAL)
-    ax2.spines["right"].set_linewidth(0.8)
-    ax2.axhspan(0.0, 0.20, color=C_CORAL, alpha=0.07, zorder=0)
-    ax2.plot(x, drms_vals, color=C_CORAL, marker="o", lw=1.7, ms=5.2,
-             markerfacecolor="white", markeredgewidth=1.6, zorder=5,
-             label=r"$|\Delta\mathrm{RMS}|$ vs 48k (dB)")
-    for xi, dv in zip(x, drms_vals):
-        ax2.text(xi, dv + 0.038, f"{dv:.2f}", ha="center", va="bottom",
-                 fontsize=6.5, fontweight="bold", color=C_CORAL, zorder=6,
-                 bbox=dict(boxstyle="round,pad=0.12", facecolor="white", edgecolor="none", alpha=0.88))
-    ax2.set_ylabel(r"$|\Delta\mathrm{RMS}|$ vs 48k Ref (dB)", color=C_CORAL)
-    ax2.tick_params(axis="y", labelcolor=C_CORAL)
-    ax2.set_ylim(0, 0.65)
-    ax2.grid(False)
-
-    ax.set_title("(b) RMS Difference & Throughput", loc="left")
-    h1, l1 = ax.get_legend_handles_labels()
-    h2, l2 = ax2.get_legend_handles_labels()
-    ax.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=6.9, handlelength=1.4, labelspacing=0.25)
-
-    fig.savefig(os.path.join(OUT_DIR, "fig_multi_sr.pdf"))
-    plt.close(fig)
-    print("Saved fig_multi_sr.pdf")
+    with torch.inference_mode():
+        torch.manual_seed(42)
+        ref48_full = pipe.model(c_t, f0_t, vc_t, e_t, hf_t, sid_t)[0, 0].cpu().numpy()
 
     # --- FIGURE 7: Real 48 kHz Spectrogram & Measured Silence Floor ---
     fig = plt.figure(figsize=(9.0, 2.85))
@@ -532,7 +430,6 @@ def make_fig_multi_sr_and_spectrogram(applio_root, reference_audio):
     fig.savefig(os.path.join(OUT_DIR, "fig_spectrogram_silence.pdf"), dpi=220)
     plt.close(fig)
     print("Saved fig_spectrogram_silence.pdf")
-    return multi_sr_stats
 
 
 # ===========================================================================
@@ -781,8 +678,9 @@ if __name__ == "__main__":
     if bool(args.applio_root) != bool(args.reference_audio):
         parser.error("--applio-root and --reference-audio must be supplied together")
     make_fig_source_minphase()
+    make_fig_multi_sr()
     make_fig_benchmark_matrix()
     make_fig_corpus_xlsr()
     make_fig_finetune_latency()
     if args.reference_audio:
-        make_fig_multi_sr_and_spectrogram(args.applio_root, args.reference_audio)
+        make_fig_spectrogram(args.applio_root, args.reference_audio)

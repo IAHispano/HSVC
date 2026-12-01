@@ -361,6 +361,21 @@
       "HiFi-TTS": 9,
       "OpenSLR Latin American Spanish": 10
     },
-    "missing_audio_files_among_uncached_clips": 0
+    "missing_audio_files_among_uncached_clips": 0,
+    "uncached_audio_read_audit": {
+      "EARS": {
+        "shorter_than_manifest": 3,
+        "original_read_failures": 3
+      },
+      "OpenSLR Latin American Spanish": {
+        "shorter_than_manifest": 10,
+        "original_read_failures": 10
+      },
+      "HiFi-TTS": {
+        "shorter_than_manifest": 5,
+        "original_read_failures": 9,
+        "flac_integrity_failure": 4
+      }
+    }
   }
 }
