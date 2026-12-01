@@ -193,7 +193,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     # Passthrough subcommands for full training / preparation / pretraining CLIs
     sub.add_parser("train", add_help=False, help="Fine-tune or train an HSVC voice model.")
-    sub.add_parser("prepare", add_help=False, help="Build manifest and extract sharded .npz features.")
+    sub.add_parser("prepare", add_help=False, help="Unified HSVC dataset preprocessing, QA, and batched feature extraction.")
+    sub.add_parser("prepare-pretrain", add_help=False, help="Build manifest and extract sharded .npz features for large pretraining corpora.")
     sub.add_parser("pretrain", add_help=False, help="Run multi-speaker/multilingual base pretraining.")
 
     return parser
@@ -201,7 +202,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> None:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] in ("train", "prepare", "pretrain"):
+    if raw_argv and raw_argv[0] in ("train", "prepare", "prepare-pretrain", "pretrain"):
         cmd, rest = raw_argv[0], raw_argv[1:]
         if cmd == "train":
             from hsvc.train import main as train_main
@@ -209,9 +210,19 @@ def main(argv: Optional[List[str]] = None) -> None:
             train_main(rest)
             return
         if cmd == "prepare":
-            from hsvc.prepare_pretrain import main as prepare_main
+            if "--manifest" in rest or "--manifest-only" in rest:
+                from hsvc.prepare_pretrain import main as prepare_pretrain_main
 
-            prepare_main(rest)
+                prepare_pretrain_main(rest)
+            else:
+                from hsvc.prepare import main as prepare_main
+
+                prepare_main(rest)
+            return
+        if cmd == "prepare-pretrain":
+            from hsvc.prepare_pretrain import main as prepare_pretrain_main
+
+            prepare_pretrain_main(rest)
             return
         if cmd == "pretrain":
             from hsvc.pretrain import main as pretrain_main

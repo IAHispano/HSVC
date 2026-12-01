@@ -64,6 +64,7 @@ from hsvc.losses import (
     generator_loss,
 )
 from hsvc.model import HSVCConfig, HSVCGenerator
+from hsvc.prepare import prepare_dataset_hsvc
 from hsvc.prepare_pretrain import build_manifest_from_directory, extract_features
 from hsvc.tensorboard_logger import HSVCTensorBoardLogger
 
@@ -405,6 +406,7 @@ class CachedHSVCDataset(Dataset):
         silence_aug_prob: float = 0.18,
         gain_aug_db: float = 3.0,
         force_sid: Optional[int] = None,
+        cache_in_ram: bool = False,
     ):
         self.items = []
         for it in items:
@@ -421,6 +423,8 @@ class CachedHSVCDataset(Dataset):
         self.silence_aug_prob = float(silence_aug_prob)
         self.gain_aug_db = float(gain_aug_db)
         self.force_sid = force_sid
+        self.cache_in_ram = bool(cache_in_ram)
+        self._cache = {}
         self.total_duration_s = float(sum(it.get("duration", 0.0) for it, _ in self.items))
         self.unique_sids = (
             [int(force_sid)]
@@ -432,29 +436,38 @@ class CachedHSVCDataset(Dataset):
     def __len__(self):
         return len(self.items)
 
-    def __getitem__(self, idx):
+    def _load_item(self, idx):
+        if self.cache_in_ram and idx in self._cache:
+            return self._cache[idx]
         it, fp = self.items[idx]
         wav, file_sr = sf.read(it["path"], dtype="float32")
         if wav.ndim > 1:
             wav = wav.mean(axis=1)
         if file_sr != self.sr:
             wav = soxr.resample(wav, file_sr, self.sr, quality="HQ").astype(np.float32)
-        d = np.load(fp)
-        n_frames = int(d["n_frames"])
-        needed = n_frames * self.hop_in
-        if len(wav) < needed:
-            wav = np.pad(wav, (0, needed - len(wav)), mode="constant")
-        wav = wav[:needed]
-        if "content_q" in d.files:
-            c50 = d["content_q"].astype(np.float32) * d["content_scale"].astype(np.float32)[:, None]
-        else:
-            c50 = d["content_50hz"].astype(np.float32)
-        content = linear_upsample_content(c50, n_frames)
-        f0 = d["f0_100hz"].astype(np.float32)[:n_frames]
-        vuv_conf = d["vuv_conf"].astype(np.float32)[:n_frames]
-        energy_db = d["energy_db"].astype(np.float32)[:n_frames]
-        hf_energy_db = d["hf_energy_db"].astype(np.float32)[:n_frames]
+        with np.load(fp) as d:
+            n_frames = int(d["n_frames"])
+            needed = n_frames * self.hop_in
+            if len(wav) < needed:
+                wav = np.pad(wav, (0, needed - len(wav)), mode="constant")
+            wav = wav[:needed]
+            if "content_q" in d.files:
+                c50 = d["content_q"].astype(np.float32) * d["content_scale"].astype(np.float32)[:, None]
+            else:
+                c50 = d["content_50hz"].astype(np.float32)
+            content = linear_upsample_content(c50, n_frames)
+            f0 = d["f0_100hz"].astype(np.float32)[:n_frames]
+            vuv_conf = d["vuv_conf"].astype(np.float32)[:n_frames]
+            energy_db = d["energy_db"].astype(np.float32)[:n_frames]
+            hf_energy_db = d["hf_energy_db"].astype(np.float32)[:n_frames]
         sid = self.force_sid if self.force_sid is not None else int(it["sid"])
+        loaded = (content, f0, vuv_conf, energy_db, hf_energy_db, wav, sid)
+        if self.cache_in_ram:
+            self._cache[idx] = loaded
+        return loaded
+
+    def __getitem__(self, idx):
+        content, f0, vuv_conf, energy_db, hf_energy_db, wav, sid = self._load_item(idx)
         return _crop_and_augment(
             content, f0, vuv_conf, energy_db, hf_energy_db, wav, sid,
             self.hop_in, self.crop_frames, self.silence_aug_prob, self.gain_aug_db,
@@ -540,28 +553,118 @@ def train_hsvc(
         eff_sr = int(sample_rate) if sample_rate else mcfg.sample_rate
         eff_hop = int(round(eff_sr / 100.0))
 
-        # Standalone audio folder mode: auto-prepare manifest + features into <output_dir>/prepared
+        # Standalone audio folder mode: auto-prepare slices + features into <output_dir>/prepared
         if data_dir and not exp_dir and not manifest_path:
             prep_root = os.path.join(output_dir, "prepared")
-            manifest_path = os.path.join(prep_root, "manifest.json")
-            feat_dir = os.path.join(prep_root, "features")
-            build_manifest_from_directory(
+            prep_info = prepare_dataset_hsvc(
                 dataset_dir=data_dir,
-                manifest_out=manifest_path,
-                single_speaker_name=model_name if finetune_mode else None,
-            )
-            extract_features(
-                manifest_path=manifest_path,
-                feat_dir=feat_dir,
+                output_dir=prep_root,
                 sample_rate=eff_sr,
                 device=resolved_dev,
                 embedder=embedder,
                 rmvpe_path=rmvpe_path,
+                single_speaker_name=model_name if finetune_mode else None,
                 cache_dir=cache_dir,
             )
+            manifest_path = prep_info["manifest_path"]
+            feat_dir = prep_info["feat_dir"]
+
+        # Auto-detect HSVC-native prepared dataset inside an Applio experiment directory
+        # (if the user later re-ran legacy 2-step Preprocess + Extract, honor the newer layout)
+        if exp_dir and not manifest_path:
+            hsvc_prep_manifest = os.path.join(exp_dir, "hsvc_prepared", "manifest.json")
+            hsvc_prep_feats = os.path.join(exp_dir, "hsvc_prepared", "features")
+            if os.path.isfile(hsvc_prep_manifest) and os.path.isdir(hsvc_prep_feats):
+                legacy_filelist = os.path.join(exp_dir, "filelist.txt")
+                legacy_extracted = os.path.join(exp_dir, "extracted")
+                use_native_prep = True
+                if os.path.isfile(legacy_filelist) and os.path.isdir(legacy_extracted):
+                    try:
+                        if os.path.getmtime(legacy_filelist) > os.path.getmtime(hsvc_prep_manifest):
+                            use_native_prep = False
+                    except OSError:
+                        pass
+                if use_native_prep:
+                    manifest_path = hsvc_prep_manifest
+                    feat_dir = hsvc_prep_feats
+                    print(
+                        f"[HSVC] Using HSVC-native prepared dataset (continuous vuv_conf + active-RMS): "
+                        f"{os.path.join(exp_dir, 'hsvc_prepared')}",
+                        flush=True,
+                    )
 
         speaker_map = {model_name: 0}
-        if exp_dir:
+        if manifest_path:
+            with open(manifest_path, encoding="utf-8") as f:
+                manifest = json.load(f)
+            speaker_map = {model_name: 0} if finetune_mode else manifest.get("speaker_to_id", {model_name: 0})
+            ds = CachedHSVCDataset(
+                manifest["train"],
+                feat_dir,
+                sr=eff_sr,
+                hop_in=eff_hop,
+                crop_frames=tcfg["crop_frames"],
+                silence_aug_prob=tcfg["silence_aug_prob"],
+                gain_aug_db=float(tcfg.get("gain_aug_db", 3.0)),
+                force_sid=0 if finetune_mode else None,
+                cache_in_ram=bool(cache_data_in_gpu),
+            )
+            if len(ds) == 0:
+                raise FileNotFoundError(
+                    f"No matching .npz feature files found in '{feat_dir}' for manifest '{manifest_path}'."
+                )
+            if not finetune_mode:
+                mcfg.num_speakers = max(mcfg.num_speakers, int(manifest.get("num_speakers", ds.max_sid + 1)) + 64)
+            eff_bs = min(batch_size, len(ds))
+            num_workers = 0 if cache_data_in_gpu else 2
+            q_weights = [max(0.35, float(it.get("quality_score", 1.0))) for it, _ in ds.items]
+            if len(ds.unique_sids) > 1:
+                weights = [
+                    (2.5 if str(it.get("domain", "")).startswith("singing") else 1.0) * qw
+                    for (it, _), qw in zip(ds.items, q_weights)
+                ]
+                sampler = WeightedRandomSampler(weights, num_samples=max(len(ds) * 4, eff_bs * 4), replacement=True)
+                loader = DataLoader(
+                    ds,
+                    batch_size=eff_bs,
+                    sampler=sampler,
+                    num_workers=num_workers,
+                    pin_memory=resolved_dev.startswith("cuda"),
+                    drop_last=True,
+                )
+            elif min(q_weights) < 0.85 and len(ds) >= eff_bs:
+                sampler = WeightedRandomSampler(q_weights, num_samples=len(ds), replacement=True)
+                print(
+                    f"[HSVC] Quality-weighted sampling active (min_q={min(q_weights):.2f}, "
+                    f"median_q={float(np.median(q_weights)):.2f})",
+                    flush=True,
+                )
+                loader = DataLoader(
+                    ds,
+                    batch_size=eff_bs,
+                    sampler=sampler,
+                    num_workers=num_workers,
+                    pin_memory=resolved_dev.startswith("cuda"),
+                    drop_last=False,
+                )
+            else:
+                loader = DataLoader(
+                    ds,
+                    batch_size=eff_bs,
+                    shuffle=True,
+                    num_workers=num_workers,
+                    pin_memory=resolved_dev.startswith("cuda"),
+                    drop_last=False,
+                )
+            use_swap = (not finetune_mode) and (len(ds.unique_sids) > 1)
+            if epochs > 0:
+                steps = max(1, epochs * max(1, len(loader)))
+        elif exp_dir:
+            print(
+                "[HSVC] Using legacy Applio extracted layout (sliced_audios/extracted/f0_voiced; "
+                "binary vuv_conf fallback). Re-prepare with HSVC-native Prepare for continuous vuv_conf.",
+                flush=True,
+            )
             ds = ApplioExpHSVCDataset(
                 exp_dir,
                 sr=eff_sr,
@@ -585,50 +688,6 @@ def train_hsvc(
                 pin_memory=resolved_dev.startswith("cuda"),
                 drop_last=False,
             )
-            use_swap = (not finetune_mode) and (len(ds.unique_sids) > 1)
-            if epochs > 0:
-                steps = max(1, epochs * max(1, len(loader)))
-        elif manifest_path:
-            with open(manifest_path, encoding="utf-8") as f:
-                manifest = json.load(f)
-            speaker_map = {model_name: 0} if finetune_mode else manifest.get("speaker_to_id", {model_name: 0})
-            ds = CachedHSVCDataset(
-                manifest["train"],
-                feat_dir,
-                sr=eff_sr,
-                hop_in=eff_hop,
-                crop_frames=tcfg["crop_frames"],
-                silence_aug_prob=tcfg["silence_aug_prob"],
-                gain_aug_db=float(tcfg.get("gain_aug_db", 3.0)),
-                force_sid=0 if finetune_mode else None,
-            )
-            if len(ds) == 0:
-                raise FileNotFoundError(
-                    f"No matching .npz feature files found in '{feat_dir}' for manifest '{manifest_path}'."
-                )
-            if not finetune_mode:
-                mcfg.num_speakers = max(mcfg.num_speakers, int(manifest.get("num_speakers", ds.max_sid + 1)) + 64)
-            eff_bs = min(batch_size, len(ds))
-            if len(ds.unique_sids) > 1:
-                weights = [2.5 if str(it.get("domain", "")).startswith("singing") else 1.0 for it, _ in ds.items]
-                sampler = WeightedRandomSampler(weights, num_samples=max(len(ds) * 4, eff_bs * 4), replacement=True)
-                loader = DataLoader(
-                    ds,
-                    batch_size=eff_bs,
-                    sampler=sampler,
-                    num_workers=2,
-                    pin_memory=resolved_dev.startswith("cuda"),
-                    drop_last=True,
-                )
-            else:
-                loader = DataLoader(
-                    ds,
-                    batch_size=eff_bs,
-                    shuffle=True,
-                    num_workers=2,
-                    pin_memory=resolved_dev.startswith("cuda"),
-                    drop_last=False,
-                )
             use_swap = (not finetune_mode) and (len(ds.unique_sids) > 1)
             if epochs > 0:
                 steps = max(1, epochs * max(1, len(loader)))
@@ -690,7 +749,7 @@ def train_hsvc(
             optim_sc = torch.optim.AdamW(spk_critic.parameters(), lr=1e-3, betas=(0.9, 0.99), weight_decay=1e-4)
             spk_f0_lists = {}
             seen_per_spk = {}
-            if exp_dir:
+            if isinstance(ds, ApplioExpHSVCDataset):
                 for _, _, f0p, item_sid in ds.items:
                     if seen_per_spk.get(item_sid, 0) >= 12:
                         continue

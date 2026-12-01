@@ -50,6 +50,7 @@ EMBEDDER_SUBDIRS: Dict[str, str] = {
 }
 
 RMVPE_URL = f"{DEFAULT_APPLIO_RESOURCES}/predictors/rmvpe.pt"
+SWIFT_URL = f"{DEFAULT_APPLIO_RESOURCES}/predictors/swift.onnx"
 
 
 def get_cache_dir(cache_dir: Optional[str] = None) -> Path:
@@ -153,6 +154,12 @@ def download_rmvpe(cache_dir: Optional[str] = None, force: bool = False) -> str:
     """Download and cache the RMVPE pitch predictor weights (``rmvpe.pt``)."""
     dest = get_cache_dir(cache_dir) / "predictors" / "rmvpe.pt"
     return str(download_file(RMVPE_URL, dest, force=force))
+
+
+def download_swiftf0(cache_dir: Optional[str] = None, force: bool = False) -> str:
+    """Download and cache the lightweight SwiftF0 ONNX predictor (``swift.onnx``)."""
+    dest = get_cache_dir(cache_dir) / "predictors" / "swift.onnx"
+    return str(download_file(SWIFT_URL, dest, force=force))
 
 
 _HubertModelWithFinalProj = None
