@@ -1,0 +1,215 @@
+"""Tests for HSVC-native unified dataset preparation (slicing, calibration, QA, batching, train auto-detect)."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+
+import numpy as np
+import soundfile as sf
+import torch
+
+from hsvc.prepare import (
+    _build_length_buckets,
+    apply_zero_phase_highpass,
+    audit_clip_acoustics,
+    calibrate_audio_active_rms,
+    compute_clip_quality_score,
+    fuse_hybrid_pitch,
+    slice_audio_hsvc,
+    summarize_dataset_qa,
+)
+from hsvc.train import CachedHSVCDataset
+
+
+class TestHSVCPrepareDSP(unittest.TestCase):
+    def setUp(self):
+        self.sr = 48000
+
+    def _make_tone(self, sec: float, freq: float = 220.0, amp: float = 0.25) -> np.ndarray:
+        t = np.arange(int(round(sec * self.sr)), dtype=np.float32) / self.sr
+        return (amp * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
+
+    def test_active_rms_calibration_preserves_dynamics_and_ignores_silence(self):
+        # Quiet active speech (-32 dBFS) plus 2s of -65 dBFS room noise
+        rng = np.random.default_rng(42)
+        noise = (rng.standard_normal(self.sr * 2).astype(np.float32) * 10 ** (-65 / 20))
+        speech = self._make_tone(2.0, freq=200.0, amp=0.04)
+        wav = np.concatenate([noise, speech, noise])
+
+        cal, gain_db = calibrate_audio_active_rms(wav, self.sr, mode="active_rms", target_rms_db=-20.0)
+        self.assertIsNotNone(cal)
+        self.assertGreater(gain_db, 5.0)
+        self.assertLessEqual(float(np.max(np.abs(cal))), 0.892)
+
+        # Pure noise-only clip must NOT be boosted (prevents boosting room floor toward -3 dBFS)
+        quiet_only = (rng.standard_normal(self.sr * 2).astype(np.float32) * 10 ** (-62 / 20))
+        cal_q, gain_q = calibrate_audio_active_rms(quiet_only, self.sr, mode="active_rms")
+        self.assertIsNotNone(cal_q)
+        self.assertAlmostEqual(gain_q, 0.0, places=5)
+        self.assertLess(float(np.max(np.abs(cal_q))), 0.01)
+
+    def test_zero_phase_highpass_attenuates_rumble(self):
+        rumble = self._make_tone(1.0, freq=18.0, amp=0.5)
+        voice = self._make_tone(1.0, freq=440.0, amp=0.25)
+        filtered = apply_zero_phase_highpass(rumble + voice, self.sr, cutoff_hz=45.0)
+        # 18 Hz rumble strongly reduced while 440 Hz voice preserved
+        rms_rumble_out = float(np.sqrt(np.mean(apply_zero_phase_highpass(rumble, self.sr, 45.0) ** 2)))
+        rms_voice_in = float(np.sqrt(np.mean(voice ** 2)))
+        rms_voice_out = float(np.sqrt(np.mean(apply_zero_phase_highpass(voice, self.sr, 45.0) ** 2)))
+        self.assertLess(rms_rumble_out, 0.03)
+        self.assertAlmostEqual(rms_voice_out / rms_voice_in, 1.0, delta=0.05)
+        self.assertEqual(filtered.shape, rumble.shape)
+
+    def test_pause_aware_slicer_splits_on_silence_and_tapers_edges(self):
+        sil = np.zeros(int(self.sr * 1.2), dtype=np.float32)
+        p1 = self._make_tone(2.5, 220.0, 0.2)
+        p2 = self._make_tone(3.0, 330.0, 0.2)
+        wav = np.concatenate([sil, p1, sil, p2, sil])
+
+        slices = slice_audio_hsvc(wav, self.sr, mode="Automatic", min_sec=1.0, max_sec=8.0)
+        self.assertEqual(len(slices), 2)
+        for sl in slices:
+            # 10 ms edge taper ensures smooth zero boundaries (no hard-cut click)
+            self.assertLess(abs(float(sl[0])), 1e-4)
+            self.assertLess(abs(float(sl[-1])), 1e-4)
+            self.assertGreaterEqual(len(sl) / self.sr, 2.0)
+
+    def test_long_continuous_phrase_splits_at_energy_dip(self):
+        # 12s continuous singing with a clear quiet breath dip at t = 6.5s
+        t = np.arange(self.sr * 12, dtype=np.float32) / self.sr
+        env = np.ones_like(t) * 0.25
+        dip = (t >= 6.4) & (t <= 6.6)
+        env[dip] = 0.02
+        wav = (env * np.sin(2.0 * np.pi * 440.0 * t)).astype(np.float32)
+
+        slices = slice_audio_hsvc(wav, self.sr, mode="Automatic", min_sec=1.0, max_sec=8.0)
+        self.assertEqual(len(slices), 2)
+        # First slice should end right around the 6.5s energy dip (not blindly at 3.0s or 8.0s)
+        first_sec = len(slices[0]) / self.sr
+        self.assertGreater(first_sec, 6.2)
+        self.assertLess(first_sec, 6.8)
+
+    def test_simple_slicer_keeps_trailing_segment(self):
+        wav = self._make_tone(8.0, 260.0, 0.2)
+        slices = slice_audio_hsvc(wav, self.sr, mode="Simple", min_sec=1.0, chunk_len=6.0, overlap_len=0.3)
+        self.assertEqual(len(slices), 2)
+        self.assertAlmostEqual(len(slices[0]) / self.sr, 6.0, delta=0.02)
+        self.assertAlmostEqual(len(slices[1]) / self.sr, 2.3, delta=0.05)
+
+    def test_acoustic_qa_detects_bandlimited_vs_fullband_and_clipping(self):
+        rng = np.random.default_rng(7)
+        # Fullband noise + voice
+        fullband = (rng.standard_normal(self.sr * 2).astype(np.float32) * 0.1)
+        qa_full = audit_clip_acoustics(fullband, self.sr, orig_sr=48000)
+        self.assertGreater(qa_full["effective_bw_hz"], 18000.0)
+
+        # Bandlimited (16 kHz upsampled to 48 kHz)
+        import soxr
+
+        bandlim = soxr.resample(
+            soxr.resample(fullband, self.sr, 16000, quality="HQ"),
+            16000,
+            self.sr,
+            quality="HQ",
+        ).astype(np.float32)
+        qa_bl = audit_clip_acoustics(bandlim, self.sr, orig_sr=48000)
+        self.assertLess(qa_bl["effective_bw_hz"], 9000.0)
+
+        # Clipped audio
+        clipped = np.clip(self._make_tone(2.0, 220.0, 2.0), -1.0, 1.0)
+        qa_clip = audit_clip_acoustics(clipped, self.sr, orig_sr=48000)
+        self.assertGreater(qa_clip["clip_ratio"], 0.1)
+
+        summary = summarize_dataset_qa([qa_bl, qa_bl, qa_clip], target_sr=48000, source_files_total=3)
+        warnings_text = " ".join(summary["warnings"]).lower()
+        self.assertIn("bandlimited", warnings_text)
+        self.assertIn("clipping", warnings_text)
+
+    def test_length_bucketing_enforces_tight_pad_ratio(self):
+        items = [{"n_frames": nf} for nf in [200, 203, 205, 500, 505, 510, 800]]
+        buckets = _build_length_buckets(items, max_batch_size=4, max_pad_ratio=0.03)
+        # Should group [200,203,205], [500,505,510], [800]
+        self.assertEqual([len(b) for b in buckets], [3, 3, 1])
+
+    def test_cached_dataset_ram_cache_and_continuous_vuv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            wav_p = os.path.join(tmp, "clip0.flac")
+            feat_dir = os.path.join(tmp, "features")
+            os.makedirs(feat_dir, exist_ok=True)
+            n_frames = 100
+            hop = 480
+            wav = self._make_tone(1.0, 220.0, 0.2)[: n_frames * hop]
+            sf.write(wav_p, wav, self.sr, subtype="PCM_16")
+
+            c50 = np.random.randn(50, 768).astype(np.float32) * 0.5
+            scale = (np.max(np.abs(c50), axis=1, keepdims=True) / 127.0).clip(min=1e-6)
+            cq = np.clip(np.round(c50 / scale), -127, 127).astype(np.int8)
+            vuv_continuous = np.linspace(0.05, 0.95, n_frames, dtype=np.float16)
+            np.savez(
+                os.path.join(feat_dir, "clip0.npz"),
+                content_q=cq,
+                content_scale=scale.squeeze(1).astype(np.float16),
+                f0_100hz=np.full(n_frames, 220.0, dtype=np.float32),
+                vuv_conf=vuv_continuous,
+                energy_db=np.full(n_frames, -20.0, dtype=np.float16),
+                hf_energy_db=np.full(n_frames, -35.0, dtype=np.float16),
+                n_frames=np.int32(n_frames),
+            )
+            items = [{"id": "clip0", "path": wav_p, "sid": 0, "duration": 1.0}]
+            ds = CachedHSVCDataset(
+                items,
+                feat_dir,
+                sr=self.sr,
+                hop_in=hop,
+                crop_frames=80,
+                silence_aug_prob=0.0,
+                gain_aug_db=0.0,
+                cache_in_ram=True,
+            )
+            sample1 = ds[0]
+            self.assertIn(0, ds._cache)
+            # Continuous vuv_conf is preserved (not binarized to {0, 1})
+            vuv_t = sample1[2]
+            mid_vals = vuv_t[(vuv_t > 0.1) & (vuv_t < 0.9)]
+            self.assertGreater(len(mid_vals), 10)
+
+    def test_quality_scoring_and_quarantine_rules(self):
+        clean_qa = {"snr_db": 35.0, "clip_ratio": 0.0, "silence_ratio": 0.15, "active_rms_db": -20.0}
+        q_clean, r_clean = compute_clip_quality_score(clean_qa)
+        self.assertEqual(q_clean, 1.0)
+        self.assertIsNone(r_clean)
+
+        noisy_qa = {"snr_db": 12.0, "clip_ratio": 0.0, "silence_ratio": 0.2, "active_rms_db": -22.0}
+        q_noisy, r_noisy = compute_clip_quality_score(noisy_qa)
+        self.assertLess(q_noisy, 0.85)
+        self.assertIsNone(r_noisy)  # Down-weighted, not discarded
+
+        broken_clip = {"snr_db": 25.0, "clip_ratio": 0.12, "silence_ratio": 0.1, "active_rms_db": -12.0}
+        _, r_clip = compute_clip_quality_score(broken_clip)
+        self.assertEqual(r_clip, "heavy_clipping")
+
+        broken_noise = {"snr_db": 3.5, "clip_ratio": 0.0, "silence_ratio": 0.5, "active_rms_db": -45.0}
+        _, r_noise = compute_clip_quality_score(broken_noise)
+        self.assertEqual(r_noise, "severe_noise")
+
+    def test_hybrid_pitch_fusion_suppresses_false_voicing_and_recovers_high_register(self):
+        # Frame 0: agree at 220 Hz; Frame 1: RMVPE false-voicing (Swift unvoiced); Frame 2: soprano 1350 Hz (RMVPE octave-folded to 675 Hz)
+        f0_r = np.array([220.0, 180.0, 675.0], dtype=np.float32)
+        vuv_r = np.array([0.92, 0.70, 0.85], dtype=np.float32)
+        f0_s = np.array([221.0, 0.0, 1350.0], dtype=np.float32)
+        vuv_s = np.array([0.95, 0.05, 0.90], dtype=np.float32)
+
+        f0_h, vuv_h = fuse_hybrid_pitch(f0_r, vuv_r, f0_s, vuv_s)
+        self.assertGreater(float(f0_h[0]), 220.0)
+        self.assertLess(float(f0_h[0]), 221.0)
+        self.assertEqual(float(f0_h[1]), 0.0)
+        self.assertLess(float(vuv_h[1]), 0.42)
+        self.assertAlmostEqual(float(f0_h[2]), 1350.0, places=1)
+        self.assertGreater(float(vuv_h[2]), 0.85)
+
+
+if __name__ == "__main__":
+    unittest.main()
