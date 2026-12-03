@@ -240,3 +240,73 @@ def compute_sub_f0_noise_loss(
     sub_r = torch.log(sr_p.clamp_min(1e-10))
     excess = F.relu(sub_g - sub_r - 0.35)
     return (excess * sub_mask.float()).sum() / sub_mask.float().sum().clamp_min(1.0)
+
+
+def compute_five_band_log_energy(
+    wav_b1t: torch.Tensor,
+    sr: int = 48000,
+    n_fft: int = 2048,
+    hop: int = 480,
+    frame_mask_bt: Optional[torch.Tensor] = None,
+):
+    """Frame-masked log-power (dB) in sub (60-150), low (150-320), mid (320-4k), hi48 (4k-8k), and hf (8k-20k), plus STFT power & freqs."""
+    x = wav_b1t[:, 0].float()
+    win = torch.hann_window(n_fft, device=x.device, dtype=x.dtype)
+    S = torch.stft(x, n_fft=n_fft, hop_length=hop, win_length=n_fft, window=win, return_complex=True)
+    pwr = S.real.pow(2) + S.imag.pow(2)
+    T_s = pwr.shape[2]
+    if frame_mask_bt is not None:
+        m = F.interpolate(frame_mask_bt.float().unsqueeze(1), size=T_s, mode="nearest")[:, 0]
+        denom = m.sum(dim=1).clamp_min(1.0)
+    else:
+        m = None
+        denom = None
+    freqs = torch.linspace(0.0, sr * 0.5, pwr.shape[1], device=x.device)
+    scale = 10.0 / float(np.log(10.0))
+
+    def _band(lo: float, hi: float) -> torch.Tensor:
+        bmask = (freqs >= lo) & (freqs <= hi)
+        if not bmask.any():
+            return x.new_zeros((x.shape[0],))
+        bp = pwr[:, bmask, :].mean(dim=1)
+        avg_p = ((bp * m).sum(dim=1) / denom) if m is not None else bp.mean(dim=1)
+        return torch.log(avg_p + 1e-10) * scale
+
+    e_sub = _band(60.0, 150.0)
+    e_low = _band(150.0, 320.0)
+    e_mid = _band(320.0, min(4000.0, sr * 0.45))
+    e_hi48 = _band(4000.0, min(8000.0, sr * 0.48))
+    e_hf = _band(8000.0, min(20000.0, sr * 0.48)) if sr > 16000 else e_hi48
+    return e_sub, e_low, e_mid, e_hi48, e_hf, pwr, freqs
+
+
+def compute_f0_fundamental_loss(
+    pwr_swap: torch.Tensor,
+    pwr_ref: torch.Tensor,
+    freqs: torch.Tensor,
+    f0_100hz: torch.Tensor,
+    energy_db: torch.Tensor,
+    margin_db: float = 3.0,
+) -> torch.Tensor:
+    """Penalize fundamental (0.78*f0 .. 1.32*f0) energy attenuation beyond ``margin_db`` on unshifted voiced swaps."""
+    T_s = pwr_swap.shape[2]
+    f0_s = F.interpolate(f0_100hz.float().unsqueeze(1), size=T_s, mode="nearest")[:, 0]
+    e_s = F.interpolate(energy_db.float().unsqueeze(1), size=T_s, mode="nearest")[:, 0]
+    voiced = (f0_s >= 55.0) & (f0_s <= 600.0) & (e_s > -45.0)
+    if not voiced.any():
+        return pwr_swap.new_tensor(0.0)
+
+    fr = freqs.view(1, -1, 1)
+    f0_b = f0_s.unsqueeze(1)
+    fund_mask = (fr >= 0.78 * f0_b) & (fr <= 1.32 * f0_b) & voiced.unsqueeze(1)
+    if not fund_mask.any():
+        return pwr_swap.new_tensor(0.0)
+
+    fm = fund_mask.float()
+    denom = fm.sum(dim=1).clamp_min(1.0)
+    scale = 10.0 / float(np.log(10.0))
+    db_s = torch.log((pwr_swap * fm).sum(dim=1) / denom + 1e-10) * scale
+    db_r = torch.log((pwr_ref * fm).sum(dim=1) / denom + 1e-10) * scale
+    v_f = voiced.float()
+    drop = F.relu((db_r - db_s) - margin_db)
+    return (drop * v_f).sum() / v_f.sum().clamp_min(1.0)

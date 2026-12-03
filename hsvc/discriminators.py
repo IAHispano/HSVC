@@ -210,8 +210,8 @@ class HardenedSpectralSpeakerCritic(nn.Module):
             mel_filterbank(sr=sr, n_fft=self.n_fft, n_mels=n_mels, fmin=40.0, fmax=min(16000.0, sr / 2.0))
         ).float()
         self.register_buffer("mel_fb", fb, persistent=False)
-        self.register_buffer("centroids", torch.zeros(num_speakers, 512), persistent=False)
-        self.register_buffer("centroid_init", torch.zeros(num_speakers, dtype=torch.bool), persistent=False)
+        self.register_buffer("centroids", torch.zeros(num_speakers, 512), persistent=True)
+        self.register_buffer("centroid_init", torch.zeros(num_speakers, dtype=torch.bool), persistent=True)
 
         self.net = nn.Sequential(
             nn.Conv1d(n_mels, 192, 5, padding=2),
