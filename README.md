@@ -37,6 +37,61 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 - **Silence-aware decoding** — energy gating at the excitation, filtered spectrum, and output; additive STFT residuals are disabled in the released checkpoint.
 - **Standalone integration** — no Applio runtime or `librosa` dependency. Supports HSVC `.pth` checkpoints shared with Applio.
 - **End-to-end workflows** — file and batch conversion, optional FAISS retrieval, FFmpeg/DeepFilterNet3 cleanup, soft noise gating, single-speaker fine-tuning, multilingual pretraining, and checkpoint conversion.
+- **Unified Voice-to-Voice, One-Shot (Offline & Real-Time), and Multilingual TTS (`hsvc.tts`)** — this branch adds stateful incremental streaming (`HSVCStreamer.stream_chunk`), cached zero-overhead one-shot timbre conversion (`hsvc oneshot`), and `HSTTS` (`hsvc.tts`, an OT-CFM multilingual TTS front-end that drives any frozen HSVC voice checkpoint at 48 kHz).
+
+## Unified Harmonic-Spectral Ecosystem
+
+This branch extends `HSVC` into a unified foundation with three modes sharing one 48 kHz Harmonic-Spectral decoder (while keeping the standalone neural vocoder in its own repo):
+
+| Component | Package / Repo | Modes | Notes |
+| :--- | :--- | :--- | :--- |
+| **HSVC Voice-to-Voice** | `hsvc` (`hsvc infer`) | Offline + real-time streaming | Fixed/fine-tuned speakers, `HSVCStreamer.stream_chunk` |
+| **HSVC One-Shot** | `hsvc` (`hsvc oneshot`) | Offline + real-time streaming | 3–30 s reference via `HSVCReferenceEncoder`; zero per-frame latency once cached or injected |
+| **HSTTS (`hsvc.tts`)** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 14-language Matcha-style OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz (`small 6.00M` / `base 16.26M`, `0.45 MB` Style LoRA) |
+| **HSVocoder (Standalone)** | [IAHispano/HSVC-Vocoder](https://github.com/IAHispano/HSVC-Vocoder) | Dual-mode mel / mel+F0 neural vocoder | Separate standalone repository for mel-to-waveform vocoding |
+
+### One-Shot Voice Conversion (Offline & Real-Time)
+
+```bash
+# Offline one-shot conversion
+hsvc oneshot --model v2 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out.wav
+
+# Real-time chunked streaming one-shot conversion
+hsvc oneshot --model v2 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming
+```
+
+```python
+from hsvc import HSVCPipeline, HSVCStreamer
+
+pipe = HSVCPipeline.from_pretrained("v2", ref_encoder_path="ref_enc.pth")
+pipe.set_oneshot_reference("target_ref.wav", inject_sid=0)  # zero-overhead once injected
+
+# Offline or streaming file conversion using the cached one-shot voice
+pipe.convert_oneshot_file("input.wav", "out.wav", ref_audio="target_ref.wav", streaming=True)
+
+# Stateful incremental real-time chunks (100 Hz feature chunks -> exact-length 48 kHz audio)
+streamer = HSVCStreamer(pipe.model, context_frames=40, crossfade_samples=240)
+# wav_chunk = streamer.stream_chunk(c_chunk, f0_chunk, vuv_chunk, e_chunk, hf_chunk, sid=0)
+```
+
+### Multilingual Text-to-Speech (`HSTTS` / `hsvc.tts`)
+
+`HSTTS` targets HSVC's frozen `256-d` `z_content` + 4 prosody channels (`rel_log_f0`, `vuv`, `energy_db`, `hf_energy_db`) at 50 Hz via 6–8 step OT-CFM, reusing any existing HSVC voice checkpoint at 48 kHz without retraining the decoder:
+
+```bash
+# Synthesize with any trained HSVC voice or one-shot reference
+hsvc tts --tts-model hstts_base.pth --hsvc-model v2 --lang es --speaker exp_ex01 --text "Hola mundo." -o out.wav
+
+# Train HSTTS (or adapt a speaker's rhythm/intonation with a 0.45 MB Style LoRA)
+hsvc train-tts --config base --hsvc-ckpt hsvc_base_48k.pth --manifest train.jsonl --out-dir runs/hstts
+```
+
+```python
+from hsvc import HSTTS, HSTTSPipeline, load_tts_config
+
+pipe = HSTTSPipeline(tts_model="hstts_base.pth", hsvc_checkpoint="v2")
+audio, sr, meta = pipe.synthesize("Hello from HSTTS at 48 kHz.", lang="en", speaker="exp_ex01", n_steps=8)
+```
 
 ## Installation
 
@@ -60,6 +115,7 @@ pip install -e .
 ```bash
 pip install -e ".[train]"   # TensorBoard and spectrogram/audio diagnostics
 pip install -e ".[faiss]"   # FAISS feature retrieval (.index support)
+pip install -e ".[tts]"     # Optional IPA phonemizer backend for HSTTS (UTF-8 fallback built-in)
 pip install -e ".[all]"     # Training telemetry and FAISS
 pip install -e ".[dev]"     # pytest
 ```

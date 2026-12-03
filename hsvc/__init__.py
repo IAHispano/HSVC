@@ -59,6 +59,17 @@ from hsvc.spectral import (
     build_erb_interpolation_matrix,
 )
 from hsvc.streaming import HSVCStreamer
+from hsvc.tts import (
+    HSTTS,
+    HSTTSConfig,
+    HSTTSPipeline,
+    HSVCTTS,
+    HSVCTTSConfig,
+    HSVCTTSPipeline,
+    MultilingualTextFrontend,
+    inject_style_lora,
+    load_tts_config,
+)
 
 __all__ = [
     "__version__",
@@ -73,6 +84,13 @@ __all__ = [
     "HSVCReferenceEncoder",
     "HSVCReferenceEncoderConfig",
     "HSVCStreamer",
+    "HSTTS",
+    "HSTTSConfig",
+    "HSTTSPipeline",
+    "HSVCTTS",
+    "HSVCTTSConfig",
+    "HSVCTTSPipeline",
+    "MultilingualTextFrontend",
     "NeuralTimbreBank",
     "StreamingConvNeXtFiLMBlock",
     "UtteranceSpeakerAdversary",
@@ -99,10 +117,12 @@ __all__ = [
     "generator_loss",
     "get_cache_dir",
     "get_config_path",
+    "inject_style_lora",
     "inspect_checkpoint",
     "is_hsvc_checkpoint",
     "is_pretrained_variant",
     "load_embedder",
+    "load_tts_config",
     "mel_filterbank",
     "mel_frequencies",
     "prepare_dataset_hsvc",

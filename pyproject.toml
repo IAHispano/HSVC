@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "hsvc"
 version = "2.0.0"
-description = "HSVC — Standalone 48 kHz Harmonic-Spectral Voice Conversion (real-time streaming, universal multi-sample-rate, fine-tuning & pretraining)"
+description = "HSVC — Unified 48 kHz Harmonic-Spectral Voice Suite (Voice-to-Voice, One-Shot Real-Time, and Multilingual HSVC-TTS)"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -52,11 +52,15 @@ train = [
 faiss = [
     "faiss-cpu>=1.7.4",
 ]
+tts = [
+    "phonemizer>=3.2.1",
+]
 all = [
     "tensorboard>=2.14.0",
     "matplotlib>=3.7.0",
     "tqdm>=4.65.0",
     "faiss-cpu>=1.7.4",
+    "phonemizer>=3.2.1",
 ]
 dev = [
     "pytest>=7.4.0",
@@ -69,6 +73,7 @@ hsvc = "hsvc.cli:main"
 Homepage = "https://github.com/IAHispano/HSVC"
 Repository = "https://github.com/IAHispano/HSVC"
 "Pretrained Weights" = "https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M"
+"Standalone Vocoder" = "https://github.com/IAHispano/HSVC-Vocoder"
 "VC Benchmark" = "https://github.com/IAHispano/vc-benchmark"
 Applio = "https://github.com/IAHispano/Applio"
 

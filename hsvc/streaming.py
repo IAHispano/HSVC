@@ -48,9 +48,131 @@ class HSVCStreamer:
         self.reset()
 
     def reset(self):
-        """Reset streaming phase and overlap-add tail buffers."""
+        """Reset streaming phase, incremental context history, and overlap-add tail buffers."""
         self._running_turns = 0.0
         self._prev_tail = None
+        self._rt_prev_last_sample = None
+        self._rt_init_turns = torch.zeros((1, 1), dtype=torch.float64, device=self.device)
+        self._rt_noise = torch.empty((1, 0), dtype=torch.float32, device=self.device)
+        self._rt_ctx = None  # tuple of (c, f0, vc, e, hf) tensors [1, T_ctx, ...]
+        self._rt_total_emitted = 0
+
+    @torch.inference_mode()
+    def stream_chunk(
+        self,
+        content_chunk: np.ndarray,
+        f0_chunk: np.ndarray,
+        vuv_chunk: np.ndarray,
+        energy_chunk: np.ndarray,
+        hf_energy_chunk: np.ndarray,
+        sid: int = 0,
+        noise_scale: float = 1.0,
+        ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+        *,
+        reduce_artifacts: bool = True,
+    ) -> np.ndarray:
+        """Incrementally synthesize one live 100 Hz feature chunk (supports fixed-speaker & one-shot).
+
+        Maintains bounded past context (``context_frames``), exact ``float64`` harmonic phase
+        continuity, shared white-noise excitation, and raised-cosine crossfading across calls.
+        Call ``reset()`` before starting a new stream.
+
+        Args:
+            content_chunk: ``[T_new, 768]`` 100 Hz ContentVec frames for the new chunk.
+            f0_chunk: ``[T_new]`` 100 Hz pitch contour in Hz.
+            vuv_chunk: ``[T_new]`` 100 Hz voicing confidence.
+            energy_chunk: ``[T_new]`` 100 Hz RMS loudness in dBFS.
+            hf_energy_chunk: ``[T_new]`` 100 Hz >3 kHz loudness in dBFS.
+            sid: Target speaker ID (or 0 when ``ref_timbre`` is supplied or injected).
+            noise_scale: Aperiodic noise scaling factor.
+            ref_timbre: Optional one-shot ``(global_emb, proto_values)`` from ``HSVCReferenceEncoder``.
+            reduce_artifacts: Enable inference artifact controls.
+
+        Returns:
+            Clipped mono waveform ``np.ndarray`` of shape ``[T_new * hop_in]``.
+        """
+        T_new = int(len(f0_chunk))
+        if T_new == 0:
+            return np.zeros(0, dtype=np.float32)
+
+        c_new = torch.from_numpy(content_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
+        f0_new = torch.from_numpy(f0_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
+        vc_new = torch.from_numpy(vuv_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
+        e_new = torch.from_numpy(energy_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
+        hf_new = torch.from_numpy(hf_energy_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
+
+        if self._rt_ctx is None:
+            c_win, f0_win, vc_win, e_win, hf_win = c_new, f0_new, vc_new, e_new, hf_new
+            past_len = 0
+        else:
+            pc, pf0, pvc, pe, phf = self._rt_ctx
+            past_len = int(pf0.shape[1])
+            c_win = torch.cat((pc, c_new), dim=1)
+            f0_win = torch.cat((pf0, f0_new), dim=1)
+            vc_win = torch.cat((pvc, vc_new), dim=1)
+            e_win = torch.cat((pe, e_new), dim=1)
+            hf_win = torch.cat((phf, hf_new), dim=1)
+
+        T_win = int(f0_win.shape[1])
+        win_samples = T_win * self.hop_in
+        clean_f0 = clean_source_f0(f0_win)
+        source_f0_sr = upsample_source_f0(clean_f0, self.hop_in)
+
+        new_noise_n = win_samples - int(self._rt_noise.shape[-1])
+        if new_noise_n > 0:
+            extra = torch.randn(1, new_noise_n, dtype=torch.float32, device=self.device)
+            self._rt_noise = torch.cat((self._rt_noise, extra), dim=-1)
+
+        sid_t = torch.tensor([int(sid)], dtype=torch.long, device=self.device)
+        wav_win = self.model(
+            c_win,
+            f0_win,
+            vc_win,
+            e_win,
+            hf_win,
+            sid_t,
+            init_turns=self._rt_init_turns,
+            source_f0_sr=source_f0_sr,
+            source_noise=self._rt_noise[:, :win_samples],
+            noise_scale=noise_scale,
+            ref_timbre=ref_timbre,
+            reduce_artifacts=reduce_artifacts,
+        )[0, 0].cpu().float().numpy()
+
+        local_start = past_len * self.hop_in
+        local_end = (past_len + T_new) * self.hop_in
+        seg = wav_win[local_start:local_end].copy()
+
+        # Phase-aligned boundary error decay: avoids comb-filtering / phase-shift notches
+        # while cancelling any tiny finite-receptive-field step at the chunk boundary.
+        if self._rt_prev_last_sample is not None and local_start > 0 and len(seg) > 0:
+            err = float(self._rt_prev_last_sample - wav_win[local_start - 1])
+            n_fade = min(self.crossfade_samples, len(seg))
+            if n_fade == self.crossfade_samples:
+                seg[:n_fade] = seg[:n_fade] + err * self.fade_out
+            else:
+                t = np.linspace(0.0, 1.0, n_fade, dtype=np.float32)
+                seg[:n_fade] = seg[:n_fade] + err * (0.5 * (1.0 + np.cos(np.pi * t)))
+        if len(seg) > 0:
+            self._rt_prev_last_sample = float(seg[-1])
+
+        # Trim ring buffer to context_frames and advance phase + noise timeline accordingly
+        keep = min(T_win, self.context_frames)
+        drop_frames = T_win - keep
+        if drop_frames > 0:
+            drop_samples = drop_frames * self.hop_in
+            cycles = source_f0_sr[:, :drop_samples].sum(dim=1, keepdim=True, dtype=torch.float64)
+            self._rt_init_turns = (self._rt_init_turns + cycles / float(self.sample_rate)).remainder(1.0)
+            self._rt_noise = self._rt_noise[:, drop_samples:]
+        self._rt_ctx = (
+            c_win[:, drop_frames:].detach(),
+            f0_win[:, drop_frames:].detach(),
+            vc_win[:, drop_frames:].detach(),
+            e_win[:, drop_frames:].detach(),
+            hf_win[:, drop_frames:].detach(),
+        )
+        self._rt_total_emitted += T_new
+        return np.clip(seg, -1.0, 1.0)
 
     @torch.inference_mode()
     def stream_full_features(

@@ -1,0 +1,186 @@
+"""Unit & CPU integration tests for HSVC One-Shot real-time streaming and HSVC-TTS (HSTTS)."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from hsvc import (
+    HSTTS,
+    HSTTSPipeline,
+    HSVCConfig,
+    HSVCGenerator,
+    HSVCReferenceEncoder,
+    HSVCStreamer,
+    HSVCTTS,
+    HSVCTTSPipeline,
+    MultilingualTextFrontend,
+    inject_style_lora,
+    load_tts_config,
+)
+from hsvc.cli import build_parser
+from hsvc.tts import (
+    SUPPORTED_LANGUAGES,
+    extract_style_lora_state,
+    load_style_lora_state,
+    monotonic_alignment_search,
+    pack_hsvc_targets,
+    style_lora_parameters,
+)
+
+
+class TestOneShotRealtimeAndTTS(unittest.TestCase):
+    def setUp(self) -> None:
+        torch.manual_seed(42)
+
+    def test_cli_subcommands_present(self) -> None:
+        parser = build_parser()
+        args_os = parser.parse_args(
+            ["oneshot", "--ref-encoder", "ref.pth", "-r", "voice.wav", "-i", "in.wav", "-o", "out.wav", "--streaming"]
+        )
+        self.assertEqual(args_os.command, "oneshot")
+        self.assertTrue(args_os.streaming)
+
+        args_tts = parser.parse_args(
+            ["tts", "-t", "Hola mundo", "-l", "es", "-o", "out.wav", "--steps", "8", "--cfg", "1.5"]
+        )
+        self.assertEqual(args_tts.command, "tts")
+        self.assertEqual(args_tts.lang, "es")
+        self.assertEqual(args_tts.steps, 8)
+
+    def test_incremental_realtime_stream_chunk_fixed_and_oneshot(self) -> None:
+        """Verify HSVCStreamer.stream_chunk works for both fixed-speaker and one-shot real-time streaming."""
+        cfg = HSVCConfig(
+            sample_rate=24000,
+            ref_sample_rate=24000,
+            hop_in=240,
+            hop_dec=120,
+            win_dec=480,
+            n_fft_dec=1024,
+            n_erb_bands=64,
+            erb_2d_bins=32,
+            num_speakers=8,
+            content_dim=32,
+            bottleneck_dim=16,
+            hidden_dim=32,
+            spk_dim=16,
+            num_protos=4,
+            n_enc_layers=2,
+            n_dec_1d_layers=1,
+            n_spec_2d_layers=1,
+            spec_2d_channels=16,
+        )
+        model = HSVCGenerator(cfg).eval()
+        streamer = HSVCStreamer(model, context_frames=16, lookahead_frames=2, crossfade_samples=120, device="cpu")
+
+        T_total = 40
+        chunk = 8
+        c = np.random.randn(T_total, 32).astype(np.float32) * 0.2
+        f0 = np.full(T_total, 200.0, dtype=np.float32)
+        vuv = np.ones(T_total, dtype=np.float32)
+        e_db = np.full(T_total, -18.0, dtype=np.float32)
+        hf_db = np.full(T_total, -28.0, dtype=np.float32)
+
+        # 1. Fixed-speaker incremental streaming
+        streamer.reset()
+        outs_fixed = []
+        for pos in range(0, T_total, chunk):
+            seg = streamer.stream_chunk(
+                c[pos : pos + chunk],
+                f0[pos : pos + chunk],
+                vuv[pos : pos + chunk],
+                e_db[pos : pos + chunk],
+                hf_db[pos : pos + chunk],
+                sid=1,
+            )
+            self.assertEqual(len(seg), chunk * cfg.hop_in)
+            outs_fixed.append(seg)
+        wav_fixed = np.concatenate(outs_fixed)
+        self.assertEqual(len(wav_fixed), T_total * cfg.hop_in)
+        self.assertTrue(np.isfinite(wav_fixed).all())
+
+        # 2. One-shot incremental streaming (using ref_timbre AND injected zero-overhead timbre)
+        ref_timbre = (torch.randn(1, 16) * 0.05, torch.randn(1, 4, 16) * 0.03)
+        streamer.reset()
+        outs_os = [
+            streamer.stream_chunk(
+                c[pos : pos + chunk],
+                f0[pos : pos + chunk],
+                vuv[pos : pos + chunk],
+                e_db[pos : pos + chunk],
+                hf_db[pos : pos + chunk],
+                sid=0,
+                ref_timbre=ref_timbre,
+            )
+            for pos in range(0, T_total, chunk)
+        ]
+        wav_os = np.concatenate(outs_os)
+        self.assertEqual(len(wav_os), T_total * cfg.hop_in)
+        self.assertTrue(np.isfinite(wav_os).all())
+
+        # Zero-overhead injected one-shot must run cleanly via sid=0 without passing ref_timbre
+        model.inject_reference_timbre(ref_timbre[0], ref_timbre[1], sid=0)
+        streamer.reset()
+        seg_inj = streamer.stream_chunk(c[:chunk], f0[:chunk], vuv[:chunk], e_db[:chunk], hf_db[:chunk], sid=0)
+        self.assertEqual(len(seg_inj), chunk * cfg.hop_in)
+        self.assertTrue(np.isfinite(seg_inj).all())
+
+    def test_hstts_multilingual_mas_and_style_lora(self) -> None:
+        self.assertIs(HSTTS, HSVCTTS)
+        self.assertIs(HSTTSPipeline, HSVCTTSPipeline)
+
+        fe = MultilingualTextFrontend(use_phonemizer=False)
+        for lang in SUPPORTED_LANGUAGES:
+            toks, lid = fe.encode("Hello, world! Test?", lang=lang)
+            self.assertGreater(len(toks), 4)
+            self.assertGreaterEqual(lid, 0)
+
+        # Exact MAS recovery
+        true_durs = [3, 4, 2, 5]
+        mu_x = torch.randn(1, 4, 16) * 3.0
+        target_y = torch.cat([mu_x[:, i : i + 1, :].repeat(1, d, 1) for i, d in enumerate(true_durs)], dim=1)
+        attn, durs = monotonic_alignment_search(mu_x, target_y, torch.tensor([4]), torch.tensor([sum(true_durs)]))
+        self.assertTrue(torch.allclose(durs[0], torch.tensor(true_durs, dtype=torch.float32)))
+
+        # Style LoRA freezes text encoder and keeps adapter compact
+        model = HSTTS(load_tts_config("small")).train()
+        n_rep = inject_style_lora(model, rank=8, alpha=16.0)
+        self.assertGreater(n_rep, 10)
+        for p in model.text_encoder.parameters():
+            self.assertFalse(p.requires_grad)
+        sd = extract_style_lora_state(model)
+        size_mb = sum(t.numel() * t.element_size() for t in sd.values()) / (1024 * 1024)
+        self.assertLess(size_mb, 1.0)
+        tokens = torch.randint(8, 200, (2, 12))
+        losses = model.compute_loss(tokens, torch.tensor([12, 10]), torch.tensor([0, 1]), torch.randn(2, 32, 260) * 0.2, torch.tensor([32, 28]))
+        losses["total"].backward()
+        self.assertGreater(sum(float(p.grad.abs().sum().item()) for p in style_lora_parameters(model) if p.grad is not None), 0.0)
+        load_style_lora_state(model, sd)
+
+    def test_hstts_end_to_end_with_local_v3_checkpoint(self) -> None:
+        v3_ckpt = Path("/home/pascal/Applio/logs/pretrain_v3/hsvc_base_48k_v3/hsvc_base_48k_v3_280k.pth")
+        if not v3_ckpt.is_file():
+            self.skipTest("Local HSVC v3 checkpoint not present")
+
+        tts = HSTTS(load_tts_config("small")).eval()
+        pipe = HSTTSPipeline(tts, hsvc_checkpoint=v3_ckpt, device="cpu", use_phonemizer=False)
+        wav, sr, meta = pipe.synthesize(
+            "Testing unified HSVC and HSTTS synthesis at forty eight kilohertz.",
+            lang="en",
+            speaker="exp_ex01",
+            n_steps=6,
+            cfg_scale=1.5,
+            seed=42,
+        )
+        self.assertEqual(sr, 48000)
+        self.assertTrue(np.isfinite(wav).all())
+        tail_rms = float(np.sqrt(np.mean(wav[-int(0.08 * sr) :] ** 2) + 1e-12))
+        self.assertLess(20.0 * np.log10(max(tail_rms, 1e-12)), -60.0)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

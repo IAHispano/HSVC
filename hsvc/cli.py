@@ -57,6 +57,86 @@ def _cmd_infer(args: argparse.Namespace) -> None:
         print(f"[HSVC] Converted ({pipe.sr} Hz) -> {os.path.abspath(out)}")
 
 
+def _cmd_oneshot(args: argparse.Namespace) -> None:
+    from hsvc.pipeline import HSVCPipeline
+
+    pipe = HSVCPipeline(
+        model_path=args.model,
+        device=args.device,
+        embedder_name=args.embedder,
+        rmvpe_path=args.rmvpe_path,
+        target_sr=args.target_sr,
+        ref_encoder_path=args.ref_encoder,
+        cache_dir=args.cache_dir,
+    )
+    pipe.set_oneshot_reference(args.ref_audio, inject_sid=(0 if args.streaming else None))
+    kwargs = dict(
+        ref_audio=None,
+        pitch_shift=args.pitch,
+        noise_scale=args.noise_scale,
+        reduce_artifacts=args.reduce_artifacts,
+        streaming=args.streaming,
+        chunk_frames=args.chunk_frames,
+        cleanup_mode=args.cleanup_mode,
+        cleanup_strength=args.cleanup_strength,
+        cleanup_stage=args.cleanup_stage,
+        noise_gate_db=args.noise_gate_db,
+    )
+    if os.path.isdir(args.input):
+        outs = pipe.convert_directory(args.input, args.output, speaker_id="oneshot", **kwargs)
+        print(f"[HSVC One-Shot] Converted {len(outs)} file(s) -> {os.path.abspath(args.output)}")
+    else:
+        out = pipe.convert_oneshot_file(args.input, args.output, **kwargs)
+        mode = "streaming" if args.streaming else "offline"
+        print(f"[HSVC One-Shot] Converted ({mode}, {pipe.sr} Hz) -> {os.path.abspath(out)}")
+
+
+def _cmd_tts(args: argparse.Namespace) -> None:
+    import soundfile as sf
+
+    from hsvc.tts import HSVCTTS, HSVCTTSPipeline, load_tts_config
+
+    if args.tts_model:
+        tts_model = args.tts_model
+    else:
+        tts_model = HSVCTTS(load_tts_config(args.config)).eval()
+
+    pipe = HSVCTTSPipeline(
+        tts_model=tts_model,
+        hsvc_checkpoint=args.hsvc_model,
+        device=args.device,
+        target_sr=args.target_sr,
+        use_phonemizer=(not args.no_phonemizer),
+        ref_encoder_path=args.ref_encoder or None,
+        rmvpe_path=args.rmvpe_path,
+        embedder_name=args.embedder,
+        cache_dir=args.cache_dir,
+    )
+    if args.style_lora:
+        pipe.load_style_lora(args.style_lora)
+
+    wav, sr, meta = pipe.synthesize(
+        text=args.text,
+        lang=args.lang,
+        speaker=args.speaker,
+        ref_audio=args.ref_audio or None,
+        target_f0_hz=args.target_f0,
+        pitch_shift=args.pitch,
+        n_steps=args.steps,
+        cfg_scale=args.cfg,
+        length_scale=args.length_scale,
+        temperature=args.temperature,
+        reduce_artifacts=args.reduce_artifacts,
+        seed=args.seed,
+    )
+    os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
+    sf.write(args.output, wav, sr)
+    print(
+        f"[HSVC-TTS] Synthesized {meta['duration_sec']:.2f}s ({sr} Hz, lang={meta['lang']}, "
+        f"one_shot={meta['one_shot_timbre']}) -> {os.path.abspath(args.output)}"
+    )
+
+
 def _cmd_convert_sr(args: argparse.Namespace) -> None:
     from hsvc.convert import batch_convert_hsvc_checkpoint, convert_hsvc_checkpoint
 
@@ -162,6 +242,57 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--limit", type=int, default=40, help="Max speakers to display with --list-speakers.")
     p_inf.set_defaults(func=_cmd_infer)
 
+    # oneshot
+    p_os = sub.add_parser("oneshot", help="One-shot voice-to-voice conversion (offline or real-time streaming) from a 3-30 s reference clip.")
+    p_os.add_argument("--model", default="v2", help="Local HSVC .pth path or pretrained variant ('v2', 'v2-fp16').")
+    p_os.add_argument("--ref-encoder", required=True, help="Path to HSVCReferenceEncoder .pth sidecar.")
+    p_os.add_argument("--ref-audio", "-r", required=True, help="3-30 s target reference audio clip.")
+    p_os.add_argument("--input", "-i", required=True, help="Input audio file or directory.")
+    p_os.add_argument("--output", "-o", required=True, help="Output WAV file or directory.")
+    p_os.add_argument("--pitch", "-p", type=float, default=0.0, help="Pitch shift in semitones.")
+    p_os.add_argument("--target-sr", type=int, default=None, help="Zero-shot target sample rate (16000..48000).")
+    p_os.add_argument("--streaming", action="store_true", help="Use bounded-context phase-continuous real-time streaming.")
+    p_os.add_argument("--chunk-frames", type=int, default=8, help="Streaming chunk size in 10 ms frames (default: 8 = 80 ms).")
+    p_os.add_argument("--noise-scale", type=float, default=1.0)
+    p_os.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True)
+    p_os.add_argument("--cleanup-mode", choices=("off", "light", "speech"), default="off")
+    p_os.add_argument("--cleanup-strength", type=float, default=12.0)
+    p_os.add_argument("--cleanup-stage", choices=("input", "output", "both"), default="input")
+    p_os.add_argument("--noise-gate-db", type=float, default=-100.0)
+    p_os.add_argument("--embedder", default="contentvec")
+    p_os.add_argument("--rmvpe-path", default=None)
+    p_os.add_argument("--device", default=None)
+    p_os.add_argument("--cache-dir", default=None)
+    p_os.set_defaults(func=_cmd_oneshot)
+
+    # tts
+    p_tts = sub.add_parser("tts", help="Multilingual HSVC-TTS synthesis driving any trained HSVC voice or one-shot reference.")
+    p_tts.add_argument("--text", "-t", required=True, help="Input text to synthesize.")
+    p_tts.add_argument("--output", "-o", required=True, help="Output WAV file path.")
+    p_tts.add_argument("--lang", "-l", default="en", help="Language code (en, es, fr, de, it, ru, ar, hi, ta, tr, vi, zh, ja, ko).")
+    p_tts.add_argument("--tts-model", default="", help="Path to trained hsvc_tts .pth checkpoint.")
+    p_tts.add_argument("--config", default="tts_base", help="Fallback TTS config preset if --tts-model is omitted.")
+    p_tts.add_argument("--hsvc-model", default="v2", help="HSVC voice checkpoint path or pretrained variant ('v2').")
+    p_tts.add_argument("--speaker", "-s", default="0", help="Target speaker ID or name in --hsvc-model.")
+    p_tts.add_argument("--ref-audio", "-r", default="", help="Optional 3-10 s reference audio for prosody style and/or one-shot timbre.")
+    p_tts.add_argument("--ref-encoder", default="", help="Optional HSVCReferenceEncoder .pth for one-shot timbre cloning.")
+    p_tts.add_argument("--style-lora", default="", help="Optional per-speaker Style LoRA .pth adapter (< 1 MB).")
+    p_tts.add_argument("--target-f0", type=float, default=None, help="Target median pitch in Hz (auto from --ref-audio or 180 Hz).")
+    p_tts.add_argument("--pitch", "-p", type=float, default=0.0, help="Pitch shift in semitones.")
+    p_tts.add_argument("--target-sr", type=int, default=None, help="Optional native multi-rate output (16000..48000).")
+    p_tts.add_argument("--steps", type=int, default=8, help="OT-CFM Euler sampling steps (default: 8).")
+    p_tts.add_argument("--cfg", type=float, default=1.5, help="Classifier-Free Guidance scale (default: 1.5).")
+    p_tts.add_argument("--length-scale", type=float, default=1.0, help="Speaking rate multiplier (>1 slower, <1 faster).")
+    p_tts.add_argument("--temperature", type=float, default=0.667, help="CFM prior sampling temperature.")
+    p_tts.add_argument("--seed", type=int, default=None)
+    p_tts.add_argument("--no-phonemizer", action="store_true", help="Disable espeak-ng IPA phonemizer and use UTF-8 byte frontend.")
+    p_tts.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True)
+    p_tts.add_argument("--embedder", default="contentvec")
+    p_tts.add_argument("--rmvpe-path", default=None)
+    p_tts.add_argument("--device", default=None)
+    p_tts.add_argument("--cache-dir", default=None)
+    p_tts.set_defaults(func=_cmd_tts)
+
     # convert-sr
     p_conv = sub.add_parser("convert-sr", help="Convert an HSVC checkpoint to another sample rate and/or FP16.")
     p_conv.add_argument("--input", "-i", required=True, help="Source HSVC .pth checkpoint or pretrained variant.")
@@ -196,18 +327,24 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("prepare", add_help=False, help="Unified HSVC dataset preprocessing, QA, and batched feature extraction.")
     sub.add_parser("prepare-pretrain", add_help=False, help="Build manifest and extract sharded .npz features for large pretraining corpora.")
     sub.add_parser("pretrain", add_help=False, help="Run multi-speaker/multilingual base pretraining.")
+    sub.add_parser("train-tts", add_help=False, help="Train multilingual HSVC-TTS or a rapid per-speaker Style LoRA.")
 
     return parser
 
 
 def main(argv: Optional[List[str]] = None) -> None:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] in ("train", "prepare", "prepare-pretrain", "pretrain"):
+    if raw_argv and raw_argv[0] in ("train", "prepare", "prepare-pretrain", "pretrain", "train-tts"):
         cmd, rest = raw_argv[0], raw_argv[1:]
         if cmd == "train":
             from hsvc.train import main as train_main
 
             train_main(rest)
+            return
+        if cmd == "train-tts":
+            from hsvc.tts.train import main as train_tts_main
+
+            train_tts_main(rest)
             return
         if cmd == "prepare":
             if "--manifest" in rest or "--manifest-only" in rest:

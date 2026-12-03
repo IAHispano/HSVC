@@ -62,6 +62,7 @@ class HSVCPipeline:
         self.contentvec = load_embedder(embedder_name, cache_dir=cache_dir).to(self.device).eval()
 
         self.ref_encoder: Optional[HSVCReferenceEncoder] = None
+        self._cached_ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None
         if ref_encoder_path and os.path.isfile(ref_encoder_path):
             self.load_reference_encoder(ref_encoder_path)
 
@@ -106,6 +107,100 @@ class HSVCPipeline:
         else:
             wav, sr = ref_audio
         return self.ref_encoder.encode_audio(wav, sr)
+
+    @torch.inference_mode()
+    def set_oneshot_reference(
+        self,
+        ref_audio: Union[str, Tuple[np.ndarray, int]],
+        inject_sid: Optional[int] = None,
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        """Cache one-shot reference timbre once for repeated offline or real-time streaming calls.
+
+        When ``inject_sid`` is given (e.g. ``0``), also writes ``(global_emb, proto_values)``
+        directly into ``self.model.timbre_bank`` for zero per-chunk overhead during live streaming.
+        """
+        timbre = self.extract_reference_timbre(ref_audio)
+        self._cached_ref_timbre = timbre
+        if inject_sid is not None:
+            self.model.inject_reference_timbre(timbre[0], timbre[1], sid=int(inject_sid))
+        return timbre
+
+    def clear_oneshot_reference(self) -> None:
+        """Clear any cached one-shot reference timbre."""
+        self._cached_ref_timbre = None
+
+    @torch.inference_mode()
+    def convert_oneshot(
+        self,
+        audio: np.ndarray,
+        orig_sr: int,
+        ref_audio: Optional[Union[str, Tuple[np.ndarray, int]]] = None,
+        pitch_shift: float = 0.0,
+        streaming: bool = False,
+        chunk_frames: int = 8,
+        noise_scale: float = 1.0,
+        cleanup_mode: str = "off",
+        cleanup_strength: float = 12.0,
+        cleanup_stage: str = "input",
+        noise_gate_db: float = -100.0,
+        *,
+        reduce_artifacts: bool = True,
+    ) -> np.ndarray:
+        """One-shot voice-to-voice conversion (offline or real-time streaming) from a 3-30 s reference."""
+        if ref_audio is None and self._cached_ref_timbre is None:
+            raise ValueError("Provide ref_audio or call set_oneshot_reference(...) first.")
+        return self.convert_array(
+            audio,
+            orig_sr,
+            speaker_id="oneshot" if ref_audio is None else 0,
+            pitch_shift=pitch_shift,
+            noise_scale=noise_scale,
+            streaming=streaming,
+            chunk_frames=chunk_frames,
+            ref_audio=ref_audio,
+            cleanup_mode=cleanup_mode,
+            cleanup_strength=cleanup_strength,
+            cleanup_stage=cleanup_stage,
+            noise_gate_db=noise_gate_db,
+            reduce_artifacts=reduce_artifacts,
+        )
+
+    def convert_oneshot_file(
+        self,
+        input_path: str,
+        output_path: str,
+        ref_audio: Optional[str] = None,
+        pitch_shift: float = 0.0,
+        streaming: bool = False,
+        chunk_frames: int = 8,
+        noise_scale: float = 1.0,
+        cleanup_mode: str = "off",
+        cleanup_strength: float = 12.0,
+        cleanup_stage: str = "input",
+        noise_gate_db: float = -100.0,
+        subtype: str = "PCM_16",
+        *,
+        reduce_artifacts: bool = True,
+    ) -> str:
+        """Convert an audio file on disk using one-shot reference timbre (offline or streaming)."""
+        wav, sr = sf.read(input_path, dtype="float32")
+        out = self.convert_oneshot(
+            wav,
+            sr,
+            ref_audio=ref_audio,
+            pitch_shift=pitch_shift,
+            streaming=streaming,
+            chunk_frames=chunk_frames,
+            noise_scale=noise_scale,
+            cleanup_mode=cleanup_mode,
+            cleanup_strength=cleanup_strength,
+            cleanup_stage=cleanup_stage,
+            noise_gate_db=noise_gate_db,
+            reduce_artifacts=reduce_artifacts,
+        )
+        os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+        sf.write(output_path, out, self.sr, subtype=subtype)
+        return output_path
 
     def load_index(self, index_path: str) -> None:
         """Load a FAISS ``.index`` file and cache its feature vectors for retrieval."""
@@ -231,7 +326,12 @@ class HSVCPipeline:
         if float(noise_gate_db) > -95.0:
             work_audio = apply_soft_noise_gate(work_audio, orig_sr, threshold_db=float(noise_gate_db))
 
-        ref_timbre = self.extract_reference_timbre(ref_audio) if ref_audio is not None else None
+        if ref_audio is not None:
+            ref_timbre = self.extract_reference_timbre(ref_audio)
+        elif speaker_id == "oneshot" and self._cached_ref_timbre is not None:
+            ref_timbre = self._cached_ref_timbre
+        else:
+            ref_timbre = None
         sid = 0 if ref_timbre is not None else self.resolve_speaker(speaker_id)
         content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
             work_audio, orig_sr, index_rate=index_rate
