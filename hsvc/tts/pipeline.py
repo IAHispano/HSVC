@@ -80,7 +80,7 @@ def unpack_latents_to_100hz(
     target_f0_hz: float = 180.0,
     pitch_shift_semitones: float = 0.0,
     vuv_threshold: float = 0.45,
-    voiced_hf_trim_db: float = 4.0,
+    voiced_hf_trim_db: float = 6.0,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Upsample 50 Hz ``HSVCTTS`` latents to 100 Hz ``HSVCGenerator.decode_from_content`` inputs."""
     z_50 = latents["z_content_50hz"].float()
@@ -228,9 +228,9 @@ class HSVCTTSPipeline:
         n_steps: int = 8,
         cfg_scale: float = 1.5,
         length_scale: float = 1.0,
-        temperature: float = 0.45,
-        noise_scale: float = 0.60,
-        voiced_hf_trim_db: float = 4.0,
+        temperature: float = 0.40,
+        noise_scale: float = 0.55,
+        voiced_hf_trim_db: float = 6.0,
         reduce_artifacts: bool = True,
         seed: Optional[int] = None,
     ) -> Tuple[np.ndarray, int, Dict[str, Any]]:

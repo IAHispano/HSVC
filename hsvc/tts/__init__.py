@@ -18,6 +18,7 @@ from hsvc.tts.mas import (
     sequence_mask,
 )
 from hsvc.tts.model import HSVCTTS, HSVCTTSConfig
+from hsvc.tts.normalizer import normalize_for_tts
 from hsvc.tts.pipeline import HSVCTTSPipeline, pack_hsvc_targets, unpack_latents_to_100hz
 from hsvc.tts.text import LANG_TO_ID, SUPPORTED_LANGUAGES, MultilingualTextFrontend
 
@@ -51,6 +52,7 @@ __all__ = [
     "HSVCTTSConfig",
     "HSVCTTSPipeline",
     "MultilingualTextFrontend",
+    "normalize_for_tts",
     "SUPPORTED_LANGUAGES",
     "LANG_TO_ID",
     "LoRALinear",

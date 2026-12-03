@@ -6,6 +6,8 @@ import re
 import unicodedata
 from typing import Dict, List, Optional, Tuple
 
+from hsvc.tts.normalizer import normalize_for_tts
+
 SUPPORTED_LANGUAGES: Tuple[str, ...] = (
     "en",
     "es",
@@ -114,10 +116,8 @@ class MultilingualTextFrontend:
         code = str(lang or "en").lower().strip().split("-")[0].split("_")[0]
         return LANG_TO_ID.get(code, 0)
 
-    def normalize_text(self, text: str) -> str:
-        t = unicodedata.normalize("NFKC", str(text))
-        t = _WS_RE.sub(" ", t).strip()
-        return t
+    def normalize_text(self, text: str, lang: str = "en") -> str:
+        return normalize_for_tts(text, lang=lang)
 
     def _phonemize_segment(self, seg: str, lang: str) -> str:
         if self._phonemizer_fn is None or not seg.strip():
@@ -140,7 +140,7 @@ class MultilingualTextFrontend:
         """Encode ``text`` into ``(token_ids, lang_id)`` with BOS/EOS and prosody markers."""
         lang_code = str(lang or "en").lower().strip().split("-")[0].split("_")[0]
         lang_id = self.resolve_lang_id(lang_code)
-        norm = self.normalize_text(text)
+        norm = self.normalize_text(text, lang=lang_code)
         if not norm:
             return [BOS_ID, PAUSE_LONG_ID, EOS_ID], lang_id
 

@@ -161,6 +161,30 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertGreater(sum(float(p.grad.abs().sum().item()) for p in style_lora_parameters(model) if p.grad is not None), 0.0)
         load_style_lora_state(model, sd)
 
+    def test_text_normalizer_numbers_symbols_and_units(self) -> None:
+        from hsvc.tts import normalize_for_tts
+
+        en = normalize_for_tts("Dr. Smith paid $12.50 at 10:30 for 48 kHz audio (50% off, 3.14 & 2026)!", lang="en")
+        self.assertIn("Doctor Smith", en)
+        self.assertIn("twelve dollars and fifty cents", en)
+        self.assertIn("ten thirty", en)
+        self.assertIn("forty eight kilohertz", en)
+        self.assertIn("fifty percent", en)
+        self.assertIn("three point one four", en)
+        self.assertIn("twenty twenty six", en)
+        self.assertNotIn("$", en)
+        self.assertNotIn("%", en)
+        self.assertNotIn("&", en)
+
+        es = normalize_for_tts("El Sr. García pagó 15€ a las 10:30 por audio a 48 kHz (-20 dB, 25°C, 50%).", lang="es")
+        self.assertIn("Señor García", es)
+        self.assertIn("quince euros", es)
+        self.assertIn("diez y treinta", es)
+        self.assertIn("cuarenta y ocho kilohercios", es)
+        self.assertIn("menos veinte decibelios", es)
+        self.assertIn("veinticinco grados Celsius", es)
+        self.assertIn("cincuenta por ciento", es)
+
     def test_subpackage_layout_and_legacy_aliases(self) -> None:
         import hsvc
         import hsvc.losses
