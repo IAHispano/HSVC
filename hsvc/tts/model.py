@@ -192,12 +192,12 @@ class CFMBlock(nn.Module):
         nn.init.zeros_(self.adaln.bias)
         self.pw1 = nn.Linear(dim, dim * 4)
         self.pw2 = nn.Linear(dim * 2, dim)
-        self.gamma = nn.Parameter(torch.full((1, 1, dim), 0.1))
+        self.gamma = nn.Parameter(torch.full((1, 1, dim), 0.5))
 
         if self.use_attn:
             self.attn_norm = nn.LayerNorm(dim, eps=1e-6)
             self.attn = nn.MultiheadAttention(dim, heads, dropout=0.05, batch_first=True)
-            self.attn_gamma = nn.Parameter(torch.full((1, 1, dim), 0.1))
+            self.attn_gamma = nn.Parameter(torch.full((1, 1, dim), 0.5))
 
     def forward(self, x: torch.Tensor, cond: torch.Tensor, valid_mask: torch.Tensor) -> torch.Tensor:
         # x: [B, T, C], valid_mask: [B, T] bool
@@ -367,10 +367,9 @@ class HSVCTTS(nn.Module):
         y_m_f = y_mask.unsqueeze(-1).float()
         loss_prior = ((mu_y - target_norm).pow(2) * y_m_f).sum() / (y_m_f.sum() * D).clamp_min(1.0)
 
-        # 4. Prior-centered OT-CFM loss with CFG conditioning dropout
+        # 4. Standard CFG-consistent OT-CFM loss (x0 ~ N(0, I) -> x1 = standardized target)
         t = torch.rand(B, device=target_norm.device, dtype=torch.float32)
-        noise = torch.randn_like(target_norm)
-        x0 = mu_y.detach() + noise
+        x0 = torch.randn_like(target_norm)
         x1 = target_norm
         t_view = t.view(B, 1, 1)
         x_t = (1.0 - (1.0 - c.sigma_min) * t_view) * x0 + t_view * x1
@@ -378,18 +377,18 @@ class HSVCTTS(nn.Module):
 
         # Random CFG dropout (zero out mu_prior & cond for p=cfg_drop_prob samples)
         if self.training and c.cfg_drop_prob > 0.0:
-            keep = (torch.rand(B, device=target_latents.device) >= c.cfg_drop_prob).float()
-            mu_cfm = mu_y * keep.view(B, 1, 1)
+            keep = (torch.rand(B, device=target_norm.device) >= c.cfg_drop_prob).float()
+            mu_cfm = mu_y.detach() * keep.view(B, 1, 1)
             cond_cfm = cond * keep.view(B, 1)
         else:
-            mu_cfm = mu_y
+            mu_cfm = mu_y.detach()
             cond_cfm = cond
 
         pred_v = self.velocity_net(x_t, mu_cfm, t, cond_cfm, y_mask)
 
         # Upweight the 4 prosody channels (F0, VUV, energy_db, hf_energy_db) so pitch/silence stay razor-sharp
-        ch_w = torch.ones(D, device=target_latents.device, dtype=torch.float32)
-        ch_w[c.content_dim :] = 4.0
+        ch_w = torch.ones(D, device=target_norm.device, dtype=torch.float32)
+        ch_w[c.content_dim :] = 6.0
         sq_err = (pred_v - target_v).pow(2) * ch_w.view(1, 1, D) * y_m_f
         loss_cfm = sq_err.sum() / (y_m_f.sum() * ch_w.sum()).clamp_min(1.0)
 
@@ -441,21 +440,27 @@ class HSVCTTS(nn.Module):
         y_mask = sequence_mask(y_lengths, T_y)
 
         mu_y = torch.bmm(attn.transpose(1, 2), mu_x)  # [B, T_y, D]
-        x = mu_y + float(temperature) * torch.randn_like(mu_y)
-        x = x.masked_fill(~y_mask.unsqueeze(-1), 0.0)
+        x = (float(temperature) * torch.randn_like(mu_y)).masked_fill(~y_mask.unsqueeze(-1), 0.0)
 
         dt = 1.0 / max(1, int(n_steps))
         zeros_mu = torch.zeros_like(mu_y)
         zeros_cond = torch.zeros_like(cond)
-        for step in range(int(n_steps)):
-            t_val = torch.full((B,), step * dt, device=tokens.device, dtype=torch.float32)
-            v_cond = self.velocity_net(x, mu_y, t_val, cond, y_mask)
+
+        def _vel(x_in: torch.Tensor, t_in: torch.Tensor) -> torch.Tensor:
+            v_c = self.velocity_net(x_in, mu_y, t_in, cond, y_mask)
             if cfg_scale != 1.0:
-                v_uncond = self.velocity_net(x, zeros_mu, t_val, zeros_cond, y_mask)
-                v = v_uncond + float(cfg_scale) * (v_cond - v_uncond)
-            else:
-                v = v_cond
-            x = (x + dt * v).masked_fill(~y_mask.unsqueeze(-1), 0.0)
+                v_u = self.velocity_net(x_in, zeros_mu, t_in, zeros_cond, y_mask)
+                return v_u + float(cfg_scale) * (v_c - v_u)
+            return v_c
+
+        # Midpoint (RK2) ODE integration for crisp formants & smooth trajectories
+        for step in range(int(n_steps)):
+            t0 = torch.full((B,), step * dt, device=tokens.device, dtype=torch.float32)
+            t_mid = torch.full((B,), (step + 0.5) * dt, device=tokens.device, dtype=torch.float32)
+            v0 = _vel(x, t0)
+            x_mid = (x + 0.5 * dt * v0).masked_fill(~y_mask.unsqueeze(-1), 0.0)
+            v_mid = _vel(x_mid, t_mid)
+            x = (x + dt * v_mid).masked_fill(~y_mask.unsqueeze(-1), 0.0)
 
         # Denormalize back to raw HSVC latent space before splitting into z_content + prosody
         x = self.denormalize_latents(x)
