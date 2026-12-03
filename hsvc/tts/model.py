@@ -17,7 +17,7 @@ from hsvc.tts.mas import (
     monotonic_alignment_search,
     sequence_mask,
 )
-from hsvc.tts.text import SUPPORTED_LANGUAGES, VOCAB_SIZE
+from hsvc.tts.text import BYTE_OFFSET, SUPPORTED_LANGUAGES, VOCAB_SIZE
 
 
 @dataclass
@@ -411,7 +411,8 @@ class HSVCTTS(nn.Module):
         n_steps: int = 8,
         cfg_scale: float = 1.5,
         length_scale: float = 1.0,
-        temperature: float = 0.667,
+        temperature: float = 0.40,
+        space_scale: float = 0.30,
         trailing_silence_frames: int = 6,
     ) -> Dict[str, torch.Tensor]:
         """Generate 50 Hz ``(z_content, rel_log_f0, vuv, energy_db, hf_energy_db)`` via Euler OT-CFM."""
@@ -433,8 +434,16 @@ class HSVCTTS(nn.Module):
         cond = lang_v + style_v
 
         pred_log_dur = self.duration_predictor(h_text, cond, x_mask)
-        dur = (torch.expm1(pred_log_dur.clamp(0.0, 5.5)) * float(length_scale)).round().clamp_min(1.0)
-        dur = dur * x_mask.float()
+        raw_dur = torch.expm1(pred_log_dur.clamp(0.0, 5.5)) * float(length_scale)
+        # Scale down inter-word space tokens and use cumulative rounding so coarticulated words
+        # flow naturally (e.g. "cuarenta y ocho") without forced micro-pauses on every space.
+        is_space = tokens == (BYTE_OFFSET + ord(" "))
+        raw_dur = torch.where(is_space, raw_dur * float(space_scale), raw_dur) * x_mask.float()
+        cum = torch.cumsum(raw_dur, dim=1).round()
+        dur = torch.cat([cum[:, :1], cum[:, 1:] - cum[:, :-1]], dim=1).clamp_min(0.0)
+        # Ensure non-space valid tokens keep at least 1 frame when raw_dur >= 0.35
+        keep_min = x_mask & (~is_space) & (raw_dur >= 0.35)
+        dur = torch.where(keep_min, dur.clamp_min(1.0), dur) * x_mask.float()
         attn, y_lengths = build_alignment_from_durations(dur, x_mask)
         T_y = int(y_lengths.max().item())
         y_mask = sequence_mask(y_lengths, T_y)

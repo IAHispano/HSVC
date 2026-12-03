@@ -81,6 +81,7 @@ def unpack_latents_to_100hz(
     pitch_shift_semitones: float = 0.0,
     vuv_threshold: float = 0.45,
     voiced_hf_trim_db: float = 6.0,
+    smooth_prosody: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Upsample 50 Hz ``HSVCTTS`` latents to 100 Hz ``HSVCGenerator.decode_from_content`` inputs."""
     z_50 = latents["z_content_50hz"].float()
@@ -88,6 +89,19 @@ def unpack_latents_to_100hz(
     vuv_50 = latents["vuv_50hz"].float()
     e_50 = latents["energy_db_50hz"].float()
     hf_50 = latents["hf_energy_db_50hz"].float()
+
+    if smooth_prosody and z_50.shape[1] >= 3:
+        # 2-pass Gaussian smoothing on 50 Hz pitch removes 50 Hz FM buzz from OT-CFM frame jitter
+        w_f0 = torch.tensor([0.2, 0.6, 0.2], dtype=rel_50.dtype, device=rel_50.device).view(1, 1, 3)
+        r = F.conv1d(F.pad(rel_50.unsqueeze(1), (1, 1), mode="replicate"), w_f0)
+        rel_50 = F.conv1d(F.pad(r, (1, 1), mode="replicate"), w_f0).squeeze(1)
+        # Median-3 filter on 50 Hz VUV eliminates 1-frame voicing chatter
+        vp = F.pad(vuv_50.unsqueeze(1), (1, 1), mode="replicate").squeeze(1)
+        vuv_50 = torch.stack([vp[:, :-2], vp[:, 1:-1], vp[:, 2:]], dim=-1).median(dim=-1).values
+        # Mild 3-tap smoothing on z_content reduces frame-to-frame roughness
+        C = z_50.shape[2]
+        w_z = torch.tensor([0.15, 0.70, 0.15], dtype=z_50.dtype, device=z_50.device).view(1, 1, 3).expand(C, 1, 3)
+        z_50 = F.conv1d(F.pad(z_50.transpose(1, 2), (1, 1), mode="replicate"), w_z, groups=C).transpose(1, 2)
 
     T_100 = z_50.shape[1] * 2
     z_100 = F.interpolate(z_50.transpose(1, 2), size=T_100, mode="linear", align_corners=False).transpose(1, 2)
