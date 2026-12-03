@@ -80,6 +80,7 @@ def unpack_latents_to_100hz(
     target_f0_hz: float = 180.0,
     pitch_shift_semitones: float = 0.0,
     vuv_threshold: float = 0.45,
+    voiced_hf_trim_db: float = 4.0,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Upsample 50 Hz ``HSVCTTS`` latents to 100 Hz ``HSVCGenerator.decode_from_content`` inputs."""
     z_50 = latents["z_content_50hz"].float()
@@ -97,6 +98,10 @@ def unpack_latents_to_100hz(
 
     base_f0 = float(target_f0_hz) * (2.0 ** (float(pitch_shift_semitones) / 12.0))
     f0_cont = (base_f0 * torch.pow(2.0, rel_100.clamp(-2.0, 2.0))).clamp(45.0, 1400.0)
+    if voiced_hf_trim_db != 0.0:
+        # Softly attenuate excess >3 kHz noise control on voiced frames while preserving crisp unvoiced consonants
+        voiced_w = ((vuv_100 - float(vuv_threshold)) / 0.35).clamp(0.0, 1.0)
+        hf_100 = (hf_100 - voiced_w * float(voiced_hf_trim_db)).clamp(-100.0, 0.0)
     voiced = (vuv_100 >= float(vuv_threshold)) & (e_100 > -62.0)
     f0_100 = torch.where(voiced, f0_cont, torch.zeros_like(f0_cont))
     return z_100, f0_100, vuv_100, e_100, hf_100
@@ -223,7 +228,9 @@ class HSVCTTSPipeline:
         n_steps: int = 8,
         cfg_scale: float = 1.5,
         length_scale: float = 1.0,
-        temperature: float = 0.667,
+        temperature: float = 0.45,
+        noise_scale: float = 0.60,
+        voiced_hf_trim_db: float = 4.0,
         reduce_artifacts: bool = True,
         seed: Optional[int] = None,
     ) -> Tuple[np.ndarray, int, Dict[str, Any]]:
@@ -259,6 +266,7 @@ class HSVCTTSPipeline:
             latents,
             target_f0_hz=f0_base,
             pitch_shift_semitones=pitch_shift,
+            voiced_hf_trim_db=voiced_hf_trim_db,
         )
 
         sid_int = self.resolve_speaker(speaker) if ref_timbre is None else 0
@@ -270,6 +278,7 @@ class HSVCTTSPipeline:
             e_100,
             hf_100,
             sid_t,
+            noise_scale=noise_scale,
             ref_timbre=ref_timbre,
             reduce_artifacts=reduce_artifacts,
         )
