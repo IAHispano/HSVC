@@ -126,6 +126,8 @@ def _cmd_tts(args: argparse.Namespace) -> None:
         cfg_scale=args.cfg,
         length_scale=args.length_scale,
         temperature=args.temperature,
+        noise_scale=args.noise_scale,
+        voiced_hf_trim_db=args.voiced_hf_trim_db,
         reduce_artifacts=args.reduce_artifacts,
         seed=args.seed,
     )
@@ -283,7 +285,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--steps", type=int, default=8, help="OT-CFM Euler sampling steps (default: 8).")
     p_tts.add_argument("--cfg", type=float, default=1.5, help="Classifier-Free Guidance scale (default: 1.5).")
     p_tts.add_argument("--length-scale", type=float, default=1.0, help="Speaking rate multiplier (>1 slower, <1 faster).")
-    p_tts.add_argument("--temperature", type=float, default=0.667, help="CFM prior sampling temperature.")
+    p_tts.add_argument("--temperature", type=float, default=0.45, help="CFM prior sampling temperature.")
+    p_tts.add_argument("--noise-scale", type=float, default=0.60, help="HSVC aperiodic noise excitation scale.")
+    p_tts.add_argument("--voiced-hf-trim-db", type=float, default=4.0, help="Soft >3 kHz noise trim (dB) on voiced frames.")
     p_tts.add_argument("--seed", type=int, default=None)
     p_tts.add_argument("--no-phonemizer", action="store_true", help="Disable espeak-ng IPA phonemizer and use UTF-8 byte frontend.")
     p_tts.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True)
