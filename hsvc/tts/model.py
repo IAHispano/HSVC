@@ -293,6 +293,20 @@ class HSVCTTS(nn.Module):
             n_layers=c.cfm_layers,
             heads=c.cfm_heads,
         )
+        # Per-dimension latent standardization buffers (identity by default; call set_latent_stats before training)
+        self.register_buffer("latent_mean", torch.zeros(c.target_dim, dtype=torch.float32))
+        self.register_buffer("latent_std", torch.ones(c.target_dim, dtype=torch.float32))
+
+    def set_latent_stats(self, mean: torch.Tensor, std: torch.Tensor, min_std: float = 0.05) -> None:
+        """Store per-dimension dataset mean/std for unit-variance OT-CFM & MAS."""
+        self.latent_mean.copy_(mean.detach().to(device=self.latent_mean.device, dtype=torch.float32).view(-1))
+        self.latent_std.copy_(std.detach().to(device=self.latent_std.device, dtype=torch.float32).view(-1).clamp_min(min_std))
+
+    def normalize_latents(self, x: torch.Tensor) -> torch.Tensor:
+        return (x - self.latent_mean.to(dtype=x.dtype)) / self.latent_std.to(dtype=x.dtype)
+
+    def denormalize_latents(self, x: torch.Tensor) -> torch.Tensor:
+        return x * self.latent_std.to(dtype=x.dtype) + self.latent_mean.to(dtype=x.dtype)
 
     def encode_text(self, tokens: torch.Tensor, x_lengths: torch.Tensor, lang_ids: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         B, T_x = tokens.shape
@@ -324,19 +338,23 @@ class HSVCTTS(nn.Module):
         T_x = tokens.shape[1]
         x_mask = sequence_mask(x_lengths, T_x)
         y_mask = sequence_mask(y_lengths, T_y)
+        target_norm = self.normalize_latents(target_latents) * y_mask.unsqueeze(-1).float()
 
         h_text, mu_x, lang_v = self.encode_text(tokens, x_lengths, lang_ids)
 
         if ref_latents is not None:
             ref_mask = sequence_mask(ref_lengths, ref_latents.shape[1]) if ref_lengths is not None else None
-            style_v = self.style_encoder(ref_latents, ref_mask)
+            ref_norm = self.normalize_latents(ref_latents)
+            if ref_mask is not None:
+                ref_norm = ref_norm * ref_mask.unsqueeze(-1).float()
+            style_v = self.style_encoder(ref_norm, ref_mask)
         else:
             style_v = torch.zeros_like(lang_v)
 
         cond = lang_v + style_v
 
-        # 1. Exact Monotonic Alignment Search (aligns text prior mu_x to target_latents)
-        attn, target_dur = monotonic_alignment_search(mu_x.detach(), target_latents.detach(), x_lengths, y_lengths)
+        # 1. Exact Monotonic Alignment Search (aligns text prior mu_x to standardized target_norm)
+        attn, target_dur = monotonic_alignment_search(mu_x.detach(), target_norm.detach(), x_lengths, y_lengths)
         # Upsample prior means to 50 Hz acoustic frame grid: [B, T_y, D]
         mu_y = torch.bmm(attn.transpose(1, 2), mu_x)
 
@@ -347,13 +365,13 @@ class HSVCTTS(nn.Module):
 
         # 3. Prior matching loss (guides MAS alignment & stabilizes prior-centered OT-CFM)
         y_m_f = y_mask.unsqueeze(-1).float()
-        loss_prior = ((mu_y - target_latents).pow(2) * y_m_f).sum() / (y_m_f.sum() * D).clamp_min(1.0)
+        loss_prior = ((mu_y - target_norm).pow(2) * y_m_f).sum() / (y_m_f.sum() * D).clamp_min(1.0)
 
         # 4. Prior-centered OT-CFM loss with CFG conditioning dropout
-        t = torch.rand(B, device=target_latents.device, dtype=torch.float32)
-        noise = torch.randn_like(target_latents)
+        t = torch.rand(B, device=target_norm.device, dtype=torch.float32)
+        noise = torch.randn_like(target_norm)
         x0 = mu_y.detach() + noise
-        x1 = target_latents
+        x1 = target_norm
         t_view = t.view(B, 1, 1)
         x_t = (1.0 - (1.0 - c.sigma_min) * t_view) * x0 + t_view * x1
         target_v = x1 - (1.0 - c.sigma_min) * x0
@@ -407,7 +425,10 @@ class HSVCTTS(nn.Module):
         h_text, mu_x, lang_v = self.encode_text(tokens, x_lengths, lang_ids)
         if ref_latents is not None:
             ref_mask = sequence_mask(ref_lengths, ref_latents.shape[1]) if ref_lengths is not None else None
-            style_v = self.style_encoder(ref_latents, ref_mask)
+            ref_norm = self.normalize_latents(ref_latents)
+            if ref_mask is not None:
+                ref_norm = ref_norm * ref_mask.unsqueeze(-1).float()
+            style_v = self.style_encoder(ref_norm, ref_mask)
         else:
             style_v = torch.zeros_like(lang_v)
         cond = lang_v + style_v
@@ -435,6 +456,9 @@ class HSVCTTS(nn.Module):
             else:
                 v = v_cond
             x = (x + dt * v).masked_fill(~y_mask.unsqueeze(-1), 0.0)
+
+        # Denormalize back to raw HSVC latent space before splitting into z_content + prosody
+        x = self.denormalize_latents(x)
 
         # Append clean trailing silence frames (50 Hz -> 120 ms at trailing_silence_frames=6)
         # so HSVC's triple energy gate naturally decays to < -75 dBFS with zero abrupt cut!

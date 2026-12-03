@@ -46,22 +46,28 @@ def pack_hsvc_targets(
         t = x_100.to(device=device, dtype=torch.float32).view(1, 1, -1)
         return F.interpolate(t, size=T_50, mode="linear", align_corners=False)[0, 0]
 
-    f0_50 = _down50(f0_100hz)
-    vuv_50 = _down50(vuv_100hz).clamp(0.0, 1.0)
-    e_50 = _down50(energy_db_100hz).clamp(-80.0, 0.0)
-    hf_50 = _down50(hf_energy_db_100hz).clamp(-80.0, 0.0)
-
-    voiced = f0_50 > 40.0
+    f0_100 = f0_100hz.to(device=device, dtype=torch.float32).view(-1)
+    voiced_100 = f0_100 > 40.0
     if spk_median_f0 is None or spk_median_f0 <= 40.0:
-        med_f0 = float(torch.median(f0_50[voiced]).item()) if voiced.any() else 180.0
+        med_f0 = float(torch.median(f0_100[voiced_100]).item()) if voiced_100.any() else 180.0
     else:
         med_f0 = float(spk_median_f0)
 
-    rel_log_f0 = torch.where(
-        voiced,
-        torch.log2(f0_50.clamp_min(40.0) / max(med_f0, 40.0)).clamp(-2.0, 2.0),
-        torch.zeros_like(f0_50),
-    )
+    # Continuously interpolate log2(f0 / med_f0) across unvoiced gaps at 100 Hz BEFORE
+    # downsampling to 50 Hz. Avoids octave-halving boundary artifacts and gives OT-CFM
+    # a smooth continuous pitch trajectory while vuv_50 handles voicing on/off cleanly.
+    if voiced_100.any():
+        v_idx = torch.nonzero(voiced_100, as_tuple=False).view(-1).cpu().numpy()
+        v_vals = torch.log2(f0_100[voiced_100].clamp_min(40.0) / max(med_f0, 40.0)).clamp(-2.0, 2.0).cpu().numpy()
+        grid = np.arange(len(f0_100), dtype=np.float32)
+        log_f0_cont = torch.from_numpy(np.interp(grid, v_idx.astype(np.float32), v_vals).astype(np.float32)).to(device)
+        rel_log_f0 = _down50(log_f0_cont).clamp(-2.0, 2.0)
+    else:
+        rel_log_f0 = torch.zeros(T_50, device=device, dtype=torch.float32)
+
+    vuv_50 = _down50(vuv_100hz).clamp(0.0, 1.0)
+    e_50 = _down50(energy_db_100hz).clamp(-80.0, 0.0)
+    hf_50 = _down50(hf_energy_db_100hz).clamp(-80.0, 0.0)
     e_norm = ((e_50 + 80.0) / 80.0).clamp(0.0, 1.0)
     hf_norm = ((hf_50 + 80.0) / 80.0).clamp(0.0, 1.0)
 

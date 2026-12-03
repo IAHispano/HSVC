@@ -196,6 +196,39 @@ def train(args: argparse.Namespace) -> None:
         raise RuntimeError("No matching (feature, transcript) pairs found.")
     print(f"[HSVC-TTS] Matched clips={len(dataset):,} | phonemizer_active={frontend.phonemizer_active}")
 
+    # Calibrate per-dimension 260-d latent mean/std on fresh runs for unit-variance OT-CFM & MAS
+    if not args.init_from and not args.style_lora_only:
+        n_stat = min(len(dataset), 512)
+        stat_indices = np.linspace(0, len(dataset) - 1, num=n_stat, dtype=int).tolist()
+        sum_y = torch.zeros(cfg.target_dim, dtype=torch.float64)
+        sum_y2 = torch.zeros(cfg.target_dim, dtype=torch.float64)
+        total_frames = 0
+        with torch.inference_mode():
+            for idx in stat_indices:
+                item = dataset[idx]
+                y_i, _ = pack_hsvc_targets(
+                    hsvc_model,
+                    torch.from_numpy(item["content_50hz"]),
+                    torch.from_numpy(item["f0_100hz"]),
+                    torch.from_numpy(item["vuv_100hz"]),
+                    torch.from_numpy(item["energy_db_100hz"]),
+                    torch.from_numpy(item["hf_energy_db_100hz"]),
+                )
+                y_cpu = y_i.detach().cpu().double()
+                sum_y += y_cpu.sum(dim=0)
+                sum_y2 += y_cpu.pow(2).sum(dim=0)
+                total_frames += int(y_cpu.shape[0])
+        if total_frames > 0:
+            mean_y = (sum_y / total_frames).float()
+            var_y = (sum_y2 / total_frames - mean_y.double().pow(2)).clamp_min(1e-6)
+            std_y = torch.sqrt(var_y).float()
+            model.set_latent_stats(mean_y, std_y, min_std=0.05)
+            ema_model.set_latent_stats(mean_y, std_y, min_std=0.05)
+            print(
+                f"[HSVC-TTS] Calibrated latent stats over {n_stat} clips ({total_frames:,} 50Hz frames): "
+                f"std min/med/max={std_y.min():.3f}/{std_y.median():.3f}/{std_y.max():.3f}"
+            )
+
     loader = DataLoader(
         dataset,
         batch_size=args.batch_size,
