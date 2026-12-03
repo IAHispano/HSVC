@@ -27,9 +27,9 @@ from scipy import signal
 
 from hsvc.audio import compute_energy_100hz_torch
 from hsvc.hub import download_rmvpe, download_swiftf0, load_embedder
-from hsvc.predictors.rmvpe import RMVPE0Predictor
-from hsvc.predictors.swiftf0 import SwiftF0Predictor
-from hsvc.prepare_pretrain import (
+from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
+from hsvc.vc.predictors.swiftf0 import SwiftF0Predictor
+from hsvc.vc.prepare_pretrain import (
     _infer_lang_from_domain,
     feat_path_for,
     pad_or_trim_1d,
@@ -1020,7 +1020,7 @@ def prepare_dataset_hsvc(
         <output_dir>/
           audio/          # Prepared lossless FLAC (or WAV) slices
           features/       # 256-bucket sharded .npz (int8 ContentVec, F0, continuous vuv_conf, E_dB, HF_dB)
-          manifest.json   # Compatible with hsvc.train.CachedHSVCDataset (includes per-clip quality_score)
+          manifest.json   # Compatible with hsvc.vc.train.CachedHSVCDataset (includes per-clip quality_score)
           dataset_qa.json # Effective bandwidth, SNR, clipping, loudness, quarantine counts, and warnings
     """
     t_start = time.time()

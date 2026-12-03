@@ -129,7 +129,7 @@ def test_reference_encoder_one_shot_integration(tmp_path):
 
 
 def test_synthesis_tapers_preserve_unvoiced_midband_and_lower_harmonics():
-    from hsvc.spectral import synthesis_artifact_gains
+    from hsvc.vocoder.spectral import synthesis_artifact_gains
 
     f0 = torch.tensor([[0.0, 0.0, 0.0, 400.0, 400.0, 400.0, 400.0, 400.0]])
     confidence = torch.tensor([[0.0, 0.0, 0.0, 0.1, 0.9, 0.9, 0.9, 0.9]])
@@ -148,7 +148,7 @@ def test_synthesis_tapers_preserve_unvoiced_midband_and_lower_harmonics():
 
 
 def test_weak_voiced_offset_tapers_upper_harmonics():
-    from hsvc.spectral import synthesis_artifact_gains
+    from hsvc.vocoder.spectral import synthesis_artifact_gains
 
     f0 = torch.tensor([[400.0] * 5 + [0.0] * 4])
     confidence = torch.tensor([[0.9] * 4 + [0.1] + [0.0] * 4])
@@ -161,7 +161,7 @@ def test_weak_voiced_offset_tapers_upper_harmonics():
 
 
 def test_weak_voicing_tapers_low_aperiodic_energy():
-    from hsvc.spectral import synthesis_artifact_gains
+    from hsvc.vocoder.spectral import synthesis_artifact_gains
 
     f0 = torch.tensor([[0.0, 120.0]])
     confidence = torch.tensor([[0.0, 0.9]])
@@ -190,7 +190,7 @@ def test_interleaved_harmonic_synthesis_rejects_decoder_hop_image():
 
 
 def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
-    from hsvc.spectral import taper_excess_upper_noise
+    from hsvc.vocoder.spectral import taper_excess_upper_noise
 
     frequency = torch.tensor([6000.0, 8000.0, 12000.0, 14000.0])[None, :, None]
     spectrum = torch.tensor([1.0, 1.0, 3.0, 3.0], dtype=torch.complex64)
@@ -206,7 +206,7 @@ def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
 
 
 def test_upper_noise_taper_allows_mild_excess_and_has_monotonic_output():
-    from hsvc.spectral import taper_excess_upper_noise
+    from hsvc.vocoder.spectral import taper_excess_upper_noise
 
     frequency = torch.tensor([6000.0, 13000.0])[None, :, None]
     excess_db = torch.tensor([0.0, 0.2, 0.5, 1.0, 1.75, 4.0, 14.0, 20.0])
@@ -238,7 +238,7 @@ def test_synthesis_tapers_are_on_by_default_at_multiple_rates(target_sr):
 
 def test_stabilize_harmonic_envelope_suppresses_boundary_and_midvowel_spikes():
     from hsvc.audio import mel_frequencies
-    from hsvc.spectral import stabilize_harmonic_log_envelope
+    from hsvc.vocoder.spectral import stabilize_harmonic_log_envelope
 
     E, T_100 = 64, 20
     T_stft = 2 * T_100 + 1
@@ -273,7 +273,7 @@ def test_shifted_harmonic_synthesis_polar_avoids_phase_cancellation():
 
 
 def test_low_mid_pitch_sub_f0_attenuation():
-    from hsvc.spectral import synthesis_artifact_gains
+    from hsvc.vocoder.spectral import synthesis_artifact_gains
 
     f0 = torch.tensor([[160.0] * 4])
     confidence = torch.tensor([[0.9] * 4])

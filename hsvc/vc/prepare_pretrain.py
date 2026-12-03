@@ -31,7 +31,7 @@ import torch
 
 from hsvc.audio import compute_energy_100hz_torch
 from hsvc.hub import download_rmvpe, load_embedder
-from hsvc.predictors.rmvpe import RMVPE0Predictor
+from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 
 AUDIO_EXTS = (".flac", ".wav", ".ogg")
 

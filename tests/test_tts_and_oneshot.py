@@ -161,6 +161,24 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertGreater(sum(float(p.grad.abs().sum().item()) for p in style_lora_parameters(model) if p.grad is not None), 0.0)
         load_style_lora_state(model, sd)
 
+    def test_subpackage_layout_and_legacy_aliases(self) -> None:
+        import hsvc
+        import hsvc.losses
+        import hsvc.model
+        import hsvc.pipeline
+        import hsvc.source
+        import hsvc.streaming
+        import hsvc.tts
+        import hsvc.vc
+        import hsvc.vocoder
+
+        self.assertIs(hsvc.model.HSVCGenerator, hsvc.vc.HSVCGenerator)
+        self.assertIs(hsvc.pipeline.HSVCPipeline, hsvc.vc.HSVCPipeline)
+        self.assertIs(hsvc.streaming.HSVCStreamer, hsvc.vc.HSVCStreamer)
+        self.assertIs(hsvc.source.BandlimitedSourceGenerator, hsvc.vocoder.BandlimitedSourceGenerator)
+        self.assertIs(hsvc.losses.HSVCLoss, hsvc.vocoder.HSVCLoss)
+        self.assertIs(hsvc.HSTTS, hsvc.tts.HSTTS)
+
     def test_hstts_end_to_end_with_local_v3_checkpoint(self) -> None:
         v3_ckpt = Path("/home/pascal/Applio/logs/pretrain_v3/hsvc_base_48k_v3/hsvc_base_48k_v3_280k.pth")
         if not v3_ckpt.is_file():

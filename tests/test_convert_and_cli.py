@@ -15,8 +15,8 @@ from hsvc import (
     inspect_checkpoint,
 )
 from hsvc.cli import main as cli_main
-from hsvc.prepare_pretrain import build_manifest_from_directory, feat_path_for, quantize_content_int8
-from hsvc.train import train_hsvc
+from hsvc.vc.prepare_pretrain import build_manifest_from_directory, feat_path_for, quantize_content_int8
+from hsvc.vc.train import train_hsvc
 
 
 def _write_tiny_checkpoint(path, sr=48000):

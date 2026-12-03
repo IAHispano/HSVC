@@ -49,13 +49,13 @@ except ImportError:  # pragma: no cover
             pass
 
 from hsvc.audio import compute_energy_100hz_torch
-from hsvc.discriminators import (
+from hsvc.vocoder.discriminators import (
     DualDomainDiscriminator,
     HardenedSpectralSpeakerCritic,
     UtteranceSpeakerAdversary,
 )
 from hsvc.hub import get_config_path, is_pretrained_variant, load_embedder, resolve_model_path
-from hsvc.losses import (
+from hsvc.vocoder.losses import (
     HSVCLoss,
     compute_10ms_log_rms,
     compute_band_log_energy,
@@ -63,9 +63,9 @@ from hsvc.losses import (
     feature_loss,
     generator_loss,
 )
-from hsvc.model import HSVCConfig, HSVCGenerator
-from hsvc.prepare import prepare_dataset_hsvc
-from hsvc.prepare_pretrain import build_manifest_from_directory, extract_features
+from hsvc.vc.model import HSVCConfig, HSVCGenerator
+from hsvc.vc.prepare import prepare_dataset_hsvc
+from hsvc.vc.prepare_pretrain import build_manifest_from_directory, extract_features
 from hsvc.tensorboard_logger import HSVCTensorBoardLogger
 
 

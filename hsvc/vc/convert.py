@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 import torch
 
 from hsvc.hub import resolve_model_path
-from hsvc.model import HSVCConfig, HSVCGenerator, is_hsvc_checkpoint
+from hsvc.vc.model import HSVCConfig, HSVCGenerator, is_hsvc_checkpoint
 
 
 def inspect_checkpoint(path: str, cache_dir: Optional[str] = None) -> Dict[str, Any]:

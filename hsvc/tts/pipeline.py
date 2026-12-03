@@ -11,8 +11,8 @@ import torch
 import torch.nn.functional as F
 
 from hsvc.hub import resolve_model_path
-from hsvc.model import HSVCGenerator
-from hsvc.speaker_encoder import HSVCReferenceEncoder
+from hsvc.vc.model import HSVCGenerator
+from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
 from hsvc.tts.lora import inject_style_lora, load_style_lora_state
 from hsvc.tts.model import HSVCTTS
 from hsvc.tts.text import MultilingualTextFrontend
@@ -163,7 +163,7 @@ class HSVCTTSPipeline:
 
     def _get_feature_pipeline(self):
         if self._feat_pipe is None:
-            from hsvc.pipeline import HSVCPipeline
+            from hsvc.vc.pipeline import HSVCPipeline
 
             self._feat_pipe = HSVCPipeline(
                 self._hsvc_ckpt,

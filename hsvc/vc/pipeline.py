@@ -14,10 +14,10 @@ import torch.nn.functional as F
 
 from hsvc.audio import apply_soft_noise_gate, clean_hsvc_controls, cleanup_audio, compute_energy_100hz_torch
 from hsvc.hub import download_rmvpe, load_embedder, resolve_model_path
-from hsvc.model import HSVCGenerator
-from hsvc.predictors.rmvpe import RMVPE0Predictor
-from hsvc.speaker_encoder import HSVCReferenceEncoder
-from hsvc.streaming import HSVCStreamer
+from hsvc.vc.model import HSVCGenerator
+from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
+from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
+from hsvc.vc.streaming import HSVCStreamer
 
 AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a")
 

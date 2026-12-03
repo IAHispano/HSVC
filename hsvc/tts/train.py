@@ -17,7 +17,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from hsvc.hub import resolve_model_path
-from hsvc.model import HSVCGenerator
+from hsvc.vc.model import HSVCGenerator
 from hsvc.tts.lora import extract_style_lora_state, inject_style_lora, style_lora_parameters
 from hsvc.tts.model import HSVCTTS, HSVCTTSConfig
 from hsvc.tts.pipeline import pack_hsvc_targets

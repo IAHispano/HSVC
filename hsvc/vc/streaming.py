@@ -5,8 +5,8 @@ from typing import Optional, Tuple
 import numpy as np
 import torch
 
-from hsvc.model import HSVCGenerator
-from hsvc.source import clean_source_f0, upsample_source_f0
+from hsvc.vc.model import HSVCGenerator
+from hsvc.vocoder.source import clean_source_f0, upsample_source_f0
 
 
 class HSVCStreamer:

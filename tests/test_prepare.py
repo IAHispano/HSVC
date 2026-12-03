@@ -11,7 +11,7 @@ import numpy as np
 import soundfile as sf
 import torch
 
-from hsvc.prepare import (
+from hsvc.vc.prepare import (
     _build_length_buckets,
     apply_zero_phase_highpass,
     audit_clip_acoustics,
@@ -21,7 +21,7 @@ from hsvc.prepare import (
     slice_audio_hsvc,
     summarize_dataset_qa,
 )
-from hsvc.train import CachedHSVCDataset
+from hsvc.vc.train import CachedHSVCDataset
 
 
 class TestHSVCPrepareDSP(unittest.TestCase):
@@ -216,9 +216,9 @@ class TestHSVCPrepareDSP(unittest.TestCase):
         self.assertGreater(float(vuv_h[3]), 0.85)
 
     def test_pretrain_dataset_highpass_gain_and_quality_sampling(self):
-        from hsvc.losses import compute_sub_f0_noise_loss
-        from hsvc.pretrain import PretrainHSVCDataset, compute_xlsr_sampling_weights
-        from hsvc.prepare import _discover_audio_files
+        from hsvc.vocoder.losses import compute_sub_f0_noise_loss
+        from hsvc.vc.pretrain import PretrainHSVCDataset, compute_xlsr_sampling_weights
+        from hsvc.vc.prepare import _discover_audio_files
 
         with tempfile.TemporaryDirectory() as tmp:
             spk_a = os.path.join(tmp, "speech_vctk", "p229")

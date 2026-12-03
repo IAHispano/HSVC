@@ -10,7 +10,7 @@ from typing import List, Optional
 
 
 def _cmd_infer(args: argparse.Namespace) -> None:
-    from hsvc.pipeline import HSVCPipeline
+    from hsvc.vc.pipeline import HSVCPipeline
 
     pipe = HSVCPipeline(
         model_path=args.model,
@@ -58,7 +58,7 @@ def _cmd_infer(args: argparse.Namespace) -> None:
 
 
 def _cmd_oneshot(args: argparse.Namespace) -> None:
-    from hsvc.pipeline import HSVCPipeline
+    from hsvc.vc.pipeline import HSVCPipeline
 
     pipe = HSVCPipeline(
         model_path=args.model,
@@ -138,7 +138,7 @@ def _cmd_tts(args: argparse.Namespace) -> None:
 
 
 def _cmd_convert_sr(args: argparse.Namespace) -> None:
-    from hsvc.convert import batch_convert_hsvc_checkpoint, convert_hsvc_checkpoint
+    from hsvc.vc.convert import batch_convert_hsvc_checkpoint, convert_hsvc_checkpoint
 
     if args.out_dir:
         batch_convert_hsvc_checkpoint(
@@ -183,7 +183,7 @@ def _cmd_download(args: argparse.Namespace) -> None:
 
 
 def _cmd_info(args: argparse.Namespace) -> None:
-    from hsvc.convert import inspect_checkpoint
+    from hsvc.vc.convert import inspect_checkpoint
 
     info = inspect_checkpoint(args.checkpoint, cache_dir=args.cache_dir)
     if args.json:
@@ -337,7 +337,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     if raw_argv and raw_argv[0] in ("train", "prepare", "prepare-pretrain", "pretrain", "train-tts"):
         cmd, rest = raw_argv[0], raw_argv[1:]
         if cmd == "train":
-            from hsvc.train import main as train_main
+            from hsvc.vc.train import main as train_main
 
             train_main(rest)
             return
@@ -348,21 +348,21 @@ def main(argv: Optional[List[str]] = None) -> None:
             return
         if cmd == "prepare":
             if "--manifest" in rest or "--manifest-only" in rest:
-                from hsvc.prepare_pretrain import main as prepare_pretrain_main
+                from hsvc.vc.prepare_pretrain import main as prepare_pretrain_main
 
                 prepare_pretrain_main(rest)
             else:
-                from hsvc.prepare import main as prepare_main
+                from hsvc.vc.prepare import main as prepare_main
 
                 prepare_main(rest)
             return
         if cmd == "prepare-pretrain":
-            from hsvc.prepare_pretrain import main as prepare_pretrain_main
+            from hsvc.vc.prepare_pretrain import main as prepare_pretrain_main
 
             prepare_pretrain_main(rest)
             return
         if cmd == "pretrain":
-            from hsvc.pretrain import main as pretrain_main
+            from hsvc.vc.pretrain import main as pretrain_main
 
             pretrain_main(rest)
             return

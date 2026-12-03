@@ -45,10 +45,21 @@ This branch extends `HSVC` into a unified foundation with three modes sharing on
 
 | Component | Package / Repo | Modes | Notes |
 | :--- | :--- | :--- | :--- |
-| **HSVC Voice-to-Voice** | `hsvc` (`hsvc infer`) | Offline + real-time streaming | Fixed/fine-tuned speakers, `HSVCStreamer.stream_chunk` |
-| **HSVC One-Shot** | `hsvc` (`hsvc oneshot`) | Offline + real-time streaming | 3–30 s reference via `HSVCReferenceEncoder`; zero per-frame latency once cached or injected |
-| **HSTTS (`hsvc.tts`)** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 14-language Matcha-style OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz (`small 6.00M` / `base 16.26M`, `0.45 MB` Style LoRA) |
-| **HSVocoder (Standalone)** | [IAHispano/HSVC-Vocoder](https://github.com/IAHispano/HSVC-Vocoder) | Dual-mode mel / mel+F0 neural vocoder | Separate standalone repository for mel-to-waveform vocoding |
+| **HSVC Voice-to-Voice** | `hsvc.vc` (`hsvc infer`) | Offline + real-time streaming | Fixed/fine-tuned speakers, `HSVCStreamer.stream_chunk` |
+| **HSVC One-Shot** | `hsvc.vc` (`hsvc oneshot`) | Offline + real-time streaming | 3–30 s reference via `HSVCReferenceEncoder`; zero per-frame latency once cached or injected |
+| **HSTTS** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 14-language Matcha-style OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz (`small 6.00M` / `base 16.26M`, `0.45 MB` Style LoRA) |
+| **Vocoder DSP Core** | `hsvc.vocoder` | Shared harmonic-spectral core | Closed-form $O(C)$ excitation, learned complex filters, discriminators & losses |
+| **HSVocoder (Standalone)** | [IAHispano/HSVocoder](https://github.com/IAHispano/HSVocoder) | Dual-mode mel / mel+F0 neural vocoder | Separate standalone repository for mel-to-waveform neural vocoding |
+
+Package layout inside `hsvc/`:
+
+```text
+hsvc/
+├── vc/         # Voice conversion (model, pipeline, real-time streaming, one-shot encoder, training)
+├── tts/        # Multilingual flow-matching TTS (HSTTS, MAS, 14-lang tokenizer, Style LoRA)
+├── vocoder/    # Shared harmonic-spectral DSP core (source, spectral filters, losses, discriminators)
+└── configs/    # Shared model and TTS preset JSONs
+```
 
 ### One-Shot Voice Conversion (Offline & Real-Time)
 

@@ -67,7 +67,7 @@ def test_streamed_source_keeps_pitch_and_noise_aligned():
     """Isolate the excitation so neural context cannot mask alignment errors."""
     from types import SimpleNamespace
 
-    from hsvc.source import BandlimitedSourceGenerator
+    from hsvc.vocoder.source import BandlimitedSourceGenerator
 
     class HarmonicOnly(torch.nn.Module):
         def __init__(self, sr):
@@ -112,7 +112,7 @@ def test_streamed_source_keeps_pitch_and_noise_aligned():
 
 
 def test_harmonic_source_gain_is_continuous_at_cutoff():
-    from hsvc.source import bandlimited_pulse
+    from hsvc.vocoder.source import bandlimited_pulse
 
     top_hz = 23760.0
     cutoff_pitches = top_hz / torch.tensor([16, 32, 48, 96, 192], dtype=torch.float64)

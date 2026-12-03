@@ -10,8 +10,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from hsvc.audio import mel_frequencies
-from hsvc.source import BandlimitedSourceGenerator
-from hsvc.spectral import (
+from hsvc.vocoder.source import BandlimitedSourceGenerator
+from hsvc.vocoder.spectral import (
     FreqCoordSpectralBlock,
     NeuralTimbreBank,
     StreamingConvNeXtFiLMBlock,

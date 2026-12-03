@@ -1,6 +1,67 @@
-"""HSVC — Standalone 48 kHz Harmonic-Spectral Voice Conversion package."""
+"""HSVC — Unified Harmonic-Spectral Voice Conversion, Multilingual TTS, and Vocoder DSP package.
+
+Subpackages:
+    - ``hsvc.vc``: Voice conversion (offline + real-time + one-shot)
+    - ``hsvc.tts``: Multilingual flow-matching TTS (``HSTTS``)
+    - ``hsvc.vocoder``: Harmonic-spectral DSP core (excitation, spectral filters, losses, discriminators)
+"""
+
+from __future__ import annotations
+
+import importlib
+import importlib.abc
+import importlib.machinery
+import sys
+from typing import Dict
 
 __version__ = "2.0.0"
+
+_LEGACY_MODULE_MAP: Dict[str, str] = {
+    "hsvc.convert": "hsvc.vc.convert",
+    "hsvc.model": "hsvc.vc.model",
+    "hsvc.pipeline": "hsvc.vc.pipeline",
+    "hsvc.predictors": "hsvc.vc.predictors",
+    "hsvc.predictors.rmvpe": "hsvc.vc.predictors.rmvpe",
+    "hsvc.predictors.swiftf0": "hsvc.vc.predictors.swiftf0",
+    "hsvc.prepare": "hsvc.vc.prepare",
+    "hsvc.prepare_pretrain": "hsvc.vc.prepare_pretrain",
+    "hsvc.pretrain": "hsvc.vc.pretrain",
+    "hsvc.speaker_encoder": "hsvc.vc.speaker_encoder",
+    "hsvc.streaming": "hsvc.vc.streaming",
+    "hsvc.train": "hsvc.vc.train",
+    "hsvc.discriminators": "hsvc.vocoder.discriminators",
+    "hsvc.losses": "hsvc.vocoder.losses",
+    "hsvc.source": "hsvc.vocoder.source",
+    "hsvc.spectral": "hsvc.vocoder.spectral",
+}
+
+
+class _LegacyAliasLoader(importlib.abc.Loader):
+    def __init__(self, target_name: str):
+        self.target_name = target_name
+
+    def create_module(self, spec):
+        mod = importlib.import_module(self.target_name)
+        sys.modules[spec.name] = mod
+        return mod
+
+    def exec_module(self, module):
+        return None
+
+
+class _LegacySubmoduleFinder(importlib.abc.MetaPathFinder):
+    """Transparently aliases legacy flat ``hsvc.<mod>`` imports to ``hsvc.{vc,vocoder}.<mod>``."""
+
+    def find_spec(self, fullname, path, target=None):
+        mapped = _LEGACY_MODULE_MAP.get(fullname)
+        if mapped is None:
+            return None
+        is_pkg = fullname == "hsvc.predictors"
+        return importlib.machinery.ModuleSpec(fullname, _LegacyAliasLoader(mapped), is_package=is_pkg)
+
+
+if not any(isinstance(f, _LegacySubmoduleFinder) for f in sys.meta_path):
+    sys.meta_path.append(_LegacySubmoduleFinder())
 
 from hsvc.audio import (
     apply_soft_noise_gate,
@@ -8,16 +69,6 @@ from hsvc.audio import (
     compute_energy_100hz_torch,
     mel_filterbank,
     mel_frequencies,
-)
-from hsvc.convert import (
-    batch_convert_hsvc_checkpoint,
-    convert_hsvc_checkpoint,
-    inspect_checkpoint,
-)
-from hsvc.discriminators import (
-    DualDomainDiscriminator,
-    HardenedSpectralSpeakerCritic,
-    UtteranceSpeakerAdversary,
 )
 from hsvc.hub import (
     download_pretrained,
@@ -29,36 +80,6 @@ from hsvc.hub import (
     load_embedder,
     resolve_model_path,
 )
-from hsvc.losses import (
-    HSVCLoss,
-    compute_10ms_log_rms,
-    compute_band_log_energy,
-    compute_f0_fundamental_loss,
-    compute_five_band_log_energy,
-    discriminator_loss,
-    feature_loss,
-    generator_loss,
-)
-from hsvc.model import HSVCConfig, HSVCGenerator, is_hsvc_checkpoint
-from hsvc.pipeline import HSVCPipeline
-from hsvc.prepare import (
-    audit_clip_acoustics,
-    calibrate_audio_active_rms,
-    compute_clip_quality_score,
-    fuse_hybrid_pitch,
-    prepare_dataset_hsvc,
-    slice_audio_hsvc,
-    summarize_dataset_qa,
-)
-from hsvc.source import BandlimitedSourceGenerator, bandlimited_pulse
-from hsvc.speaker_encoder import HSVCReferenceEncoder, HSVCReferenceEncoderConfig
-from hsvc.spectral import (
-    FreqCoordSpectralBlock,
-    NeuralTimbreBank,
-    StreamingConvNeXtFiLMBlock,
-    build_erb_interpolation_matrix,
-)
-from hsvc.streaming import HSVCStreamer
 from hsvc.tts import (
     HSTTS,
     HSTTSConfig,
@@ -69,6 +90,44 @@ from hsvc.tts import (
     MultilingualTextFrontend,
     inject_style_lora,
     load_tts_config,
+)
+from hsvc.vc import (
+    HSVCConfig,
+    HSVCGenerator,
+    HSVCPipeline,
+    HSVCReferenceEncoder,
+    HSVCReferenceEncoderConfig,
+    HSVCStreamer,
+    audit_clip_acoustics,
+    batch_convert_hsvc_checkpoint,
+    calibrate_audio_active_rms,
+    compute_clip_quality_score,
+    convert_hsvc_checkpoint,
+    fuse_hybrid_pitch,
+    inspect_checkpoint,
+    is_hsvc_checkpoint,
+    prepare_dataset_hsvc,
+    slice_audio_hsvc,
+    summarize_dataset_qa,
+)
+from hsvc.vocoder import (
+    BandlimitedSourceGenerator,
+    DualDomainDiscriminator,
+    FreqCoordSpectralBlock,
+    HardenedSpectralSpeakerCritic,
+    HSVCLoss,
+    NeuralTimbreBank,
+    StreamingConvNeXtFiLMBlock,
+    UtteranceSpeakerAdversary,
+    bandlimited_pulse,
+    build_erb_interpolation_matrix,
+    compute_10ms_log_rms,
+    compute_band_log_energy,
+    compute_f0_fundamental_loss,
+    compute_five_band_log_energy,
+    discriminator_loss,
+    feature_loss,
+    generator_loss,
 )
 
 __all__ = [
