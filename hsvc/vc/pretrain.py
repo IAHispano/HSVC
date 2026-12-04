@@ -370,7 +370,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--batch-size", type=int, default=None, help="Override config batch_size.")
     parser.add_argument("--num-workers", type=int, default=6)
     parser.add_argument("--init-from", type=str, default="", help="Optional generator .pth or pretrained variant to warm-start from.")
-    parser.add_argument("--init-disc", type=str, default="", help="Optional discriminator .pth or 'v2-disc' to warm-start from.")
+    parser.add_argument("--init-disc", type=str, default="", help="Optional discriminator .pth or 'v3-disc' / 'v2-disc' to warm-start from.")
     parser.add_argument("--resume", action="store_true", help="Resume from <out-dir>/latest_ckpt.pt.")
     parser.add_argument("--reset-scheduler", action="store_true", help="Start a fresh monotonic cosine LR schedule on resume (e.g. for Stage-2 continuation).")
     parser.add_argument("--lr-g", type=float, default=0.0, help="Optional override for generator learning rate (0 = config default).")
