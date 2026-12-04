@@ -10,12 +10,13 @@ import os
 import random
 import time
 from collections import Counter
+from itertools import islice
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
+from torch.utils.data import BatchSampler, DataLoader, Dataset, RandomSampler, WeightedRandomSampler
 
 from hsvc.hub import _sha256_file, is_pretrained_variant, resolve_model_path
 from hsvc.vc.model import HSVCGenerator
@@ -113,6 +114,9 @@ class HSVCTTSFeatureDataset(Dataset):
                     "sid": int(it.get("sid", 0)),
                     "fp": fp,
                     "lang": SUPPORTED_LANGUAGES[lang_id],
+                    "domain": it.get("domain", "speech_custom"),
+                    "duration": float(it.get("duration") or 4.0),
+                    "quality_score": float(it.get("quality_score", 1.0)),
                     "tokens": toks,
                     "lang_id": lang_id,
                 }
@@ -181,6 +185,26 @@ def collate_tts_batch(batch: List[Dict]) -> Dict:
     return {"tokens": tokens, "x_lengths": x_lengths, "lang_ids": lang_ids, "raw_items": batch}
 
 
+class DurationBatchSampler(BatchSampler):
+    """Sort limited pools of randomly sampled clips to reduce acoustic padding."""
+
+    def __init__(self, sampler, batch_size: int, drop_last: bool, durations: list[float]):
+        super().__init__(sampler, batch_size, drop_last)
+        self.durations = durations
+
+    def __iter__(self):
+        sample = iter(self.sampler)
+        while pool := list(islice(sample, 24 * self.batch_size)):
+            pool.sort(key=self.durations.__getitem__)
+            batches = [
+                pool[i : i + self.batch_size] for i in range(0, len(pool), self.batch_size)
+            ]
+            if self.drop_last and len(batches[-1]) < self.batch_size:
+                batches.pop()
+            random.shuffle(batches)
+            yield from batches
+
+
 @torch.no_grad()
 def _update_ema(ema: torch.nn.Module, model: torch.nn.Module, decay: float = 0.999) -> None:
     for pe, p in zip(ema.parameters(), model.parameters()):
@@ -246,6 +270,17 @@ def train(args: argparse.Namespace) -> None:
         "hsvc_variant": hsvc_model_name if is_pretrained_variant(hsvc_model_name) else None,
         "phonemizer_active": frontend.phonemizer_active,
     }
+    if args.v3_sampling:
+        metadata.update(
+            manifest_sha256=_sha256_file(Path(args.manifest)),
+            transcripts_sha256=_sha256_file(Path(args.transcripts)),
+        )
+        if checkpoint is not None and any(
+            source_metadata.get(key, metadata[key]) != metadata[key]
+            for key in ("manifest_sha256", "transcripts_sha256")
+        ):
+            raise ValueError("The training pairs changed. Resume with the original snapshot.")
+
     dataset = HSVCTTSFeatureDataset(
         args.manifest,
         args.feat_dir,
@@ -287,20 +322,47 @@ def train(args: argparse.Namespace) -> None:
             )
 
     lang_counts = Counter(it["lang"] for it in dataset.items)
+    if not args.init_from or "languages" in source_metadata:
+        metadata["languages"] = sorted(set(lang_counts) | set(source_metadata.get("languages", [])))
     print(f"[HSVC-TTS] Language distribution: {dict(lang_counts)}", flush=True)
     sampler = None
-    if args.balance_languages and len(lang_counts) > 1:
+    if args.v3_sampling:
+        from hsvc.vc.pretrain import compute_xlsr_sampling_weights
+
+        weights, lang_share, _ = compute_xlsr_sampling_weights(
+            [(item, item["fp"]) for item in dataset.items],
+            sampling_alpha=0.5,
+            singing_ratio=0.0,
+        )
+        sampler = WeightedRandomSampler(weights, num_samples=len(dataset), replacement=True)
+        print(f"[HSVC-TTS] V3 sampling language targets (%): {lang_share}", flush=True)
+    elif args.balance_languages and len(lang_counts) > 1:
         sample_weights = [lang_counts[it["lang"]] ** -0.5 for it in dataset.items]
         sampler = WeightedRandomSampler(sample_weights, num_samples=len(dataset), replacement=True)
+
+    drop_last = len(dataset) >= args.batch_size
+    if args.bucket_batches:
+        batch_options = {
+            "batch_sampler": DurationBatchSampler(
+                sampler if sampler is not None else RandomSampler(dataset),
+                args.batch_size,
+                drop_last,
+                [item["duration"] for item in dataset.items],
+            )
+        }
+    else:
+        batch_options = {
+            "batch_size": args.batch_size,
+            "sampler": sampler,
+            "shuffle": sampler is None,
+            "drop_last": drop_last,
+        }
     loader = DataLoader(
         dataset,
-        batch_size=args.batch_size,
-        sampler=sampler,
-        shuffle=sampler is None,
         num_workers=args.num_workers,
         collate_fn=collate_tts_batch,
-        drop_last=len(dataset) >= args.batch_size,
         persistent_workers=args.num_workers > 0,
+        **batch_options,
     )
 
     optim = torch.optim.AdamW(params, lr=args.lr, betas=(0.9, 0.98), weight_decay=1e-4)
@@ -436,6 +498,8 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--init-from", type=str, default=None, help="Pretrained hsvc_tts .pth (required for --style-lora-only)")
     p.add_argument("--resume", action="store_true", help="Resume from latest_ckpt.pt in --output-dir if present")
     p.add_argument("--balance-languages", action=argparse.BooleanOptionalAction, default=True, help="Temperature-balanced language sampling (alpha=0.5)")
+    p.add_argument("--v3-sampling", action="store_true", help="Reuse V3 language, domain, and acoustic quality sampling.")
+    p.add_argument("--bucket-batches", action="store_true", help="Group clips of similar duration to reduce padding.")
     p.add_argument("--style-lora-only", action="store_true", help="Freeze phoneme encoder and adapt tiny style/prosody LoRA")
     p.add_argument("--lora-rank", type=int, default=8)
     p.add_argument("--speaker-filter", type=str, default=None, help="Optional speaker name filter for style LoRA adaptation")
