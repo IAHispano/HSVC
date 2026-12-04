@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
-[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M)
 [![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](paper/HSVC_Technical_Report.pdf)
 
 **A harmonic-spectral architecture for speech and singing voice conversion, with native 48 kHz synthesis, multi-rate checkpoint adaptation, and windowed feature streaming.**
@@ -11,17 +11,17 @@ Developed by [IA Hispano](https://github.com/IAHispano) for [Applio](https://git
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
+[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
 ## At a glance
 
-| | HSVC Base v2 |
+| | HSVC Base v3 (default) |
 | :--- | :--- |
 | Native sample rate | 48 kHz |
 | Evaluated output rates | 16, 24, 32, 40, 44.1, and 48 kHz (fixed controls) |
 | Generator parameters | 21.33M |
 | Discriminator parameters | 10.99M |
-| Released training checkpoint | 156,000 steps |
+| Released training checkpoint | 355,000 steps (350k Stage-2 + 5k v3.1 polish) |
 | Generator checkpoint size | 85.4 MB (FP32) / 42.8 MB (FP16) |
 | Training audio | 729.80 hours |
 | Training speaker IDs | 597 |
@@ -75,13 +75,13 @@ pip install -e ".[dev]"     # pytest
 Convert an audio file using the official pretrained model:
 
 ```bash
-hsvc infer --model v2 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
+hsvc infer --model v3 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
 ```
 
 To discover the available pretrained speakers:
 
 ```bash
-hsvc infer --model v2 --list-speakers
+hsvc infer --model v3 --list-speakers
 ```
 
 ### Python
@@ -89,7 +89,7 @@ hsvc infer --model v2 --list-speakers
 ```python
 from hsvc import HSVCPipeline
 
-pipe = HSVCPipeline.from_pretrained("v2")  # or "v2-fp16" for a smaller checkpoint
+pipe = HSVCPipeline.from_pretrained("v3")  # or "v3-fp16" for a smaller checkpoint ("v2" also available)
 
 print(pipe.list_speakers()[:10])
 
@@ -111,7 +111,7 @@ The examples above convert to an existing pretrained speaker. For a custom targe
 The same 48 kHz checkpoint can be adapted to a different supported sample rate without retraining:
 
 ```python
-pipe_32k = HSVCPipeline.from_pretrained("v2-fp16", target_sr=32000)
+pipe_32k = HSVCPipeline.from_pretrained("v3-fp16", target_sr=32000)
 pipe_32k.convert_file("input.wav", "output_32k.wav", speaker_id="exp_ex01")
 ```
 
@@ -123,19 +123,22 @@ hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
 
 ## Pretrained models
 
-The official [HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) model family is available on Hugging Face.
+The default [HSVC-Base-48k_v3_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M) release (and legacy [HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) archive) are hosted on Hugging Face.
 
 | Model alias | Component | File | Size |
 | :--- | :--- | :--- | ---: |
-| `v2` | FP32 generator | `HSVC-Base-48k_v2_21M.pth` | 85.4 MB |
-| `v2-fp16` | FP16 generator | `HSVC-Base-48k_v2_21M_fp16.pth` | 42.8 MB |
-| `v2-disc` | Discriminator | `HSVC-Base-48k_v2_21M_d.pth` | 44.0 MB |
+| `v3` *(default)* | FP32 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M.pth` | 85.4 MB |
+| `v3-fp16` | FP16 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M_fp16.pth` | 42.8 MB |
+| `v3-disc` | Swap-hardened discriminator | `HSVC-Base-48k_v3_21M_d.pth` | 44.0 MB |
+| `v2` *(legacy)* | FP32 generator (`156k`) | `HSVC-Base-48k_v2_21M.pth` | 85.4 MB |
+| `v2-fp16` | FP16 generator (`156k`) | `HSVC-Base-48k_v2_21M_fp16.pth` | 42.8 MB |
+| `v2-disc` | Discriminator (`156k`) | `HSVC-Base-48k_v2_21M_d.pth` | 44.0 MB |
 
-Use `v2` or `v2-fp16` for inference. The discriminator is used for training.
+Use `v3` or `v3-fp16` for inference (best pitch tracking, `0.41 dB` sweep comb, stronger speaker shift, and cleaner single-speaker fine-tuning). Legacy `v2` remains available for raw un-denoised noisy or whispered inputs.
 
 ```bash
-hsvc download --all  # Generator, RMVPE, and ContentVec
-hsvc download --model v2 v2-fp16 v2-disc
+hsvc download --all  # v3 generator, RMVPE, and ContentVec
+hsvc download --model v3 v3-fp16 v3-disc
 ```
 
 <details>
@@ -143,6 +146,9 @@ hsvc download --model v2 v2-fp16 v2-disc
 
 | Model alias | SHA-256 |
 | :--- | :--- |
+| `v3` | `e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327` |
+| `v3-fp16` | `a913e645fa1ce7f146cdbca5eca4dc35464bdc2e6de1cb8368de53e40dc0e0c7` |
+| `v3-disc` | `85ab8d911fe2068c89b344242fc970687dd6b77dd562ffb87a0afdd2780067e6` |
 | `v2` | `8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c` |
 | `v2-fp16` | `48943469f97206ea8cf72cba1ed48f228cd58f3a4aa3cb6459e31f5589bd20a1` |
 | `v2-disc` | `834deec81f2d7d28e5e800c43ce8f5602bd6291774d607c7b83c80758c2f132d` |
@@ -205,7 +211,7 @@ hsvc train \
 The training command automatically:
 
 1. Builds a manifest and extracts sharded int8+scale ContentVec and RMVPE features into `logs/my_voice/prepared/`.
-2. Downloads and verifies the pretrained generator (`v2`) and DualDomainDiscriminator (`v2-disc`).
+2. Downloads and verifies the pretrained generator (`v3`) and DualDomainDiscriminator (`v3-disc`).
 3. Freezes the content bottleneck trained with gradient reversal (GRL) while fine-tuning timbre and backbone.
 4. Exports the resulting checkpoint to `logs/my_voice/my_voice.pth`.
 
@@ -249,7 +255,7 @@ hsvc convert-sr --input my_voice.pth --output my_voice_32k_fp16.pth --target-sr 
 Batch-export multiple sample rates:
 
 ```bash
-hsvc convert-sr --input v2 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
+hsvc convert-sr --input v3 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
 ```
 
 Inspect a checkpoint:
@@ -320,17 +326,20 @@ HSVC has approximately 43% fewer generator parameters in this architectural comp
 
 ### Known-target conversion
 
-| Metric | HSVC v1 / 100k | HSVC v2 / 156k | v2 historical feature streaming |
-| :--- | ---: | ---: | ---: |
-| ContentVec cosine ↑ | 0.847 | 0.865 | 0.861 |
-| Pitch F1 (50 cents) ↑ | 0.806 | 0.780 | 0.779 |
-| Pitch error (cents) ↓ | 12.32 | 15.55 | 14.77 |
-| RMS correlation ↑ | 0.906 | 0.908 | 0.908 |
-| WavLM target cosine ↑ | 0.835 | 0.811 | 0.812 |
-| WavLM identity margin ↑ | 0.107 | 0.066 | 0.067 |
-| Composite VC score ↑ | 70.82 | 70.22 | 69.99 |
+| Metric | HSVC v1 / 100k | HSVC v2 / 156k | HSVC v3 (`v3.1-5k`, default) | HSVC v3 Stream (80 ms) |
+| :--- | ---: | ---: | ---: | ---: |
+| ContentVec cosine ↑ | 0.847 | **0.865** | 0.854 | 0.850 |
+| Pitch F1 (50 cents) ↑ | **0.806** | 0.780 | 0.797 | 0.803 |
+| Pitch error (cents) ↓ | **12.3** | 15.5 | 13.8 | 13.7 |
+| RMS correlation ↑ | 0.906 | **0.908** | **0.908** | 0.907 |
+| WavLM target cosine ↑ | **0.835** | 0.811 | 0.817 | 0.814 |
+| WavLM identity margin ↑ | **+0.107** | +0.066 | +0.076 | +0.071 |
+| 200 Hz sweep comb (dB) ↓ | 0.88 | 1.41 | **0.41** | 1.08 |
+| Composite VC score ↑ | **70.8** | 70.2 | 70.0 | 69.6 |
 
-The source-held-out development matrix uses 54 speech and singing clips from 22 source speakers, three learned targets, and five acoustic conditions (810 matched rows per system). The v2 checkpoint improves ContentVec similarity while trading off pitch accuracy and target identity similarity relative to v1. The matrix informed checkpoint selection, and ContentVec is also used during training. These are descriptive development results, not an independent test or proof of perceptual superiority.
+The source-held-out development matrix uses 54 speech and singing clips from 22 source speakers, three learned targets, and five acoustic conditions (810 matched rows per system). Why headline composite scores step slightly down across releases (`70.8 → 70.2 → 70.0`) is analyzed in Section 6.3 of the [technical report](paper/HSVC_Technical_Report.pdf):
+- **`v1 → v2/v3`:** `v1` splits capacity across only 145 speakers (104.5 h), memorizing the 3 fixed benchmark targets (`SV +0.107`) while recording the lowest phonetic cosine (`0.847`); expanding `4.1×` to 597 speakers across 15 languages (729.8 h) trades seen-slot memorization for broad multilingual adaptation.
+- **`v2 → v3`:** `v3` (`v3.1-5k`) is statistically tied with `v2` on Wilcoxon Holm-Bonferroni (`p > 0.05`) and beats `v2` on Pitch F1 (`+0.017`, `-1.7c`), Speaker Shift (`+15%`), 200 Hz sweep comb (`0.41 vs 1.41 dB`, `3.4×` cleaner), `unseen_uk` (`+2.4`), `unseen_spanish` (`+1.8`), `mic_bandlimit` (`+1.2`), and clean 30-epoch unseen-speaker fine-tuning (`VCTK p225`: **`74.84 vs 74.07`**, `CV 0.9323 vs 0.9258`, **`1 vs 5` HF clicks**). Its slight headline gap reflects `35%`-weighted ContentVec (`0.854 vs 0.865`) and sensitivity to raw un-denoised `15 dB` pink noise and whispers from studio-cleaned (`45 Hz` HPF + active-RMS) pretraining.
 
 ### Throughput and streaming
 

@@ -26,13 +26,13 @@ class HSVCPipeline:
     """Complete universal multi-sample-rate voice conversion pipeline for HSVC.
 
     Accepts either a local ``.pth`` checkpoint path or an official pretrained variant
-    name (``"v2"``, ``"v2-fp16"``) which is downloaded and cached automatically.
+    name (``"v3"``, ``"v3-fp16"``, ``"v2"``, ``"v2-fp16"``) which is downloaded and cached automatically.
     RMVPE and ContentVec weights are also downloaded automatically when omitted.
     """
 
     def __init__(
         self,
-        model_path: str = "v2",
+        model_path: str = "v3",
         device: Optional[str] = None,
         embedder_name: str = "contentvec",
         rmvpe_path: Optional[str] = None,
@@ -73,7 +73,7 @@ class HSVCPipeline:
     @classmethod
     def from_pretrained(
         cls,
-        variant: str = "v2",
+        variant: str = "v3",
         device: Optional[str] = None,
         target_sr: Optional[int] = None,
         embedder_name: str = "contentvec",

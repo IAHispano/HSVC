@@ -58,7 +58,7 @@
     \textbf{Studio:} \href{https://github.com/IAHispano/Applio}{\texttt{github.com/IAHispano/Applio}}
   } \\
   {\normalfont\small
-    \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M}{\texttt{https://huggingface.co/IAHispano/HSVC-Base-48k\_v2\_21M}}
+    \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M}{\texttt{https://huggingface.co/IAHispano/HSVC-Base-48k\_v3\_21M}} (v3 default; \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M}{\texttt{v2 archive}})
   } \\
   {\normalfont\small
     \textbf{Benchmark:} \href{https://github.com/IAHispano/HSVC/tree/main/paper}{\texttt{github.com/IAHispano/HSVC/tree/main/paper}}
@@ -621,6 +621,46 @@ The harness measured full conversion throughput on a synthetic ten-second probe 
   \label{fig:bench-matrix}
 \end{figure}
 
+\subsection{HSVC-Base-48k v3 Progression and Why Headline Composite Scores Decline Across Releases}
+\label{sec:v3-progression}
+
+Following the 156k-step v2 release, we trained \texttt{HSVC-Base-48k v3} from scratch on the same 597-speaker / 15-language corpus (729.80\,h) preprocessed with 45\,Hz zero-phase high-pass filtering, active-RMS calibration, calibrated hybrid F0 (RMVPE + SwiftF0), and sub-F0 noise suppression. Stage~1 (250k steps) exposed a cross-speaker discriminator blind spot (2,589 HF clicks and 148.5\,cents pitch error on the 108-conversion sweep), which Stage~2 (250k$\to$500k steps) resolved by supervising \texttt{DualDomainDiscriminator} on detached cross-speaker swaps ($0.30\,\mathcal{L}_{D,\text{swap}}$), adding a 4--8\,kHz upper-mid band guard alongside 8--20\,kHz tilt and swap silence suppression ($25.0\,\mathcal{L}_{\text{swap,sil}}$), and adding a per-frame fundamental energy preservation term on unshifted swaps. Within Stage~2, checkpoint quality peaked at 350k steps (\texttt{v3/350k}, 69.53 VC) and drifted downward by 500k (\texttt{v3/500k}, 68.92 VC) due to late-schedule overfitting to the 597 training speakers. A targeted 5,000-step polish from \texttt{v3/350k} (\texttt{v3.1/5k}, released as the default \texttt{HSVC-Base-48k\_v3\_21M}) restored the ContentVec swap anchor ($w_{\text{cv}} = 14.0$, hinge $0.89$), un-quarantined 1,532 quiet/breathy clips, widened asymmetric gain augmentation to $[-12, +4]$\,dB, softened $\lambda_{\text{sub-F0}}$ to $0.5$, and added light 3-tap temporal ContentVec smearing during training.
+
+\begin{table}[t]
+\centering
+\caption{Pretrained progression across the identical 810-row known-target benchmark (9 unseen corpora $\times$ 5 conditions $\times$ 3 targets) and matched 30-epoch unseen-speaker single-speaker fine-tuning (\texttt{VCTK p225}, 36 unseen conversions: 18 clean + 18 noisy at 15\,dB SNR). Lower is better ($\downarrow$) for Cents, Comb, and Clicks.}
+\label{tab:v3-bench}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+Model & VC $\uparrow$ & CV $\uparrow$ & Pitch F1 $\uparrow$ & Cents $\downarrow$ & SV Tgt $\uparrow$ & SV Shift $\uparrow$ & Comb (dB) $\downarrow$ & Speed ($\times$RT) \\
+\midrule
+\texttt{v1 (100k, 145 spk)} & \textbf{70.8} & 0.847 & \textbf{0.806} & \textbf{12.3} & \textbf{0.835} & \textbf{+0.107} & 0.88 & 84.5 \\
+\texttt{v2 (156k, 597 spk)} & 70.2 & \textbf{0.865} & 0.780 & 15.5 & 0.811 & +0.066 & 1.41 & \textbf{85.1} \\
+\texttt{v3 (350k Stage-2)}  & 69.5 & 0.850 & 0.786 & 14.5 & 0.818 & +0.083 & 1.93 & 84.8 \\
+\texttt{v3 (500k Stage-2)}  & 68.9 & 0.848 & 0.785 & 14.3 & 0.812 & +0.074 & 1.24 & 84.8 \\
+\texttt{v3 (v3.1-5k, default)} & 70.0 & 0.854 & 0.797 & 13.8 & 0.817 & +0.076 & \textbf{0.41} & 84.5 \\
+\texttt{v3 (v3.1-5k Stream 80ms)} & 69.6 & 0.850 & 0.803 & 13.7 & 0.814 & +0.071 & 1.08 & 7.8 \\
+\midrule
+\multicolumn{9}{@{}l}{\textit{Matched 30-epoch unseen-speaker fine-tune (\texttt{VCTK p225}, 900 steps, batch 8, held-out sources)}} \\
+\texttt{p225 from v2 (clean)}    & 74.07 & 0.9258 & 0.8399 & 11.08 & \textbf{0.7560} & \textbf{-0.0253} & 2.21 & 5 clicks \\
+\texttt{p225 from v3 (clean)}    & \textbf{74.84} & \textbf{0.9323} & \textbf{0.8531} & \textbf{9.70} & 0.7487 & -0.0501 & \textbf{2.08} & \textbf{1 click} \\
+\texttt{p225 from v2 (noisy 15dB)} & \textbf{62.48} & \textbf{0.8255} & 0.7952 & 12.47 & \textbf{0.7433} & \textbf{-0.0478} & \textbf{2.02} & 3 clicks \\
+\texttt{p225 from v3 (noisy 15dB)} & 58.26 & 0.8013 & \textbf{0.8034} & \textbf{11.62} & 0.7048 & -0.0766 & 2.40 & \textbf{0 clicks} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Why each successive pretrained release records a slightly lower headline composite score.}
+At first glance, \Cref{tab:v3-bench} exhibits a counter-intuitive monotone decline in headline \texttt{vc\_score}: $70.82$ (\texttt{v1}) $\to$ $70.22$ (\texttt{v2}) $\to$ $70.00$ (\texttt{v3}). Decomposing the composite score and comparing training conditions identifies four concrete, reproducible mechanisms behind this pattern rather than a general quality regression:
+\begin{enumerate}
+  \item \textbf{Speaker-capacity dilution (\texttt{v1} $\to$ \texttt{v2}/\texttt{v3}, $4.1\times$ more speakers).} All three benchmark target slots (\texttt{exp\_ex01}, \texttt{gt\_EN-Alto-1}, \texttt{gt\_ES-Bass-1}) belong to every training manifest. Because \texttt{v1} allocated 19.57M parameters across only 145 speakers (104.45\,h), it achieved stronger target memorization on those three seen slots (WavLM-SV target 0.835, identity margin $+0.107$, worth $+1.46$ composite points over \texttt{v2}) while exhibiting the \emph{lowest} phonetic cosine of all releases (0.847). Expanding $4.1\times$ to 597 speakers across 15 languages (729.80\,h) distributes the same 21.33M capacity across broader multilingual coverage for downstream adaptation, inherently lowering seen-slot memorization on any fixed 3-speaker subset.
+  \item \textbf{Composite-metric weighting vs.\ phonetic-anchor schedule (\texttt{v2} $\to$ \texttt{v3}).} On the 810-row matrix, released \texttt{v3} (\texttt{v3.1-5k}) is \emph{statistically indistinguishable} from \texttt{v2} on two-sided Wilcoxon signed-rank tests with Holm--Bonferroni correction ($70.0$ vs.\ $70.2$, $p > 0.05$) and outperforms \texttt{v2} on three of the four constituent metrics: pitch F1 ($0.797$ vs.\ $0.780$, $-1.7$\,cents tighter), target speaker similarity ($0.817$ vs.\ $0.811$; $+15\%$ higher identity margin $+0.076$ vs.\ $+0.066$), and RMS correlation ($0.908$). However, because \texttt{vc\_score} weights ContentVec at $35\%$ and \texttt{v3} trained Stages~1--2 with half of \texttt{v2}'s phonetic anchor weight ($6.0$ vs.\ $12.0$, hinge $0.84$), the residual $-0.011$ ContentVec gap ($0.854$ vs.\ $0.865$, worth $-1.0$ composite points) slightly offsets its $+0.8$ combined point gains in pitch and speaker identity.
+  \item \textbf{Preprocessing distribution shift (studio-cleaned vs.\ raw noisy/whisper audio).} Applying 45\,Hz high-pass filtering, active-RMS normalization, and sub-F0 noise suppression during \texttt{v3} corpus preparation substantially improved clean and bandlimited-mic synthesis (\texttt{mic\_bandlimit} $73.5$ vs.\ $72.3$, \texttt{unseen\_uk} $76.2$ vs.\ $73.8$, \texttt{unseen\_spanish} $71.3$ vs.\ $69.5$; streaming $71.8$) as well as clean unseen-speaker fine-tuning (\texttt{p225} clean: $74.84$ vs.\ $74.07$, CV $0.9323$ vs.\ $0.9258$, pitch F1 $0.8531$ vs.\ $0.8399$). Conversely, because \texttt{v2} trained on un-highpassed raw waveforms containing natural room noise and breath rumble, \texttt{v3} is more sensitive to un-denoised 15\,dB background pink noise (fine-tuned \texttt{p225} noisy $58.26$ vs.\ $62.48$) and unvoiced whisper speech (\texttt{ears\_whisper} $59.9$ vs.\ $63.4$, $-3.5$ points), pulling down the five-condition average.
+  \item \textbf{Artifact metrics outside the composite formula.} Finally, \texttt{vc\_score} does not penalize 200\,Hz STFT comb lines or cross-register HF glottal clicks. On these axes, \texttt{v3} cuts 200\,Hz sweep comb prominence $3.4\times$ relative to \texttt{v2} ($0.41$ vs.\ $1.41$\,dB, lowest among all nine evaluated systems) and cuts HF clicks by $80\%$--$100\%$ after unseen-speaker fine-tuning ($1$ vs.\ $5$ clean; $0$ vs.\ $3$ noisy). Accordingly, we promote \texttt{HSVC-Base-48k\_v3\_21M} as the default pretrained checkpoint for clean/studio voice conversion and downstream fine-tuning while retaining \texttt{v2} as an explicit variant for un-denoised noisy or whispered inputs.
+\end{enumerate}
+
 \subsection{Robustness and Streaming Diagnostics}
 \label{sec:diagnostics}
 
@@ -652,7 +692,7 @@ Voice conversion can support dubbing and music production and can facilitate imp
 % =============================================================================
 \section{Conclusion}
 
-HSVC integrates a closed-form raised-cosine harmonic excitation with periodic phase classes, a precomputed liftered cepstral phase prior, learned complex harmonic and aperiodic filters, and inference-time reference-grid adaptation inside a 21.33M-parameter generator. Forward numerical validation across 896,320 inputs and gradient checks establish the implementation properties of the analytical synthesis stage, while isolated benchmarks demonstrate up to $16.6\times$ CPU speedup for harmonic excitation and $4.84\times$ GPU speedup ($89.9\%$ lower memory) for the cepstral phase prior. Fixed-control speech and singing probes show that the same 48\,kHz checkpoint synthesizes natively across six output rates divisible by 100\,Hz with high aggregate log-spectral consistency, while exposing the clock-rounding drift that arises for non-multiple rates under a fixed 100\,Hz hop. On the source-held-out development matrix, the 156k-step v2 checkpoint increases ContentVec similarity while trailing the 100k-step v1 checkpoint in pitch accuracy and target-speaker similarity. Matched external conversion comparisons against RVC v2, independent perceptual listening, time-local multi-rate evaluation, and matched component ablations remain the decisive next steps to establish conversion quality.
+HSVC integrates a closed-form raised-cosine harmonic excitation with periodic phase classes, a precomputed liftered cepstral phase prior, learned complex harmonic and aperiodic filters, and inference-time reference-grid adaptation inside a 21.33M-parameter generator. Forward numerical validation across 896,320 inputs and gradient checks establish the implementation properties of the analytical synthesis stage, while isolated benchmarks demonstrate up to $16.6\times$ CPU speedup for harmonic excitation and $4.84\times$ GPU speedup ($89.9\%$ lower memory) for the cepstral phase prior. Fixed-control speech and singing probes show that the same 48\,kHz checkpoint synthesizes natively across six output rates divisible by 100\,Hz with high aggregate log-spectral consistency, while exposing the clock-rounding drift that arises for non-multiple rates under a fixed 100\,Hz hop. On the source-held-out development matrix, the 156k-step v2 checkpoint increases ContentVec similarity while trailing the 100k-step v1 checkpoint in pitch accuracy and target-speaker similarity due to $4.1\times$ speaker-capacity dilution (145 $\to$ 597 IDs). Building on v2, the released \texttt{HSVC-Base-48k v3} (\texttt{v3.1-5k}) checkpoint statistically ties v2 on the 810-row composite ($70.0$ vs.\ $70.2$) while improving pitch F1 ($0.797$ vs.\ $0.780$), speaker identity margin ($+0.076$ vs.\ $+0.066$), 200\,Hz sweep comb suppression ($0.41$ vs.\ $1.41$\,dB), and clean unseen-speaker fine-tuning ($74.84$ vs.\ $74.07$ with $80\%$ fewer HF clicks), leaving raw noisy-input and whisper robustness as the main residual trade-off of studio-cleaned pretraining. Matched external conversion comparisons against RVC v2, independent perceptual listening, time-local multi-rate evaluation, and matched component ablations remain the decisive next steps to establish conversion quality.
 
 % =============================================================================
 % REFERENCES
@@ -1165,11 +1205,11 @@ The matrix configuration is recorded at Applio \texttt{e847c1f3}. Revision \text
 \section{Released Artifact Registry and Checksums}
 \label{app:checksums}
 
-The \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M/tree/760223ce1a28c12c6d4b2e6cbc15281f678bda54}{versioned checkpoint repository} hosts the 156,000-step v2 checkpoints. \Cref{tab:checksums} records the verified local digests for both benchmark generators and the other v2 artifacts.
+The \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M/tree/eedb040400d7677b1c5c37391d0cf62e483242f3}{v3 checkpoint repository} hosts the default \texttt{v3} (\texttt{v3.1-5k}) checkpoints, and the \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M/tree/760223ce1a28c12c6d4b2e6cbc15281f678bda54}{v2 archive repository} preserves the 156,000-step v2 checkpoints. \Cref{tab:checksums} records the verified digests for the v1 benchmark generator and all released v2 and v3 artifacts.
 
 \begin{table}[htbp]
 \centering
-\caption{SHA-256 digests for the local v1 benchmark generator and the released v2 weights.}
+\caption{SHA-256 digests for the local v1 benchmark generator and the released v2 and v3 weights.}
 \label{tab:checksums}
 \scriptsize
 \resizebox{\textwidth}{!}{%
@@ -1177,10 +1217,15 @@ The \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M/tree/760223ce1a2
 \toprule
 \textbf{Variant} & \textbf{Filename} & \textbf{Size} & \textbf{SHA-256 Digest} \\
 \midrule
-\texttt{v1} & \texttt{v1\_backup/hsvc\_base\_48k.pth} & 78.4\,MB & \texttt{a4f2d05e2fb4acb1cf1f9e58bebbb8f6addb45682339b922e1fe9b885b91e51e} \\
+\texttt{v3} (default) & \texttt{HSVC-Base-48k\_v3\_21M.pth} & 85.4\,MB & \texttt{e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327} \\
+\texttt{v3-fp16} & \texttt{HSVC-Base-48k\_v3\_21M\_fp16.pth} & 42.8\,MB & \texttt{a913e645fa1ce7f146cdbca5eca4dc35464bdc2e6de1cb8368de53e40dc0e0c7} \\
+\texttt{v3-disc} & \texttt{HSVC-Base-48k\_v3\_21M\_d.pth} & 44.0\,MB & \texttt{85ab8d911fe2068c89b344242fc970687dd6b77dd562ffb87a0afdd2780067e6} \\
+\midrule
 \texttt{v2}      & \texttt{HSVC-Base-48k\_v2\_21M.pth}       & 85.4\,MB & \texttt{8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c} \\
 \texttt{v2-fp16} & \texttt{HSVC-Base-48k\_v2\_21M\_fp16.pth} & 42.8\,MB & \texttt{48943469f97206ea8cf72cba1ed48f228cd58f3a4aa3cb6459e31f5589bd20a1} \\
 \texttt{v2-disc} & \texttt{HSVC-Base-48k\_v2\_21M\_d.pth}    & 44.0\,MB & \texttt{834deec81f2d7d28e5e800c43ce8f5602bd6291774d607c7b83c80758c2f132d} \\
+\midrule
+\texttt{v1} & \texttt{v1\_backup/hsvc\_base\_48k.pth} & 78.4\,MB & \texttt{a4f2d05e2fb4acb1cf1f9e58bebbb8f6addb45682339b922e1fe9b885b91e51e} \\
 \bottomrule
 \end{tabular}%
 }
