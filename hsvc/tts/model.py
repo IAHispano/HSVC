@@ -271,6 +271,7 @@ class HSVCTTS(nn.Module):
     def __init__(self, config: Optional[HSVCTTSConfig] = None):
         super().__init__()
         self.config = config or HSVCTTSConfig()
+        self.package_metadata: Dict[str, Any] = {}
         c = self.config
 
         self.token_emb = nn.Embedding(c.vocab_size, c.text_dim, padding_idx=0)
@@ -520,8 +521,9 @@ class HSVCTTS(nn.Module):
             "config": self.config.to_dict(),
             "weight": weights,
         }
-        if metadata:
-            pkg["metadata"] = metadata
+        combined_metadata = self.package_metadata | (metadata or {})
+        if combined_metadata:
+            pkg["metadata"] = combined_metadata
         torch.save(pkg, str(path))
 
     @classmethod
@@ -533,4 +535,5 @@ class HSVCTTS(nn.Module):
         model = cls(cfg)
         state = {k: v.float() if v.is_floating_point() else v for k, v in pkg["weight"].items()}
         model.load_state_dict(state, strict=True)
+        model.package_metadata = pkg.get("metadata") or {}
         return model.to(device).eval()

@@ -1,0 +1,15 @@
+{
+  "content_dim": 256,
+  "prosody_dim": 4,
+  "text_dim": 320,
+  "text_layers": 6,
+  "text_heads": 8,
+  "style_dim": 256,
+  "cfm_dim": 512,
+  "cfm_layers": 8,
+  "cfm_heads": 8,
+  "dropout": 0.1,
+  "sigma_min": 0.0001,
+  "cfg_drop_prob": 0.1,
+  "frame_rate_hz": 50
+}

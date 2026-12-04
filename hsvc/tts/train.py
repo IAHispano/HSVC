@@ -9,19 +9,20 @@ import json
 import os
 import random
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
-from hsvc.hub import resolve_model_path
+from hsvc.hub import _sha256_file, is_pretrained_variant, resolve_model_path
 from hsvc.vc.model import HSVCGenerator
 from hsvc.tts.lora import extract_style_lora_state, inject_style_lora, style_lora_parameters
 from hsvc.tts.model import HSVCTTS, HSVCTTSConfig
 from hsvc.tts.pipeline import pack_hsvc_targets
-from hsvc.tts.text import MultilingualTextFrontend
+from hsvc.tts.text import SUPPORTED_LANGUAGES, VOCAB_SIZE, MultilingualTextFrontend
 
 
 def _load_content_50hz(npz_data) -> np.ndarray:
@@ -52,10 +53,9 @@ class HSVCTTSFeatureDataset(Dataset):
         max_frames_50hz: int = 600,
         speaker_filter: Optional[str] = None,
     ):
-        self.frontend = frontend
         self.max_frames_50hz = int(max_frames_50hz)
 
-        tx_map: Dict[str, Tuple[str, str]] = {}
+        tx_map: Dict[str, Tuple[str, str, Optional[List[int]], Optional[int]]] = {}
         with open(transcripts_jsonl, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
@@ -64,8 +64,15 @@ class HSVCTTSFeatureDataset(Dataset):
                 rec = json.loads(line)
                 cid = str(rec.get("id", ""))
                 txt = str(rec.get("text", "")).strip()
-                if cid and txt:
-                    tx_map[cid] = (txt, str(rec.get("lang", "")))
+                toks_cached = rec.get("tokens")
+                lid_cached = rec.get("lang_id")
+                if cid and (txt or toks_cached):
+                    tx_map[cid] = (
+                        txt,
+                        str(rec.get("lang", "")),
+                        toks_cached if isinstance(toks_cached, list) else None,
+                        lid_cached if type(lid_cached) is int else None,
+                    )
 
         with open(manifest_path, "r", encoding="utf-8") as f:
             manifest = json.load(f)
@@ -83,28 +90,52 @@ class HSVCTTSFeatureDataset(Dataset):
             fp = _feat_path(feat_dir, cid)
             if not os.path.isfile(fp):
                 continue
-            txt, tx_lang = tx_map[cid]
+            txt, tx_lang, toks_cached, lid_cached = tx_map[cid]
             lang = tx_lang or str(it.get("lang", "en"))
+            valid_cache = (
+                toks_cached
+                and all(type(token) is int and 0 < token < VOCAB_SIZE for token in toks_cached)
+                and lid_cached is not None
+                and 0 <= lid_cached < len(SUPPORTED_LANGUAGES)
+                and (not tx_lang or lid_cached == frontend.resolve_lang_id(tx_lang))
+            )
+            if valid_cache:
+                toks, lang_id = toks_cached, lid_cached
+            elif txt:
+                toks, lang_id = frontend.encode(txt, lang=lang)
+            else:
+                continue
+            if len(toks) < 3 or it.get("duration", 0) > self.max_frames_50hz / 50:
+                continue
             idx = len(self.items)
-            self.items.append({"id": cid, "sid": int(it.get("sid", 0)), "fp": fp, "text": txt, "lang": lang})
+            self.items.append(
+                {
+                    "sid": int(it.get("sid", 0)),
+                    "fp": fp,
+                    "lang": SUPPORTED_LANGUAGES[lang_id],
+                    "tokens": toks,
+                    "lang_id": lang_id,
+                }
+            )
             self.by_speaker.setdefault(int(it.get("sid", 0)), []).append(idx)
 
     def __len__(self) -> int:
         return len(self.items)
 
     def _read_npz(self, fp: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        d = np.load(fp)
-        c50 = _load_content_50hz(d)[: self.max_frames_50hz]
-        n100 = c50.shape[0] * 2
-        f0 = d["f0_100hz"].astype(np.float32)[:n100]
-        vuv = d["vuv_conf"].astype(np.float32)[:n100]
-        e = d["energy_db"].astype(np.float32)[:n100]
-        hf = d["hf_energy_db"].astype(np.float32)[:n100]
+        with np.load(fp) as d:
+            c50 = _load_content_50hz(d)[: self.max_frames_50hz]
+            n100 = c50.shape[0] * 2
+            f0 = d["f0_100hz"][:n100].astype(np.float32)
+            vuv = d["vuv_conf"][:n100].astype(np.float32)
+            e = d["energy_db"][:n100].astype(np.float32)
+            hf = d["hf_energy_db"][:n100].astype(np.float32)
         return c50, f0, vuv, e, hf
 
     def __getitem__(self, idx: int) -> Dict:
         it = self.items[idx]
-        toks, lang_id = self.frontend.encode(it["text"], lang=it["lang"])
+        toks = it["tokens"]
+        lang_id = it["lang_id"]
         c50, f0, vuv, e, hf = self._read_npz(it["fp"])
 
         same_spk = self.by_speaker.get(it["sid"], [idx])
@@ -164,16 +195,38 @@ def train(args: argparse.Namespace) -> None:
     out_dir = Path(args.output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    resolved_hsvc = resolve_model_path(args.hsvc_ckpt, cache_dir=args.cache_dir)
-    hsvc_model, _ = HSVCGenerator.from_package(resolved_hsvc, device=str(device))
-    for p in hsvc_model.parameters():
-        p.requires_grad_(False)
+    if args.style_lora_only and not args.init_from:
+        raise ValueError("--style-lora-only requires a trained --init-from package.")
+    if args.style_lora_only and args.resume:
+        raise ValueError("Style LoRA training exports adapters. --resume is for full training.")
 
-    cfg: HSVCTTSConfig = load_tts_config(args.config)
-    if args.init_from:
-        model = HSVCTTS.from_package(args.init_from, device=str(device)).train()
-    else:
+    torch.manual_seed(args.seed)
+    random.seed(args.seed)
+    ckpt_path = out_dir / "latest_ckpt.pt"
+    checkpoint = torch.load(ckpt_path, map_location="cpu", weights_only=True) if args.resume and ckpt_path.is_file() else None
+    if checkpoint is not None:
+        cfg = HSVCTTSConfig.from_dict(checkpoint["config"])
         model = HSVCTTS(cfg).to(device).train()
+        model.package_metadata = checkpoint["metadata"]
+    elif args.init_from:
+        model = HSVCTTS.from_package(args.init_from, device=str(device)).train()
+        cfg = model.config
+    else:
+        cfg = load_tts_config(args.config)
+        model = HSVCTTS(cfg).to(device).train()
+
+    source_metadata = model.package_metadata
+    hsvc_model_name = args.hsvc_ckpt or source_metadata.get("hsvc_variant")
+    if hsvc_model_name is None:
+        if source_metadata.get("hsvc_sha256"):
+            raise ValueError("Pass the local HSVC checkpoint used by this TTS model via --hsvc-ckpt.")
+        hsvc_model_name = "v2" if args.init_from else "v3"
+    resolved_hsvc = resolve_model_path(hsvc_model_name, cache_dir=args.cache_dir)
+    hsvc_sha256 = _sha256_file(Path(resolved_hsvc))
+    if source_metadata.get("hsvc_sha256", hsvc_sha256) != hsvc_sha256:
+        raise ValueError("The HSVC checkpoint differs from the one used to train this TTS model.")
+    hsvc_model, _ = HSVCGenerator.from_package(resolved_hsvc, device=str(device))
+    hsvc_model.eval().requires_grad_(False)
 
     if args.style_lora_only:
         n_rep = inject_style_lora(model, rank=args.lora_rank, alpha=args.lora_rank * 2.0)
@@ -184,7 +237,15 @@ def train(args: argparse.Namespace) -> None:
         print(f"[HSVC-TTS] Full training: {model.count_parameters()/1e6:.2f}M params | config={args.config} | device={device}")
 
     ema_model = copy.deepcopy(model).eval()
-    frontend = MultilingualTextFrontend(use_phonemizer=(not args.no_phonemizer))
+    expected_phonemizer = source_metadata.get("phonemizer_active")
+    frontend = MultilingualTextFrontend(use_phonemizer=not args.no_phonemizer and expected_phonemizer is not False)
+    if expected_phonemizer is not None and frontend.phonemizer_active != expected_phonemizer:
+        raise ValueError("The text frontend differs from training. Check eSpeak NG and --no-phonemizer.")
+    metadata = {
+        "hsvc_sha256": hsvc_sha256,
+        "hsvc_variant": hsvc_model_name if is_pretrained_variant(hsvc_model_name) else None,
+        "phonemizer_active": frontend.phonemizer_active,
+    }
     dataset = HSVCTTSFeatureDataset(
         args.manifest,
         args.feat_dir,
@@ -194,10 +255,12 @@ def train(args: argparse.Namespace) -> None:
     )
     if len(dataset) == 0:
         raise RuntimeError("No matching (feature, transcript) pairs found.")
-    print(f"[HSVC-TTS] Matched clips={len(dataset):,} | phonemizer_active={frontend.phonemizer_active}")
+    if any(item["lang_id"] >= cfg.num_languages for item in dataset.items):
+        raise ValueError("The training data includes a language outside the TTS checkpoint's language table.")
+    print(f"[HSVC-TTS] Matched clips={len(dataset):,} | phonemizer_active={frontend.phonemizer_active}", flush=True)
 
     # Calibrate per-dimension 260-d latent mean/std on fresh runs for unit-variance OT-CFM & MAS
-    if not args.init_from and not args.style_lora_only:
+    if not args.init_from and checkpoint is None:
         n_stat = min(len(dataset), 512)
         stat_indices = np.linspace(0, len(dataset) - 1, num=n_stat, dtype=int).tolist()
         sum_y = torch.zeros(cfg.target_dim, dtype=torch.float64)
@@ -205,15 +268,8 @@ def train(args: argparse.Namespace) -> None:
         total_frames = 0
         with torch.inference_mode():
             for idx in stat_indices:
-                item = dataset[idx]
-                y_i, _ = pack_hsvc_targets(
-                    hsvc_model,
-                    torch.from_numpy(item["content_50hz"]),
-                    torch.from_numpy(item["f0_100hz"]),
-                    torch.from_numpy(item["vuv_100hz"]),
-                    torch.from_numpy(item["energy_db_100hz"]),
-                    torch.from_numpy(item["hf_energy_db_100hz"]),
-                )
+                features = dataset._read_npz(dataset.items[idx]["fp"])
+                y_i, _ = pack_hsvc_targets(hsvc_model, *(torch.from_numpy(value) for value in features))
                 y_cpu = y_i.detach().cpu().double()
                 sum_y += y_cpu.sum(dim=0)
                 sum_y2 += y_cpu.pow(2).sum(dim=0)
@@ -226,16 +282,25 @@ def train(args: argparse.Namespace) -> None:
             ema_model.set_latent_stats(mean_y, std_y, min_std=0.05)
             print(
                 f"[HSVC-TTS] Calibrated latent stats over {n_stat} clips ({total_frames:,} 50Hz frames): "
-                f"std min/med/max={std_y.min():.3f}/{std_y.median():.3f}/{std_y.max():.3f}"
+                f"std min/med/max={std_y.min():.3f}/{std_y.median():.3f}/{std_y.max():.3f}",
+                flush=True,
             )
 
+    lang_counts = Counter(it["lang"] for it in dataset.items)
+    print(f"[HSVC-TTS] Language distribution: {dict(lang_counts)}", flush=True)
+    sampler = None
+    if args.balance_languages and len(lang_counts) > 1:
+        sample_weights = [lang_counts[it["lang"]] ** -0.5 for it in dataset.items]
+        sampler = WeightedRandomSampler(sample_weights, num_samples=len(dataset), replacement=True)
     loader = DataLoader(
         dataset,
         batch_size=args.batch_size,
-        shuffle=True,
+        sampler=sampler,
+        shuffle=sampler is None,
         num_workers=args.num_workers,
         collate_fn=collate_tts_batch,
-        drop_last=(len(dataset) >= args.batch_size),
+        drop_last=len(dataset) >= args.batch_size,
+        persistent_workers=args.num_workers > 0,
     )
 
     optim = torch.optim.AdamW(params, lr=args.lr, betas=(0.9, 0.98), weight_decay=1e-4)
@@ -250,7 +315,20 @@ def train(args: argparse.Namespace) -> None:
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
 
     step = 0
+    if checkpoint is not None:
+        if checkpoint["sched"]["T_max"] != args.steps:
+            raise ValueError("Resume with the original --steps to preserve the learning rate schedule.")
+        model.load_state_dict(checkpoint["model"])
+        ema_model.load_state_dict(checkpoint["ema_model"])
+        optim.load_state_dict(checkpoint["optim"])
+        sched.load_state_dict(checkpoint["sched"])
+        scaler.load_state_dict(checkpoint["scaler"])
+        step = checkpoint["step"]
+        del checkpoint
+        print(f"[HSVC-TTS] Resumed from {ckpt_path} at step {step}/{args.steps}", flush=True)
+
     t0 = time.perf_counter()
+    start_step = step
     while step < args.steps:
         for batch in loader:
             if step >= args.steps:
@@ -284,6 +362,9 @@ def train(args: argparse.Namespace) -> None:
 
             optim.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
+                # Train the prompt-free path used for normal speaker-ID synthesis too.
+                if random.random() < 0.25:
+                    ref_y = ref_lengths = None
                 losses = model.compute_loss(
                     tokens, x_lengths, lang_ids, target_y, y_lengths, ref_latents=ref_y, ref_lengths=ref_lengths
                 )
@@ -297,12 +378,15 @@ def train(args: argparse.Namespace) -> None:
             _update_ema(ema_model, model, decay=args.ema_decay)
             step += 1
 
-            if step == 1 or step % args.log_every == 0 or step == args.steps:
-                ms = ((time.perf_counter() - t0) / step) * 1000.0
+            if step == start_step + 1 or step % args.log_every == 0 or step == args.steps:
+                done = max(1, step - start_step)
+                ms = ((time.perf_counter() - t0) / done) * 1000.0
+                eta_m = ((args.steps - step) * (ms / 1000.0)) / 60.0
                 print(
                     f"[HSVC-TTS] step={step}/{args.steps} | total={losses['total'].item():.4f} | "
                     f"cfm={losses['cfm'].item():.4f} | prior={losses['prior'].item():.4f} | "
-                    f"dur={losses['dur'].item():.4f} | lr={optim.param_groups[0]['lr']:.2e} | {ms:.1f} ms/step",
+                    f"dur={losses['dur'].item():.4f} | lr={optim.param_groups[0]['lr']:.2e} | "
+                    f"{ms:.1f} ms/step | ETA={eta_m:.1f}m",
                     flush=True,
                 )
 
@@ -314,8 +398,31 @@ def train(args: argparse.Namespace) -> None:
                         str(out_dir / f"style_lora_step_{step}.pth"),
                     )
                 else:
-                    ema_model.export_package(out_dir / f"hsvc_tts_step_{step}.pth", fp16=False, metadata={"step": step})
-                    ema_model.export_package(out_dir / f"hsvc_tts_step_{step}_fp16.pth", fp16=True, metadata={"step": step})
+                    package_metadata = {**metadata, "step": step}
+                    ema_model.export_package(out_dir / f"hsvc_tts_step_{step}.pth", metadata=package_metadata)
+                    ema_model.export_package(out_dir / f"hsvc_tts_step_{step}_fp16.pth", fp16=True, metadata=package_metadata)
+                    latest = out_dir / "hsvc_tts_latest.pth"
+                    latest_tmp = latest.with_suffix(".tmp")
+                    ema_model.export_package(latest_tmp, metadata=package_metadata)
+                    os.replace(latest_tmp, latest)
+
+                    # Publish resume state after the matching inference packages are complete.
+                    tmp_ck = ckpt_path.with_suffix(".tmp")
+                    torch.save(
+                        {
+                            "step": step,
+                            "metadata": metadata,
+                            "config": cfg.to_dict(),
+                            "scaler": scaler.state_dict(),
+                            "model": model.state_dict(),
+                            "ema_model": ema_model.state_dict(),
+                            "optim": optim.state_dict(),
+                            "sched": sched.state_dict(),
+                        },
+                        tmp_ck,
+                    )
+                    os.replace(tmp_ck, ckpt_path)
+
 
 
 def build_argparser() -> argparse.ArgumentParser:
@@ -323,14 +430,17 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--manifest", type=str, required=True)
     p.add_argument("--feat-dir", type=str, required=True)
     p.add_argument("--transcripts", type=str, required=True, help="JSONL with {id, text, lang}")
-    p.add_argument("--hsvc-ckpt", type=str, default="v2", help="Frozen HSVC checkpoint or variant ('v2') providing z_content")
+    p.add_argument("--hsvc-ckpt", type=str, default=None, help="Frozen HSVC checkpoint or variant providing z_content (v3 for fresh training)")
     p.add_argument("--output-dir", type=str, required=True)
-    p.add_argument("--config", type=str, default="tts_base", help="Preset (tts_base, tts_small, base, small) or JSON path")
+    p.add_argument("--config", type=str, default="tts_base", help="Preset (tts_medium, tts_base, tts_small) or JSON path")
     p.add_argument("--init-from", type=str, default=None, help="Pretrained hsvc_tts .pth (required for --style-lora-only)")
+    p.add_argument("--resume", action="store_true", help="Resume from latest_ckpt.pt in --output-dir if present")
+    p.add_argument("--balance-languages", action=argparse.BooleanOptionalAction, default=True, help="Temperature-balanced language sampling (alpha=0.5)")
     p.add_argument("--style-lora-only", action="store_true", help="Freeze phoneme encoder and adapt tiny style/prosody LoRA")
     p.add_argument("--lora-rank", type=int, default=8)
     p.add_argument("--speaker-filter", type=str, default=None, help="Optional speaker name filter for style LoRA adaptation")
     p.add_argument("--steps", type=int, default=150000)
+    p.add_argument("--seed", type=int, default=42)
     p.add_argument("--batch-size", type=int, default=32)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--lr-min", type=float, default=1e-5)

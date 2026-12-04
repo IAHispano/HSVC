@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple, Union
 
@@ -10,12 +11,12 @@ import soundfile as sf
 import torch
 import torch.nn.functional as F
 
-from hsvc.hub import resolve_model_path
+from hsvc.hub import PRETRAINED_ALIASES, is_pretrained_variant, resolve_model_path
 from hsvc.vc.model import HSVCGenerator
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
 from hsvc.tts.lora import inject_style_lora, load_style_lora_state
 from hsvc.tts.model import HSVCTTS
-from hsvc.tts.text import MultilingualTextFrontend
+from hsvc.tts.text import LANG_TO_ID, MultilingualTextFrontend
 
 
 @torch.no_grad()
@@ -133,10 +134,10 @@ class HSVCTTSPipeline:
     def __init__(
         self,
         tts_model: Union[HSVCTTS, str, Path],
-        hsvc_checkpoint: Union[str, Path] = "v2",
+        hsvc_checkpoint: Optional[Union[str, Path]] = None,
         device: Optional[str] = None,
         target_sr: Optional[int] = None,
-        use_phonemizer: bool = True,
+        use_phonemizer: Optional[bool] = None,
         ref_encoder_path: Optional[Union[str, Path]] = None,
         rmvpe_path: Optional[str] = None,
         embedder_name: str = "contentvec",
@@ -148,7 +149,29 @@ class HSVCTTSPipeline:
         else:
             self.tts = tts_model.to(self.device).eval()
 
+        metadata = self.tts.package_metadata
+        trained_variant = metadata.get("hsvc_variant")
+        if hsvc_checkpoint is None:
+            hsvc_checkpoint = trained_variant
+            if hsvc_checkpoint is None:
+                if metadata.get("hsvc_sha256"):
+                    raise ValueError("This TTS package uses a local HSVC checkpoint. Pass its path as hsvc_checkpoint.")
+                hsvc_checkpoint = "v2"
+        if trained_variant and is_pretrained_variant(str(hsvc_checkpoint)):
+            requested = str(hsvc_checkpoint).lower()
+            family = PRETRAINED_ALIASES.get(requested, requested).removesuffix("-fp16")
+            trained_key = trained_variant.lower()
+            trained_family = PRETRAINED_ALIASES.get(trained_key, trained_key).removesuffix("-fp16")
+            if family != trained_family:
+                raise ValueError(f"This TTS package expects HSVC {trained_variant}. Choose a compatible voice checkpoint.")
+        phonemizer_expected = metadata.get("phonemizer_active")
+        if use_phonemizer is None:
+            use_phonemizer = phonemizer_expected is not False
         self.frontend = MultilingualTextFrontend(use_phonemizer=use_phonemizer)
+        if phonemizer_expected is True and not self.frontend.phonemizer_active:
+            raise ValueError("This TTS package expects eSpeak IPA. Install the HSVC tts extra and enable the phonemizer.")
+        if phonemizer_expected is False and self.frontend.phonemizer_active:
+            raise ValueError("This TTS package expects UTF-8 byte encoding. Disable the phonemizer.")
         resolved_hsvc = resolve_model_path(str(hsvc_checkpoint), cache_dir=cache_dir)
         self.hsvc_model, self.speaker_map = HSVCGenerator.from_package(
             resolved_hsvc, device=self.device, target_sr=target_sr
@@ -177,14 +200,16 @@ class HSVCTTSPipeline:
 
     def resolve_speaker(self, speaker: Union[int, str]) -> int:
         if isinstance(speaker, int):
-            return speaker
-        if speaker in self.speaker_map:
-            return int(self.speaker_map[speaker])
-        if str(speaker).isdigit():
-            return int(speaker)
-        raise KeyError(
-            f"Speaker '{speaker}' not found in HSVC checkpoint speaker_map ({len(self.speaker_map)} speakers)."
-        )
+            sid = speaker
+        elif speaker in self.speaker_map:
+            sid = int(self.speaker_map[speaker])
+        elif str(speaker).lstrip("-").isdigit():
+            sid = int(speaker)
+        else:
+            raise ValueError(f"Unknown HSVC speaker '{speaker}'. Run with --list-speakers to see the available names.")
+        if not 0 <= sid < self.hsvc_model.config.num_speakers:
+            raise ValueError(f"Speaker ID {sid} is outside 0–{self.hsvc_model.config.num_speakers - 1}.")
+        return sid
 
     def _get_feature_pipeline(self):
         if self._feat_pipe is None:
@@ -232,7 +257,7 @@ class HSVCTTSPipeline:
         self,
         text: str,
         lang: str = "en",
-        speaker: Union[int, str] = 0,
+        speaker: Optional[Union[int, str]] = None,
         ref_audio: Optional[Union[str, Path, np.ndarray]] = None,
         ref_sr: Optional[int] = None,
         ref_latents: Optional[torch.Tensor] = None,
@@ -249,10 +274,37 @@ class HSVCTTSPipeline:
         seed: Optional[int] = None,
     ) -> Tuple[np.ndarray, int, Dict[str, Any]]:
         """Synthesize 48 kHz (or adapted-rate) mono speech from text using any HSVC voice."""
+        if not text.strip():
+            raise ValueError("Provide text to synthesize.")
+        if n_steps < 1:
+            raise ValueError("n_steps must be at least 1.")
+        if not math.isfinite(length_scale) or length_scale <= 0:
+            raise ValueError("length_scale must be positive and finite.")
+        for name, value in (("cfg_scale", cfg_scale), ("temperature", temperature), ("noise_scale", noise_scale)):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative.")
+        if not math.isfinite(pitch_shift) or abs(pitch_shift) > 120:
+            raise ValueError("pitch_shift must be between -120 and 120 semitones.")
+        if not math.isfinite(voiced_hf_trim_db):
+            raise ValueError("voiced_hf_trim_db must be finite.")
+        if target_f0_hz is not None and (not math.isfinite(target_f0_hz) or target_f0_hz <= 0):
+            raise ValueError("target_f0_hz must be positive and finite.")
+
+        lang_code = lang.strip().lower().replace("_", "-").split("-", 1)[0]
+        if lang_code not in LANG_TO_ID or LANG_TO_ID[lang_code] >= self.tts.config.num_languages:
+            raise ValueError(f"Language '{lang}' is outside this TTS checkpoint's language table.")
+        metadata = self.tts.package_metadata
+        package_languages = metadata.get("languages")
+        if package_languages and lang_code not in package_languages:
+            raise ValueError(f"This TTS package supports {', '.join(package_languages)}. Got '{lang}'.")
+        preset = metadata.get("speaker_presets", {}).get(lang_code, {})
+        preset_speaker = preset.get("speaker", 0)
+        if speaker is None:
+            speaker = preset_speaker
+        med_f0 = None
+
         if seed is not None:
             torch.manual_seed(int(seed))
-
-        med_f0 = 180.0
         if ref_latents is None and ref_audio is not None:
             ref_latents, med_f0, extracted_timbre = self.extract_reference_prompt(ref_audio, ref_sr=ref_sr)
             if ref_timbre is None:
@@ -262,6 +314,10 @@ class HSVCTTSPipeline:
             if ref_latents.dim() == 2:
                 ref_latents = ref_latents.unsqueeze(0)
 
+        sid_int = self.resolve_speaker(speaker) if ref_timbre is None else 0
+        if med_f0 is None:
+            preset_sid = self.speaker_map.get(preset_speaker, preset_speaker)
+            med_f0 = float(preset.get("target_f0_hz", 180.0)) if sid_int == preset_sid else 180.0
         f0_base = float(target_f0_hz) if target_f0_hz is not None else med_f0
         toks, lang_id = self.frontend.encode(text, lang=lang)
         tokens_t = torch.tensor([toks], dtype=torch.long, device=self.device)
@@ -283,7 +339,6 @@ class HSVCTTSPipeline:
             voiced_hf_trim_db=voiced_hf_trim_db,
         )
 
-        sid_int = self.resolve_speaker(speaker) if ref_timbre is None else 0
         sid_t = torch.tensor([sid_int], dtype=torch.long, device=self.device)
         audio, _ = self.hsvc_model.decode_from_content(
             z_100,

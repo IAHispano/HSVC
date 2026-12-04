@@ -54,6 +54,7 @@ faiss = [
 ]
 tts = [
     "phonemizer>=3.2.1",
+    "espeakng-loader>=0.2.4",
 ]
 all = [
     "tensorboard>=2.14.0",
@@ -61,6 +62,7 @@ all = [
     "tqdm>=4.65.0",
     "faiss-cpu>=1.7.4",
     "phonemizer>=3.2.1",
+    "espeakng-loader>=0.2.4",
 ]
 dev = [
     "pytest>=7.4.0",

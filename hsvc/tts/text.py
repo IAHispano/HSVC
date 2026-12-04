@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-import unicodedata
 from typing import Dict, List, Optional, Tuple
 
 from hsvc.tts.normalizer import normalize_for_tts
@@ -23,6 +21,7 @@ SUPPORTED_LANGUAGES: Tuple[str, ...] = (
     "zh",
     "ja",
     "ko",
+    "pt",
 )
 LANG_TO_ID: Dict[str, int] = {lang: i for i, lang in enumerate(SUPPORTED_LANGUAGES)}
 
@@ -35,7 +34,7 @@ LANG_TO_ID: Dict[str, int] = {lang: i for i, lang in enumerate(SUPPORTED_LANGUAG
 #   5 = PAUSE_LONG  (period, newline, ellipsis)
 #   6 = QUESTION    (question mark)
 #   7 = EXCLAMATION (exclamation mark)
-#   8..263 = UTF-8 bytes 0..255 (handles 100% of IPA and all 14 scripts with zero OOV!)
+#   8..263 = UTF-8 bytes 0..255 (handles 100% of IPA and all supported scripts with zero OOV!)
 PAD_ID = 0
 BOS_ID = 1
 EOS_ID = 2
@@ -50,6 +49,7 @@ VOCAB_SIZE = BYTE_OFFSET + 256  # 264
 _ESPEAK_LANG_MAP: Dict[str, str] = {
     "en": "en-us",
     "es": "es",
+    "es-419": "es-419",
     "fr": "fr-fr",
     "de": "de",
     "it": "it",
@@ -62,6 +62,7 @@ _ESPEAK_LANG_MAP: Dict[str, str] = {
     "zh": "cmn",
     "ja": "ja",
     "ko": "ko",
+    "pt": "pt-br",
 }
 
 _PUNCT_MAP: Dict[str, int] = {
@@ -81,35 +82,52 @@ _PUNCT_MAP: Dict[str, int] = {
     "！": EXCLAMATION_ID,
 }
 
-_WS_RE = re.compile(r"\s+")
-
-
 class MultilingualTextFrontend:
-    """Zero-OOV multilingual text/IPA tokenizer covering all 14 HSVC languages.
+    """Zero-OOV multilingual text/IPA tokenizer covering the supported HSVC languages.
 
     When ``use_phonemizer=True`` and ``phonemizer`` + ``espeak-ng`` are installed, converts
     text chunks to IPA before byte-encoding while preserving explicit punctuation/pause
     prosody tokens. Falls back seamlessly to NFKC-normalized UTF-8 byte encoding when
-    ``espeak-ng`` is unavailable so synthesis works identically across all platforms.
+    ``espeak-ng`` is unavailable when IPA conversion is unavailable.
     """
 
     def __init__(self, use_phonemizer: bool = True, intersperse_blank: bool = False):
         self.use_phonemizer = bool(use_phonemizer)
         self.intersperse_blank = bool(intersperse_blank)
-        self._phonemizer_fn = None
+        self._espeak_cls = None
+        self._backends: Dict[str, object] = {}
         if self.use_phonemizer:
             try:
-                from phonemizer import phonemize
+                try:
+                    import espeakng_loader
+                    from phonemizer.backend.espeak.wrapper import EspeakWrapper
+
+                    EspeakWrapper.set_library(espeakng_loader.get_library_path())
+                    EspeakWrapper.set_data_path(espeakng_loader.get_data_path())
+                except Exception:
+                    pass
+
                 from phonemizer.backend import EspeakBackend
 
                 if EspeakBackend.is_available():
-                    self._phonemizer_fn = phonemize
+                    self._espeak_cls = EspeakBackend
             except Exception:
-                self._phonemizer_fn = None
+                self._espeak_cls = None
 
     @property
     def phonemizer_active(self) -> bool:
-        return self._phonemizer_fn is not None
+        return self._espeak_cls is not None
+
+    def _get_backend(self, espeak_lang: str):
+        be = self._backends.get(espeak_lang)
+        if be is None and self._espeak_cls is not None:
+            be = self._espeak_cls(
+                language=espeak_lang,
+                preserve_punctuation=False,
+                with_stress=True,
+            )
+            self._backends[espeak_lang] = be
+        return be
 
     @staticmethod
     def resolve_lang_id(lang: str) -> int:
@@ -120,25 +138,23 @@ class MultilingualTextFrontend:
         return normalize_for_tts(text, lang=lang)
 
     def _phonemize_segment(self, seg: str, lang: str) -> str:
-        if self._phonemizer_fn is None or not seg.strip():
+        if self._espeak_cls is None or not seg.strip():
             return seg
         espeak_lang = _ESPEAK_LANG_MAP.get(lang, "en-us")
         try:
-            out = self._phonemizer_fn(
-                seg,
-                language=espeak_lang,
-                backend="espeak",
-                strip=True,
-                preserve_punctuation=False,
-                with_stress=True,
-            )
+            be = self._get_backend(espeak_lang)
+            if be is None:
+                return seg
+            res = be.phonemize([seg], strip=True)
+            out = res[0] if res else ""
             return out if isinstance(out, str) and out.strip() else seg
         except Exception:
             return seg
 
     def encode(self, text: str, lang: str = "en") -> Tuple[List[int], int]:
         """Encode ``text`` into ``(token_ids, lang_id)`` with BOS/EOS and prosody markers."""
-        lang_code = str(lang or "en").lower().strip().split("-")[0].split("_")[0]
+        locale = str(lang or "en").lower().strip().replace("_", "-")
+        lang_code = locale.split("-")[0]
         lang_id = self.resolve_lang_id(lang_code)
         norm = self.normalize_text(text, lang=lang_code)
         if not norm:
@@ -155,7 +171,7 @@ class MultilingualTextFrontend:
             buf.clear()
             if not seg:
                 return
-            surface = self._phonemize_segment(seg, lang_code)
+            surface = self._phonemize_segment(seg, locale if locale in _ESPEAK_LANG_MAP else lang_code)
             for b in surface.encode("utf-8"):
                 tokens.append(BYTE_OFFSET + int(b))
 

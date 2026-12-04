@@ -5,8 +5,10 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
+import soundfile as sf
 import torch
 
 from hsvc import (
@@ -46,11 +48,12 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertTrue(args_os.streaming)
 
         args_tts = parser.parse_args(
-            ["tts", "-t", "Hola mundo", "-l", "es", "-o", "out.wav", "--steps", "8", "--cfg", "1.5"]
+            ["tts", "--tts-model", "test.pth", "-t", "Hola mundo", "-l", "es", "-o", "out.wav", "--steps", "8", "--cfg", "1.5"]
         )
         self.assertEqual(args_tts.command, "tts")
         self.assertEqual(args_tts.lang, "es")
         self.assertEqual(args_tts.steps, 8)
+        self.assertTrue(parser.parse_args(["tts", "--tts-model", "test.pth", "--list-speakers"]).list_speakers)
 
     def test_incremental_realtime_stream_chunk_fixed_and_oneshot(self) -> None:
         """Verify HSVCStreamer.stream_chunk works for both fixed-speaker and one-shot real-time streaming."""
@@ -160,6 +163,67 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         losses["total"].backward()
         self.assertGreater(sum(float(p.grad.abs().sum().item()) for p in style_lora_parameters(model) if p.grad is not None), 0.0)
         load_style_lora_state(model, sd)
+
+    def test_tts_cli_pcm_rounds_quiet_samples_to_silence(self) -> None:
+        from hsvc.cli import main
+
+        audio = np.array([-1e-8, 1e-8, -0.5, 0.5], dtype=np.float32)
+        metadata = {"duration_sec": len(audio) / 48000, "lang": "en", "one_shot_timbre": False}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = str(Path(temp_dir) / "tts.wav")
+            with patch("hsvc.tts.HSVCTTSPipeline") as pipeline:
+                pipeline.return_value.synthesize.return_value = (audio, 48000, metadata)
+                main(["tts", "--tts-model", "test.pth", "--text", "Hello", "-o", output])
+            written, sample_rate = sf.read(output, dtype="int16")
+        self.assertEqual(sample_rate, 48000)
+        np.testing.assert_array_equal(written, [0, 0, -16384, 16384])
+
+    def test_tts_package_selects_training_checkpoint_and_frontend(self) -> None:
+        tts = HSTTS(load_tts_config("small")).eval()
+        generator = HSVCGenerator(HSVCConfig())
+        with tempfile.TemporaryDirectory() as temp_dir:
+            package = Path(temp_dir) / "tts.pth"
+            for metadata, variant in ((None, "v2"), ({"hsvc_variant": "v3", "phonemizer_active": False}, "v3")):
+                with self.subTest(variant=variant):
+                    tts.export_package(package, metadata=metadata)
+                    with (
+                        patch("hsvc.tts.pipeline.resolve_model_path", return_value="hs.pth") as resolve,
+                        patch("hsvc.tts.pipeline.HSVCGenerator.from_package", return_value=(generator, {})),
+                    ):
+                        pipe = HSTTSPipeline(package, device="cpu")
+                    resolve.assert_called_once_with(variant, cache_dir=None)
+                    if metadata is not None:
+                        self.assertFalse(pipe.frontend.use_phonemizer)
+
+    def test_tts_preview_selects_language_voice_and_rejects_mismatches(self) -> None:
+        tts = HSTTS(load_tts_config("small")).eval()
+        tts.package_metadata = {
+            "hsvc_variant": "v3",
+            "languages": ["en", "es"],
+            "speaker_presets": {"es": {"speaker": "spanish", "target_f0_hz": 195}},
+        }
+        generator = HSVCGenerator(HSVCConfig())
+        with (
+            patch("hsvc.tts.pipeline.resolve_model_path", return_value="hs.pth") as resolve,
+            patch("hsvc.tts.pipeline.HSVCGenerator.from_package", return_value=(generator, {"spanish": 1})),
+        ):
+            with self.assertRaisesRegex(ValueError, "expects HSVC v3"):
+                HSTTSPipeline(tts, hsvc_checkpoint="v2", device="cpu")
+            resolve.assert_not_called()
+            pipe = HSTTSPipeline(tts, hsvc_checkpoint="v3-fp16", device="cpu", use_phonemizer=False)
+        tts.package_metadata["phonemizer_active"] = True
+        with self.assertRaisesRegex(ValueError, "expects eSpeak IPA"):
+            HSTTSPipeline(tts, hsvc_checkpoint="v3", device="cpu", use_phonemizer=False)
+        with self.assertRaisesRegex(ValueError, "supports en, es"):
+            pipe.synthesize("Bonjour", lang="fr")
+        with self.assertRaisesRegex(ValueError, "outside"):
+            pipe.resolve_speaker("-1")
+        with patch.object(generator, "decode_from_content", return_value=(torch.zeros(1, 1, 480), None)) as decode:
+            _, _, meta = pipe.synthesize("Hola", lang="es", n_steps=1)
+            _, _, by_id = pipe.synthesize("Hola", lang="es", speaker="1", n_steps=1)
+        self.assertEqual(decode.call_args.args[5].item(), 1)
+        self.assertEqual(meta["target_f0_hz"], 195.0)
+        self.assertEqual(by_id["target_f0_hz"], meta["target_f0_hz"])
 
     def test_text_normalizer_numbers_symbols_and_units(self) -> None:
         from hsvc.tts import normalize_for_tts

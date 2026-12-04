@@ -47,7 +47,7 @@ This branch extends `HSVC` into a unified foundation with three modes sharing on
 | :--- | :--- | :--- | :--- |
 | **HSVC Voice-to-Voice** | `hsvc.vc` (`hsvc infer`) | Offline + real-time streaming | Fixed/fine-tuned speakers, `HSVCStreamer.stream_chunk` |
 | **HSVC One-Shot** | `hsvc.vc` (`hsvc oneshot`) | Offline + real-time streaming | 3–30 s reference via `HSVCReferenceEncoder`; zero per-frame latency once cached or injected |
-| **HSTTS** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 14-language Matcha-style OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz (`small 6.00M` / `base 16.26M`, `0.45 MB` Style LoRA) |
+| **HSTTS** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 15-language Matcha-style OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz (`small 6.00M` / `base 16.26M`, `0.45 MB` Style LoRA) |
 | **Vocoder DSP Core** | `hsvc.vocoder` | Shared harmonic-spectral core | Closed-form $O(C)$ excitation, learned complex filters, discriminators & losses |
 | **HSVocoder (Standalone)** | [IAHispano/HSVocoder](https://github.com/IAHispano/HSVocoder) | Dual-mode mel / mel+F0 neural vocoder | Separate standalone repository for mel-to-waveform neural vocoding |
 
@@ -56,7 +56,7 @@ Package layout inside `hsvc/`:
 ```text
 hsvc/
 ├── vc/         # Voice conversion (model, pipeline, real-time streaming, one-shot encoder, training)
-├── tts/        # Multilingual flow-matching TTS (HSTTS, MAS, 14-lang tokenizer, Style LoRA)
+├── tts/        # Multilingual flow-matching TTS (HSTTS, MAS, 15-language tokenizer, Style LoRA)
 ├── vocoder/    # Shared harmonic-spectral DSP core (source, spectral filters, losses, discriminators)
 └── configs/    # Shared model and TTS preset JSONs
 ```
@@ -87,22 +87,35 @@ streamer = HSVCStreamer(pipe.model, context_frames=40, crossfade_samples=240)
 
 ### Multilingual Text-to-Speech (`HSTTS` / `hsvc.tts`)
 
-`HSTTS` targets HSVC's frozen `256-d` `z_content` + 4 prosody channels (`rel_log_f0`, `vuv`, `energy_db`, `hf_energy_db`) at 50 Hz via 6–8 step OT-CFM, reusing any existing HSVC voice checkpoint at 48 kHz without retraining the decoder:
+`HSTTS` learns to predict the frozen HSVC encoder's 256-dimensional content latent and four prosody controls at 50 Hz. The paired HSVC decoder renders them at 48 kHz. Fresh TTS training uses the official `v3` checkpoint by default.
+
+Install the IPA frontend with `pip install -e ".[tts]"`, then use a trained HSTTS checkpoint. The English/Spanish v3 preview includes a default voice and pitch for each language. The first run downloads and verifies the paired HSVC v3 checkpoint, which is then cached for offline synthesis.
 
 ```bash
-# Synthesize with any trained HSVC voice or one-shot reference
-hsvc tts --tts-model hstts_base.pth --hsvc-model v2 --lang es --speaker exp_ex01 --text "Hola mundo." -o out.wav
-
-# Train HSTTS (or adapt a speaker's rhythm/intonation with a 0.45 MB Style LoRA)
-hsvc train-tts --config base --hsvc-ckpt hsvc_base_48k.pth --manifest train.jsonl --out-dir runs/hstts
+hsvc tts --tts-model hstts-v3-en-es-preview1.pth --list-speakers
+hsvc tts --tts-model hstts-v3-en-es-preview1.pth --lang es --steps 6 \
+  --text "Hola. ¿Escuchaste ese ruido?" --output saludo.wav
 ```
+
+The preview was evaluated on short English and Spanish prompts. Its 15-language tokenizer is available for training other checkpoints. Use `--speaker` to select an HSVC voice by name or ID, and `--device cpu` to run on CPU. Add `--target-f0` to adjust the pitch for a voice you select.
 
 ```python
-from hsvc import HSTTS, HSTTSPipeline, load_tts_config
+from hsvc import HSTTSPipeline
 
-pipe = HSTTSPipeline(tts_model="hstts_base.pth", hsvc_checkpoint="v2")
-audio, sr, meta = pipe.synthesize("Hello from HSTTS at 48 kHz.", lang="en", speaker="exp_ex01", n_steps=8)
+pipe = HSTTSPipeline(tts_model="hstts-v3-en-es-preview1.pth")
+audio, sr, meta = pipe.synthesize("Hello from HSTTS.", lang="en", n_steps=6)
 ```
+
+To train a new TTS checkpoint with the same HSVC base:
+
+```bash
+hsvc train-tts --config tts_medium --hsvc-ckpt v3 --manifest manifest.json \
+  --feat-dir features --transcripts transcripts.jsonl --output-dir runs/hstts
+```
+
+The manifest uses the HSVC pretraining `train` split. The transcript file has one JSON object per line with `id`, `text`, and `lang`. Each ID joins a manifest entry and its cached feature file. Add `--resume` to continue full training from the latest checkpoint in the same output directory with the original `--steps`.
+
+New TTS packages record the official HSVC variant and text frontend used during training. Older packages default to `v2`. For packages trained on a local HSVC checkpoint, pass the paired checkpoint through `--hsvc-model` for synthesis.
 
 ## Installation
 
@@ -126,7 +139,7 @@ pip install -e .
 ```bash
 pip install -e ".[train]"   # TensorBoard and spectrogram/audio diagnostics
 pip install -e ".[faiss]"   # FAISS feature retrieval (.index support)
-pip install -e ".[tts]"     # Optional IPA phonemizer backend for HSTTS (UTF-8 fallback built-in)
+pip install -e ".[tts]"     # eSpeak IPA frontend for the released TTS preview
 pip install -e ".[all]"     # Training telemetry and FAISS
 pip install -e ".[dev]"     # pytest
 ```

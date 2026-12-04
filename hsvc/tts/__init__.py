@@ -31,7 +31,7 @@ _CONFIG_DIR = Path(__file__).resolve().parent.parent / "configs"
 
 
 def load_tts_config(name_or_path: Union[str, Path]) -> HSVCTTSConfig:
-    """Load an HSVC-TTS preset (``tts_base``, ``tts_small``, ``base``, ``small``) or JSON file path."""
+    """Load an HSVC-TTS preset (``tts_medium``, ``tts_base``, ``tts_small``) or JSON file path."""
     p = Path(name_or_path)
     if p.is_file():
         return HSVCTTSConfig.from_json(p)

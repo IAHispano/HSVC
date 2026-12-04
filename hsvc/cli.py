@@ -92,47 +92,62 @@ def _cmd_oneshot(args: argparse.Namespace) -> None:
 
 
 def _cmd_tts(args: argparse.Namespace) -> None:
+    import numpy as np
     import soundfile as sf
 
-    from hsvc.tts import HSVCTTS, HSVCTTSPipeline, load_tts_config
+    from hsvc.tts import HSVCTTSPipeline
 
-    if args.tts_model:
-        tts_model = args.tts_model
-    else:
-        tts_model = HSVCTTS(load_tts_config(args.config)).eval()
+    if not args.list_speakers and (not args.text or not args.text.strip() or not args.output):
+        raise SystemExit("Pass --text and --output to synthesize, or use --list-speakers.")
 
-    pipe = HSVCTTSPipeline(
-        tts_model=tts_model,
-        hsvc_checkpoint=args.hsvc_model,
-        device=args.device,
-        target_sr=args.target_sr,
-        use_phonemizer=(not args.no_phonemizer),
-        ref_encoder_path=args.ref_encoder or None,
-        rmvpe_path=args.rmvpe_path,
-        embedder_name=args.embedder,
-        cache_dir=args.cache_dir,
-    )
-    if args.style_lora:
-        pipe.load_style_lora(args.style_lora)
+    try:
+        pipe = HSVCTTSPipeline(
+            tts_model=args.tts_model,
+            hsvc_checkpoint=args.hsvc_model,
+            device=args.device,
+            target_sr=args.target_sr,
+            use_phonemizer=False if args.no_phonemizer else None,
+            ref_encoder_path=args.ref_encoder or None,
+            rmvpe_path=args.rmvpe_path,
+            embedder_name=args.embedder,
+            cache_dir=args.cache_dir,
+        )
+        if args.list_speakers:
+            for lang, preset in sorted(pipe.tts.package_metadata.get("speaker_presets", {}).items()):
+                print(f"{lang} default: {preset['speaker']}")
+            for name, sid in sorted(pipe.speaker_map.items(), key=lambda entry: (entry[1], entry[0])):
+                print(f"{sid:4d}  {name}")
+            if not pipe.speaker_map:
+                print(f"Speaker IDs: 0–{pipe.hsvc_model.config.num_speakers - 1}")
+            return
+        if args.style_lora:
+            pipe.load_style_lora(args.style_lora)
 
-    wav, sr, meta = pipe.synthesize(
-        text=args.text,
-        lang=args.lang,
-        speaker=args.speaker,
-        ref_audio=args.ref_audio or None,
-        target_f0_hz=args.target_f0,
-        pitch_shift=args.pitch,
-        n_steps=args.steps,
-        cfg_scale=args.cfg,
-        length_scale=args.length_scale,
-        temperature=args.temperature,
-        noise_scale=args.noise_scale,
-        voiced_hf_trim_db=args.voiced_hf_trim_db,
-        reduce_artifacts=args.reduce_artifacts,
-        seed=args.seed,
-    )
+        wav, sr, meta = pipe.synthesize(
+            text=args.text,
+            lang=args.lang,
+            speaker=args.speaker,
+            ref_audio=args.ref_audio or None,
+            target_f0_hz=args.target_f0,
+            pitch_shift=args.pitch,
+            n_steps=args.steps,
+            cfg_scale=args.cfg,
+            length_scale=args.length_scale,
+            temperature=args.temperature,
+            noise_scale=args.noise_scale,
+            voiced_hf_trim_db=args.voiced_hf_trim_db,
+            reduce_artifacts=args.reduce_artifacts,
+            seed=args.seed,
+        )
+    except (FileNotFoundError, ValueError) as error:
+        raise SystemExit(f"hsvc tts: {error}") from None
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
-    sf.write(args.output, wav, sr)
+    if os.path.splitext(args.output)[1].lower() == ".wav":
+        # Round before writing PCM16 so quiet negative samples quantize to zero too.
+        pcm = np.clip(np.rint(wav * 32768.0), -32768, 32767).astype(np.int16)
+        sf.write(args.output, pcm, sr, subtype="PCM_16")
+    else:
+        sf.write(args.output, wav, sr)
     print(
         f"[HSVC-TTS] Synthesized {meta['duration_sec']:.2f}s ({sr} Hz, lang={meta['lang']}, "
         f"one_shot={meta['one_shot_timbre']}) -> {os.path.abspath(args.output)}"
@@ -269,27 +284,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     # tts
     p_tts = sub.add_parser("tts", help="Multilingual HSVC-TTS synthesis driving any trained HSVC voice or one-shot reference.")
-    p_tts.add_argument("--text", "-t", required=True, help="Input text to synthesize.")
-    p_tts.add_argument("--output", "-o", required=True, help="Output WAV file path.")
-    p_tts.add_argument("--lang", "-l", default="en", help="Language code (en, es, fr, de, it, ru, ar, hi, ta, tr, vi, zh, ja, ko).")
-    p_tts.add_argument("--tts-model", default="", help="Path to trained hsvc_tts .pth checkpoint.")
-    p_tts.add_argument("--config", default="tts_base", help="Fallback TTS config preset if --tts-model is omitted.")
-    p_tts.add_argument("--hsvc-model", default="v2", help="HSVC voice checkpoint path or pretrained variant ('v2').")
-    p_tts.add_argument("--speaker", "-s", default="0", help="Target speaker ID or name in --hsvc-model.")
+    p_tts.add_argument("--text", "-t", help="Input text to synthesize.")
+    p_tts.add_argument("--output", "-o", help="Output WAV file path.")
+    p_tts.add_argument("--lang", "-l", default="en", help="Language code (en, es, fr, de, it, ru, ar, hi, ta, tr, vi, zh, ja, ko, pt).")
+    p_tts.add_argument("--tts-model", required=True, help="Path to a trained HSTTS .pth checkpoint.")
+    p_tts.add_argument("--hsvc-model", help="HSVC voice checkpoint or variant. Defaults to the TTS package variant (v2 for legacy packages).")
+    p_tts.add_argument("--speaker", "-s", help="Target speaker ID or name. Defaults to the package voice for the selected language.")
+    p_tts.add_argument("--list-speakers", action="store_true", help="List package defaults and HSVC speaker names and IDs.")
     p_tts.add_argument("--ref-audio", "-r", default="", help="Optional 3-10 s reference audio for prosody style and/or one-shot timbre.")
     p_tts.add_argument("--ref-encoder", default="", help="Optional HSVCReferenceEncoder .pth for one-shot timbre cloning.")
     p_tts.add_argument("--style-lora", default="", help="Optional per-speaker Style LoRA .pth adapter (< 1 MB).")
-    p_tts.add_argument("--target-f0", type=float, default=None, help="Target median pitch in Hz (auto from --ref-audio or 180 Hz).")
+    p_tts.add_argument("--target-f0", type=float, default=None, help="Target median pitch in Hz (reference or package default when omitted).")
     p_tts.add_argument("--pitch", "-p", type=float, default=0.0, help="Pitch shift in semitones.")
     p_tts.add_argument("--target-sr", type=int, default=None, help="Optional native multi-rate output (16000..48000).")
-    p_tts.add_argument("--steps", type=int, default=8, help="OT-CFM Euler sampling steps (default: 8).")
+    p_tts.add_argument("--steps", type=int, default=8, help="OT-CFM midpoint sampling steps (default: 8).")
     p_tts.add_argument("--cfg", type=float, default=1.5, help="Classifier-Free Guidance scale (default: 1.5).")
     p_tts.add_argument("--length-scale", type=float, default=1.0, help="Speaking rate multiplier (>1 slower, <1 faster).")
     p_tts.add_argument("--temperature", type=float, default=0.40, help="CFM prior sampling temperature.")
     p_tts.add_argument("--noise-scale", type=float, default=0.55, help="HSVC aperiodic noise excitation scale.")
     p_tts.add_argument("--voiced-hf-trim-db", type=float, default=6.0, help="Soft >3 kHz noise trim (dB) on voiced frames.")
     p_tts.add_argument("--seed", type=int, default=None)
-    p_tts.add_argument("--no-phonemizer", action="store_true", help="Disable espeak-ng IPA phonemizer and use UTF-8 byte frontend.")
+    p_tts.add_argument("--no-phonemizer", action="store_true", help="Use UTF-8 bytes with legacy or byte-trained checkpoints.")
     p_tts.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True)
     p_tts.add_argument("--embedder", default="contentvec")
     p_tts.add_argument("--rmvpe-path", default=None)
