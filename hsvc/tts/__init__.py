@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Union
 
+from hsvc.hub import default_tts_model_path, download_tts_base
+from hsvc.tts.catalog import get_tts_options
 from hsvc.tts.lora import (
     LoRALinear,
     extract_style_lora_state,
@@ -66,4 +68,7 @@ __all__ = [
     "pack_hsvc_targets",
     "unpack_latents_to_100hz",
     "load_tts_config",
+    "default_tts_model_path",
+    "download_tts_base",
+    "get_tts_options",
 ]

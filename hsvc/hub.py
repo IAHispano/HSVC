@@ -14,6 +14,12 @@ import urllib.request
 DEFAULT_HSVC_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M/resolve/main"
 HSVC_V2_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M/resolve/main"
 DEFAULT_APPLIO_RESOURCES = "https://huggingface.co/IAHispano/Applio/resolve/main/Resources"
+BASE_TTS_FILENAME = "hstts-v3-base.pth"
+BASE_TTS_URL = (
+    "https://huggingface.co/IAHispano/HSTTS-v3-base/resolve/"
+    f"ab13254ebf548ebe66e4c7c6504f464b980b8584/{BASE_TTS_FILENAME}"
+)
+BASE_TTS_SHA256 = "e2da722a1eea1021c52f915c4a449a74be48b0556a2ded8e691b7f9b70028ba9"
 
 PRETRAINED_MODELS: Dict[str, Tuple[str, str, str]] = {
     "v3": (
@@ -145,6 +151,17 @@ def download_pretrained(
         url = f"{base_override.rstrip('/')}/{filename}"
     dest = get_cache_dir(cache_dir) / "pretrained" / filename
     return str(download_file(url, dest, sha256=digest, force=force))
+
+
+def default_tts_model_path(cache_dir: Optional[str] = None) -> Path:
+    """Return the cache location for the official HSTTS base."""
+    return get_cache_dir(cache_dir) / "tts" / BASE_TTS_FILENAME
+
+
+def download_tts_base(cache_dir: Optional[str] = None) -> Path:
+    """Download and verify the official HSTTS base when it is missing or damaged."""
+    dest = default_tts_model_path(cache_dir)
+    return download_file(BASE_TTS_URL, dest, sha256=BASE_TTS_SHA256)
 
 
 def is_pretrained_variant(name: str) -> bool:

@@ -89,20 +89,30 @@ streamer = HSVCStreamer(pipe.model, context_frames=40, crossfade_samples=240)
 
 `HSTTS` learns to predict the frozen HSVC encoder's 256-dimensional content latent and four prosody controls at 50 Hz. The paired HSVC decoder renders them at 48 kHz. Fresh TTS training uses the official `v3` checkpoint by default.
 
-Install the IPA frontend with `pip install -e ".[tts]"`, then use a trained HSTTS checkpoint. The English/Spanish v3 preview includes a default voice and pitch for each language. The first run downloads and verifies the paired HSVC v3 checkpoint, which is then cached for offline synthesis.
+Install the IPA frontend with `pip install -e ".[tts]"`. On first generation,
+HSVC downloads and verifies [HSTTS V3 Base](https://huggingface.co/IAHispano/HSTTS-v3-base)
+and the paired HSVC V3 decoder for built-in voices. The checkpoints are cached
+under `~/.cache/hsvc/` (or `$HSVC_CACHE_DIR/`) for offline use.
 
 ```bash
-hsvc tts --tts-model hstts-v3-en-es-preview1.pth --list-speakers
-hsvc tts --tts-model hstts-v3-en-es-preview1.pth --lang es --steps 6 \
+hsvc tts --list-speakers
+hsvc tts --lang es --steps 6 \
   --text "Hola. ¿Escuchaste ese ruido?" --output saludo.wav
 ```
 
-The preview was evaluated on short English and Spanish prompts. Its 15-language tokenizer is available for training other checkpoints. Use `--speaker` to select an HSVC voice by name or ID, and `--device cpu` to run on CPU. Add `--target-f0` to adjust the pitch for a voice you select.
+`--list-speakers` lists languages, default speakers, and built-in V3 voices
+without downloading weights. Use `--speaker` to select a voice by name or ID,
+`--device cpu` to run on CPU, and `--target-f0` to set the base pitch.
+`--length-scale` adjusts speed relative to the checkpoint's default timing for
+the selected language. Use `--tts-model path/to/hstts.pth` for another TTS
+checkpoint, or `--hsvc-model path/to/finetune.pth` for a compatible V3 voice
+fine-tune. A single-speaker fine-tune selects its trained voice automatically.
 
 ```python
-from hsvc import HSTTSPipeline
+from hsvc import HSTTSPipeline, get_tts_options
 
-pipe = HSTTSPipeline(tts_model="hstts-v3-en-es-preview1.pth")
+options = get_tts_options()
+pipe = HSTTSPipeline()
 audio, sr, meta = pipe.synthesize("Hello from HSTTS.", lang="en", n_steps=6)
 ```
 

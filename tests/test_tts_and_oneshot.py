@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +23,9 @@ from hsvc import (
     HSVCTTS,
     HSVCTTSPipeline,
     MultilingualTextFrontend,
+    default_tts_model_path,
+    download_tts_base,
+    get_tts_options,
     inject_style_lora,
     load_tts_config,
 )
@@ -54,6 +59,64 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertEqual(args_tts.lang, "es")
         self.assertEqual(args_tts.steps, 8)
         self.assertTrue(parser.parse_args(["tts", "--tts-model", "test.pth", "--list-speakers"]).list_speakers)
+
+    def test_tts_options_discover_base_voices_and_a_finetune_without_model_download(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch("hsvc.tts.catalog.resolve_model_path", side_effect=AssertionError),
+                patch("hsvc.tts.catalog.download_tts_base", side_effect=AssertionError),
+            ):
+                options = get_tts_options(cache_dir=directory)
+                self.assertIsNone(options["tts_model"])
+                self.assertEqual(options["hsvc_decoder"], "v3")
+                self.assertEqual(set(options["languages"]), {"ar", "en", "es", "hi", "pt", "ru", "ta", "tr", "vi"})
+                self.assertGreater(len(options["speakers"]), 500)
+
+            base = default_tts_model_path(directory)
+            base.parent.mkdir()
+            torch.save({
+                "architecture": "hsvc_tts",
+                "metadata": {
+                    "hsvc_variant": "v3",
+                    "languages": ["en", "es"],
+                    "speaker_presets": {"en": {"speaker": "hifi_6097"}},
+                },
+            }, base)
+            options = get_tts_options(base, cache_dir=directory)
+            self.assertEqual(options["tts_model"], str(base))
+            self.assertEqual(options["languages"], ["en", "es"])
+            self.assertEqual(options["default_speakers"]["en"], "hifi_6097")
+            voice = next(v for v in options["speakers"] if v["name"] == "hifi_6097")
+            self.assertIn("en", voice["languages"])
+
+            finetune = Path(directory) / "finetune.pth"
+            torch.save({
+                "architecture": "hsvc",
+                "config": {"num_speakers": 661},
+                "speaker_map": {"my_voice": 9},
+            }, finetune)
+            options = get_tts_options(base, hsvc_checkpoint=finetune, cache_dir=directory)
+            self.assertEqual(options["speakers"], [{"name": "my_voice", "id": 9, "languages": []}])
+            self.assertEqual(options["default_speakers"], {"en": 9, "es": 9})
+
+    def test_tts_base_download_verifies_checksum_and_reuses_cache(self) -> None:
+        content = b"official checkpoint"
+        digest = hashlib.sha256(content).hexdigest()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch("hsvc.hub.BASE_TTS_SHA256", digest),
+            patch("hsvc.hub.urllib.request.urlopen", side_effect=[io.BytesIO(content), io.BytesIO(b"corrupt")]) as fetch,
+        ):
+            model = default_tts_model_path(directory)
+            self.assertEqual(download_tts_base(directory), model)
+            self.assertEqual(model.read_bytes(), content)
+            self.assertEqual(download_tts_base(directory), model)
+            self.assertEqual(fetch.call_count, 1)
+
+            model.write_bytes(b"damaged cache")
+            with self.assertRaisesRegex(RuntimeError, "SHA-256 mismatch"):
+                download_tts_base(directory)
+            self.assertEqual(list(model.parent.iterdir()), [model])
 
     def test_incremental_realtime_stream_chunk_fixed_and_oneshot(self) -> None:
         """Verify HSVCStreamer.stream_chunk works for both fixed-speaker and one-shot real-time streaming."""
@@ -224,6 +287,16 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertEqual(decode.call_args.args[5].item(), 1)
         self.assertEqual(meta["target_f0_hz"], 195.0)
         self.assertEqual(by_id["target_f0_hz"], meta["target_f0_hz"])
+
+        tts.package_metadata["length_scale_by_language"] = {"es": 1.1}
+        with (
+            patch.object(tts, "synthesize_latents", wraps=tts.synthesize_latents) as synthesize,
+            patch.object(generator, "decode_from_content", return_value=(torch.zeros(1, 1, 480), None)),
+        ):
+            pipe.synthesize("Hola", lang="es", n_steps=1, length_scale=1.25)
+            self.assertAlmostEqual(synthesize.call_args.kwargs["length_scale"], 1.375)
+            pipe.synthesize("Hello", lang="en", n_steps=1)
+            self.assertEqual(synthesize.call_args.kwargs["length_scale"], 1.0)
 
     def test_text_normalizer_numbers_symbols_and_units(self) -> None:
         from hsvc.tts import normalize_for_tts

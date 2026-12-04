@@ -95,12 +95,23 @@ def _cmd_tts(args: argparse.Namespace) -> None:
     import numpy as np
     import soundfile as sf
 
-    from hsvc.tts import HSVCTTSPipeline
+    from hsvc.tts import HSVCTTSPipeline, get_tts_options
 
     if not args.list_speakers and (not args.text or not args.text.strip() or not args.output):
         raise SystemExit("Pass --text and --output to synthesize, or use --list-speakers.")
 
     try:
+        if args.list_speakers:
+            options = get_tts_options(args.tts_model, args.hsvc_model, cache_dir=args.cache_dir)
+            if options["languages"]:
+                print("TTS languages: " + ", ".join(options["languages"]))
+            for lang, speaker in sorted(options["default_speakers"].items()):
+                print(f"{lang} default: {speaker}")
+            for voice in options["speakers"]:
+                languages = ", ".join(voice["languages"])
+                suffix = f" ({languages})" if languages else ""
+                print(f"{voice['id']:4d}  {voice['name']}{suffix}")
+            return
         pipe = HSVCTTSPipeline(
             tts_model=args.tts_model,
             hsvc_checkpoint=args.hsvc_model,
@@ -112,14 +123,6 @@ def _cmd_tts(args: argparse.Namespace) -> None:
             embedder_name=args.embedder,
             cache_dir=args.cache_dir,
         )
-        if args.list_speakers:
-            for lang, preset in sorted(pipe.tts.package_metadata.get("speaker_presets", {}).items()):
-                print(f"{lang} default: {preset['speaker']}")
-            for name, sid in sorted(pipe.speaker_map.items(), key=lambda entry: (entry[1], entry[0])):
-                print(f"{sid:4d}  {name}")
-            if not pipe.speaker_map:
-                print(f"Speaker IDs: 0–{pipe.hsvc_model.config.num_speakers - 1}")
-            return
         if args.style_lora:
             pipe.load_style_lora(args.style_lora)
 
@@ -139,7 +142,7 @@ def _cmd_tts(args: argparse.Namespace) -> None:
             reduce_artifacts=args.reduce_artifacts,
             seed=args.seed,
         )
-    except (FileNotFoundError, ValueError) as error:
+    except (OSError, RuntimeError, ValueError) as error:
         raise SystemExit(f"hsvc tts: {error}") from None
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     if os.path.splitext(args.output)[1].lower() == ".wav":
@@ -287,7 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--text", "-t", help="Input text to synthesize.")
     p_tts.add_argument("--output", "-o", help="Output WAV file path.")
     p_tts.add_argument("--lang", "-l", default="en", help="Language code (en, es, fr, de, it, ru, ar, hi, ta, tr, vi, zh, ja, ko, pt).")
-    p_tts.add_argument("--tts-model", required=True, help="Path to a trained HSTTS .pth checkpoint.")
+    p_tts.add_argument("--tts-model", help="Path to a trained HSTTS .pth checkpoint. Downloads the official base by default.")
     p_tts.add_argument("--hsvc-model", help="HSVC voice checkpoint or variant. Defaults to the TTS package variant (v2 for legacy packages).")
     p_tts.add_argument("--speaker", "-s", help="Target speaker ID or name. Defaults to the package voice for the selected language.")
     p_tts.add_argument("--list-speakers", action="store_true", help="List package defaults and HSVC speaker names and IDs.")
