@@ -16,8 +16,8 @@ HSVC_V2_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M/resolve/ma
 DEFAULT_APPLIO_RESOURCES = "https://huggingface.co/IAHispano/Applio/resolve/main/Resources"
 BASE_TTS_FILENAME = "hstts-v3-base.pth"
 BASE_TTS_URL = (
-    "https://huggingface.co/IAHispano/HSTTS-v3-base/resolve/"
-    f"ab13254ebf548ebe66e4c7c6504f464b980b8584/{BASE_TTS_FILENAME}"
+    "https://huggingface.co/IAHispano/HSTTS-Base-48k_v3_31M/resolve/"
+    "45eaea9b304eed9686132f49f617ab703a3df005/HSTTS-Base-48k_v3_31M.pth"
 )
 BASE_TTS_SHA256 = "e2da722a1eea1021c52f915c4a449a74be48b0556a2ded8e691b7f9b70028ba9"
 

@@ -90,7 +90,7 @@ streamer = HSVCStreamer(pipe.model, context_frames=40, crossfade_samples=240)
 `HSTTS` learns to predict the frozen HSVC encoder's 256-dimensional content latent and four prosody controls at 50 Hz. The paired HSVC decoder renders them at 48 kHz. Fresh TTS training uses the official `v3` checkpoint by default.
 
 Install the IPA frontend with `pip install -e ".[tts]"`. On first generation,
-HSVC downloads and verifies [HSTTS V3 Base](https://huggingface.co/IAHispano/HSTTS-v3-base)
+HSVC downloads and verifies [HSTTS V3 Base](https://huggingface.co/IAHispano/HSTTS-Base-48k_v3_31M)
 and the paired HSVC V3 decoder for built-in voices. The checkpoints are cached
 under `~/.cache/hsvc/` (or `$HSVC_CACHE_DIR/`) for offline use.
 
