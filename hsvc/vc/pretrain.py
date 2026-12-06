@@ -601,14 +601,28 @@ def main(argv: Optional[List[str]] = None) -> None:
     else:
         g_param_groups = [{"params": list(net_g.parameters()) + list(spk_adv.parameters()), "lr": lr_g}]
 
+    use_fused = device == "cuda"
     optim_g = torch.optim.AdamW(
         g_param_groups,
         lr=lr_g,
         betas=tuple(tcfg["betas"]),
         weight_decay=tcfg["weight_decay"],
+        fused=use_fused,
     )
-    optim_d = torch.optim.AdamW(net_d.parameters(), lr=lr_d, betas=tuple(tcfg["betas"]), weight_decay=tcfg["weight_decay"])
-    optim_sc = torch.optim.AdamW(spk_critic.parameters(), lr=1e-3, betas=(0.9, 0.99), weight_decay=1e-4)
+    optim_d = torch.optim.AdamW(
+        net_d.parameters(),
+        lr=lr_d,
+        betas=tuple(tcfg["betas"]),
+        weight_decay=tcfg["weight_decay"],
+        fused=use_fused,
+    )
+    optim_sc = torch.optim.AdamW(
+        spk_critic.parameters(),
+        lr=1e-3,
+        betas=(0.9, 0.99),
+        weight_decay=1e-4,
+        fused=use_fused,
+    )
 
     def _make_warmup_cosine(optimizer: torch.optim.Optimizer, total_steps: int, w_steps: int, min_ratio: float):
         w = max(0, min(int(w_steps), max(0, total_steps - 1)))

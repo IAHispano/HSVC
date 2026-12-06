@@ -810,10 +810,11 @@ def train_hsvc(
         valid_sids_t = torch.tensor([0], dtype=torch.long, device=resolved_dev)
         spk_med_f0 = torch.full((mcfg.num_speakers,), 180.0, device=resolved_dev)
 
+        use_fused = str(resolved_dev).startswith("cuda")
         if use_swap:
             spk_adv = UtteranceSpeakerAdversary(mcfg.bottleneck_dim, mcfg.num_speakers).to(resolved_dev)
             spk_critic = HardenedSpectralSpeakerCritic(mcfg.num_speakers, sr=mcfg.sample_rate).to(resolved_dev)
-            optim_sc = torch.optim.AdamW(spk_critic.parameters(), lr=1e-3, betas=(0.9, 0.99), weight_decay=1e-4)
+            optim_sc = torch.optim.AdamW(spk_critic.parameters(), lr=1e-3, betas=(0.9, 0.99), weight_decay=1e-4, fused=use_fused)
             spk_f0_lists = {}
             seen_per_spk = {}
             if isinstance(ds, ApplioExpHSVCDataset):
@@ -852,6 +853,7 @@ def train_hsvc(
                 lr=tcfg["learning_rate"],
                 betas=tuple(tcfg["betas"]),
                 weight_decay=tcfg["weight_decay"],
+                fused=use_fused,
             )
         elif not finetune_mode:
             backbone_named_params = []
@@ -861,6 +863,7 @@ def train_hsvc(
                 lr=tcfg["learning_rate"],
                 betas=tuple(tcfg["betas"]),
                 weight_decay=tcfg["weight_decay"],
+                fused=use_fused,
             )
         else:
             v4_new_params = [
@@ -891,6 +894,7 @@ def train_hsvc(
                 param_groups,
                 betas=tuple(tcfg["betas"]),
                 weight_decay=tcfg["weight_decay"],
+                fused=use_fused,
             )
         if use_swap:
             backbone_named_params = []
@@ -905,6 +909,7 @@ def train_hsvc(
             lr=ft_disc_lr if finetune_mode else tcfg["disc_learning_rate"],
             betas=tuple(tcfg["betas"]),
             weight_decay=tcfg["weight_decay"],
+            fused=use_fused,
         )
         sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(optim_g, T_max=max(steps, 1), eta_min=tcfg["finetune_backbone_lr"] * 0.1)
         sched_d = torch.optim.lr_scheduler.CosineAnnealingLR(optim_d, T_max=max(steps, 1), eta_min=5e-6 if finetune_mode else 1e-5)
