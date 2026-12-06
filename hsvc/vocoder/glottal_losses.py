@@ -190,7 +190,7 @@ class HarmonicPeakValleyLoss(nn.Module):
         sample_rate: int = 48000,
         hop_length: int = 480,
         nyquist_margin: float = 0.95,
-        band_edges=(2000, 4000, 5000, 6000, 7000, 8000, 10000, 12000, 15000, 18000),
+        band_edges=(1000, 2000, 4000, 5000, 6000, 7000, 8000, 10000, 12000, 15000, 18000),
     ):
         super().__init__()
         self.sample_rate = int(sample_rate)

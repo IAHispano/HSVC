@@ -910,18 +910,33 @@ def main(argv: Optional[List[str]] = None) -> None:
                     else:
                         ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
                     f0_swap = f0 * ratio.unsqueeze(1)
+                    swap_v4_aux = None
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        y_swap = net_g(
-                            content_g,
-                            f0_swap,
-                            vuv_conf,
-                            energy_db,
-                            hf_energy_db,
-                            tgt_sid,
-                            aperiodicity=aper_t,
-                            tension=tens_t,
-                            reduce_artifacts=False,
-                        )
+                        if mcfg.use_v4_vocoder:
+                            y_swap, swap_v4_aux = net_g(
+                                content_g,
+                                f0_swap,
+                                vuv_conf,
+                                energy_db,
+                                hf_energy_db,
+                                tgt_sid,
+                                aperiodicity=aper_t,
+                                tension=tens_t,
+                                reduce_artifacts=False,
+                                return_v4_aux=True,
+                            )
+                        else:
+                            y_swap = net_g(
+                                content_g,
+                                f0_swap,
+                                vuv_conf,
+                                energy_db,
+                                hf_energy_db,
+                                tgt_sid,
+                                aperiodicity=aper_t,
+                                tension=tens_t,
+                                reduce_artifacts=False,
+                            )
                     # Train discriminator on detached cross-speaker swaps so 48 kHz discriminators
                     # actively suppress periodic 4-10 kHz glottal-spike blind spots on y_swap.
                     if float(args.swap_disc_weight) > 0.0 and adv_weight > 0.0:
@@ -1017,6 +1032,33 @@ def main(argv: Optional[List[str]] = None) -> None:
                         if (harm_valley_crit is not None and swap_hnr_weight > 0.0)
                         else wave.new_tensor(0.0)
                     )
+                    # Direct non-harmonic-to-harmonic ratio guard on voiced swaps:
+                    # prevents speech target speakers from collapsing wav_harm and flooding
+                    # Path B (wav_noise) + Path C (wav_res) on high-F0 singing conversions.
+                    loss_swap_nhr = wave.new_tensor(0.0)
+                    if mcfg.use_v4_vocoder and v4_aux is not None and swap_v4_aux is not None:
+                        v_nhr = ((f0_swap > 140.0) & (f0 > 140.0) & (energy_db > -50.0)).float()
+                        if v_nhr.sum() > 4.0:
+                            hop_n = mcfg.hop_in
+                            h_sw = swap_v4_aux["wav_harm"][:, 0].float().unfold(1, hop_n, hop_n)
+                            n_sw = (y_swap[:, 0].float() - swap_v4_aux["wav_harm"][:, 0].float()).unfold(1, hop_n, hop_n)
+                            with torch.no_grad():
+                                h_rf = v4_aux["wav_harm"][:, 0].detach().float().unfold(1, hop_n, hop_n)
+                                n_rf = (y_hat[:, 0].detach().float() - v4_aux["wav_harm"][:, 0].detach().float()).unfold(1, hop_n, hop_n)
+                                t_m = min(v_nhr.shape[1], h_sw.shape[1], h_rf.shape[1])
+                                vm = v_nhr[:, :t_m]
+                                log_nhr_rf = 0.5 * (
+                                    torch.log(n_rf[:, :t_m].square().mean(dim=-1) + 1e-10)
+                                    - torch.log(h_rf[:, :t_m].square().mean(dim=-1) + 1e-10)
+                                )
+                            t_m = min(v_nhr.shape[1], h_sw.shape[1], h_rf.shape[1])
+                            vm = v_nhr[:, :t_m]
+                            log_nhr_sw = 0.5 * (
+                                torch.log(n_sw[:, :t_m].square().mean(dim=-1) + 1e-10)
+                                - torch.log(h_sw[:, :t_m].square().mean(dim=-1) + 1e-10)
+                            )
+                            # Allow +0.25 nepers (~2.2 dB) tolerance above source non-harmonic ratio
+                            loss_swap_nhr = (F.relu(log_nhr_sw - log_nhr_rf - 0.25) * vm).sum() / vm.sum().clamp_min(1.0)
                     loss_swap_sub_f0 = (
                         compute_sub_f0_noise_loss(y_swap, wave, f0_swap, energy_db, mcfg.sample_rate, mcfg.hop_in)
                         if (use_unshifted and float(args.sub_f0_weight) > 0.0)
@@ -1032,6 +1074,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                         + 1.8 * loss_swap_hf
                         + 1.2 * loss_swap_low
                         + swap_hnr_weight * loss_swap_hnr
+                        + 4.0 * loss_swap_nhr
                         + float(args.sub_f0_weight) * loss_swap_sub_f0
                     )
                     if content_anchor is not None and ys_16k_all is not None:
@@ -1051,6 +1094,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     last_swap_tb["swap_rms_loss"] = float(loss_swap_rms.item())
                     last_swap_tb["swap_adv_loss"] = float(loss_swap_adv.item())
                     last_swap_tb["swap_hnr_loss"] = float(loss_swap_hnr.item())
+                    last_swap_tb["swap_nhr_loss"] = float(loss_swap_nhr.item())
                     last_swap_tb["swap_sub_f0_loss"] = float(loss_swap_sub_f0.item())
                     scaler_g.scale(swap_ramp * swap_loss).backward()
 
