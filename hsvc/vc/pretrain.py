@@ -456,8 +456,14 @@ def main(argv: Optional[List[str]] = None) -> None:
         if use_v4_disc
         else DualDomainDiscriminator().to(device)
     )
+    ckpt_path = os.path.join(args.out_dir, "latest_ckpt.pt")
+    resume_ck = (
+        torch.load(ckpt_path, map_location="cpu", weights_only=False)
+        if (args.resume and os.path.exists(ckpt_path))
+        else None
+    )
     has_warm = False
-    if (not args.resume) and args.init_from:
+    if (resume_ck is None) and args.init_from:
         g_init = resolve_model_path(args.init_from)
         d_init = resolve_model_path(args.init_disc) if args.init_disc else ""
         warm_start_checkpoint(net_g, net_d, g_init, d_init, preserve_speakers=bool(args.preserve_speakers))
@@ -573,7 +579,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     warmup_steps = int(args.warmup_steps) if int(args.warmup_steps) >= 0 else int(tcfg.get("warmup_steps", 0))
     lr_final_ratio = float(tcfg.get("lr_final_ratio", 0.05))
 
-    if mcfg.use_v4_vocoder and has_warm and enc_lr_scale < 1.0:
+    resume_has_two_groups = bool(
+        resume_ck is not None and len(resume_ck.get("optim_g", {}).get("param_groups", [])) == 2
+    )
+    if mcfg.use_v4_vocoder and ((has_warm and enc_lr_scale < 1.0) or resume_has_two_groups):
         v4_dec_params = [
             p for n, p in net_g.named_parameters() if n.startswith(("fir_vocoder.", "v4_prosody_proj."))
         ]
@@ -615,9 +624,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     sched_d = _make_warmup_cosine(optim_d, args.steps, warmup_steps // 2, lr_final_ratio)
 
     step = 0
-    ckpt_path = os.path.join(args.out_dir, "latest_ckpt.pt")
-    if args.resume and os.path.exists(ckpt_path):
-        ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    if resume_ck is not None:
+        ck = resume_ck
         net_g.load_state_dict(ck["net_g"])
         ema_g.load_state_dict(ck["ema_g"])
         net_d.load_state_dict(ck["net_d"])
@@ -643,6 +651,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             sched_g.load_state_dict(ck["sched_g"])
             sched_d.load_state_dict(ck["sched_d"])
             print(f"[HSVC-Pretrain] Resumed from step {step}!", flush=True)
+        resume_ck = ck = None
         if int(spk_critic.centroid_init.sum().item()) < int(0.8 * len(valid_sids_t)):
             print("[HSVC-Pretrain] Warm-populating spk_critic centroids after resume...", flush=True)
             spk_critic.eval()
