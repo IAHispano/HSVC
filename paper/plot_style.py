@@ -130,14 +130,15 @@ def panel_header(
     x_offset: float = 0.0,
     fontsize: float = 9.0,
 ) -> None:
-    """Clean bold Inter panel title (no a/b/c letter pill)."""
-    ax.text(
+    """Clean bold Inter panel title; centered to exact card bounds inside add_panel_cards."""
+    txt = ax.text(
         0.5, y, title,
         transform=ax.transAxes,
         ha="center", va="bottom",
         fontsize=fontsize, fontweight="bold", color=C_INK,
         zorder=12,
     )
+    ax._card_title = txt
 
 
 def style_axes_clean(ax, grid_axis: str = "both") -> None:
@@ -214,6 +215,21 @@ def add_panel_cards(
             mid = 0.5 * (right_edge + next_left)
             raw_boxes[i][2] = mid - min_gap / 2.0
             raw_boxes[i + 1][0] = mid + min_gap / 2.0
+
+    # Center each panel's title dead-on the exact horizontal center of its card!
+    for idx, (ax_list, (x0, y0, x1, y1)) in enumerate(zip(groups, raw_boxes)):
+        if not isinstance(ax_list, (list, tuple)):
+            ax_list = [ax_list]
+        card_cx = 0.5 * (x0 + x1)
+        for ax in ax_list:
+            txt = getattr(ax, "_card_title", None)
+            if txt is not None:
+                # Preserve exact vertical figure y of the title, move x to exact card center
+                disp = txt.get_transform().transform(txt.get_position())
+                fig_xy = inv.transform(disp)
+                txt.set_transform(fig.transFigure)
+                txt.set_position((card_cx, fig_xy[1]))
+                txt.set_ha("center")
 
     for idx, (x0, y0, x1, y1) in enumerate(raw_boxes):
         w = x1 - x0
