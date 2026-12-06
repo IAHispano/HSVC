@@ -444,7 +444,11 @@ class LinearFIRVocoder(nn.Module):
         mag = torch.exp(torch.einsum("brl,rf->blf", log_gain, self.band_bins))
         phase = torch.einsum("brl,rf->blf", log_gain, self.phase_bins)
         angle = 0.5 * math.pi * torch.einsum("brl,rf->blf", torch.sigmoid(scatter), self.band_bins)
-        t_ph = torch.einsum("brl,rf->blf", turn.clamp(-2.0 * math.pi, 2.0 * math.pi), self.band_bins)
+        # Strictly causal temporal smoothing on learned phase turn to prevent 800 Hz FM jitter
+        turn_c = turn.clamp(-2.0 * math.pi, 2.0 * math.pi)
+        turn_p = F.pad(turn_c, (2, 0), mode="replicate")
+        turn_s = 0.2 * turn_p[..., :-2] + 0.3 * turn_p[..., 1:-1] + 0.5 * turn_p[..., 2:]
+        t_ph = torch.einsum("brl,rf->blf", turn_s, self.band_bins)
         resp = torch.stack(
             (
                 torch.polar(mag * torch.cos(angle), phase + t_ph),
@@ -463,8 +467,23 @@ class LinearFIRVocoder(nn.Module):
         f0_noise: torch.Tensor,
         v_noise: torch.Tensor,
     ) -> torch.Tensor:
-        level = torch.exp(torch.einsum("brl,rf->blf", log_gain, self.noise_bins)).unsqueeze(2)
-        depth = torch.einsum("bnrl,rf->blnf", torch.tanh(modulation), self.noise_bins)
+        # Clamp unconstrained 0 Hz band to band 1 and gently smooth across noise frequency bands
+        # so pointwise linear head outputs cannot create narrowband metallic comb whistles on breath.
+        lg = torch.cat((log_gain[:, 1:2, :], log_gain[:, 1:, :]), dim=1)
+        lg_p = F.pad(lg, (0, 0, 1, 1), mode="replicate")
+        lg = 0.2 * lg_p[:, :-2, :] + 0.6 * lg_p[:, 1:-1, :] + 0.2 * lg_p[:, 2:, :]
+        level = torch.exp(torch.einsum("brl,rf->blf", lg, self.noise_bins)).unsqueeze(2)
+        # Roll off high-order glottal noise harmonics (k >= 2) above 260 Hz to avoid high-F0 ring modulation
+        if self.noise_harmonics > 1:
+            hi_scale = ((420.0 - f0_noise.clamp(100.0, 420.0)) / 160.0).clamp(0.0, 1.0)
+            hi_mask = torch.zeros(
+                (1, 2 * self.noise_harmonics, 1, 1), device=modulation.device, dtype=modulation.dtype
+            )
+            hi_mask[:, 2:, :, :] = 1.0
+            mod_eff = modulation * (1.0 - hi_mask * (1.0 - hi_scale[:, None, None, :]))
+        else:
+            mod_eff = modulation
+        depth = torch.einsum("bnrl,rf->blnf", torch.tanh(mod_eff), self.noise_bins)
         mag = torch.cat((level, level * depth), dim=2)
         f0_b = f0_noise.unsqueeze(-1).unsqueeze(-1).clamp_min(100.0)
         v_b = v_noise.unsqueeze(-1).unsqueeze(-1)
