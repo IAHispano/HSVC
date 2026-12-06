@@ -858,6 +858,9 @@ def train_hsvc(
         elif not finetune_mode:
             backbone_named_params = []
             backbone_init = None
+            v4_vocoder_named_params = []
+            v4_vocoder_init = None
+            v4_vocoder_l2_scale = 5.0
             optim_g = torch.optim.AdamW(
                 net_g.parameters(),
                 lr=tcfg["learning_rate"],
@@ -869,12 +872,44 @@ def train_hsvc(
             v4_new_params = [
                 p for n, p in net_g.named_parameters() if p.requires_grad and n in upgraded_v4_keys
             ]
+            freeze_v4_res = bool(
+                mcfg.use_v4_vocoder
+                and not upgraded_v4_keys
+                and tcfg.get("finetune_freeze_v4_residual", True)
+            )
+            if freeze_v4_res:
+                frozen_n = 0
+                for n, p in net_g.named_parameters():
+                    if n.startswith("fir_vocoder.res_"):
+                        p.requires_grad_(False)
+                        frozen_n += p.numel()
+                if frozen_n > 0:
+                    print(
+                        f"[HSVC-v4] Froze Gabor residual bank during fine-tuning ({frozen_n:,} params) "
+                        "to preserve out-of-range high-F0 harmonic cleanliness.",
+                        flush=True,
+                    )
+            v4_vocoder_named_params = (
+                [
+                    (n, p)
+                    for n, p in net_g.named_parameters()
+                    if p.requires_grad and n.startswith("fir_vocoder.") and n not in upgraded_v4_keys
+                ]
+                if (mcfg.use_v4_vocoder and not upgraded_v4_keys)
+                else []
+            )
+            v4_vocoder_names = {n for n, _ in v4_vocoder_named_params}
             backbone_named_params = [
                 (n, p)
                 for n, p in net_g.named_parameters()
-                if p.requires_grad and not n.startswith("timbre_bank.") and n not in upgraded_v4_keys
+                if p.requires_grad
+                and not n.startswith("timbre_bank.")
+                and n not in upgraded_v4_keys
+                and n not in v4_vocoder_names
             ]
             backbone_init = {n: p.detach().clone() for n, p in backbone_named_params}
+            v4_vocoder_init = {n: p.detach().clone() for n, p in v4_vocoder_named_params}
+            v4_vocoder_l2_scale = float(tcfg.get("finetune_v4_vocoder_l2_sp_scale", 5.0))
             param_groups = [
                 {"params": net_g.timbre_bank.parameters(), "lr": tcfg["finetune_timbre_lr"]},
                 {
@@ -882,6 +917,14 @@ def train_hsvc(
                     "lr": tcfg["finetune_backbone_lr"],
                 },
             ]
+            if v4_vocoder_named_params:
+                v4_voc_lr = float(tcfg.get("finetune_v4_vocoder_lr", 1.2e-5))
+                param_groups.append({"params": [p for _, p in v4_vocoder_named_params], "lr": v4_voc_lr})
+                print(
+                    f"[HSVC-v4] Anchored fir_vocoder fine-tuning ({sum(p.numel() for _, p in v4_vocoder_named_params):,} params) "
+                    f"at lr={v4_voc_lr:.1e}, l2_sp_scale={v4_vocoder_l2_scale:.1f}x",
+                    flush=True,
+                )
             if v4_new_params:
                 v4_head_lr = float(tcfg.get("finetune_v4_head_lr", 1.5e-4))
                 param_groups.append({"params": v4_new_params, "lr": v4_head_lr})
@@ -899,6 +942,8 @@ def train_hsvc(
         if use_swap:
             backbone_named_params = []
             backbone_init = None
+            v4_vocoder_named_params = []
+            v4_vocoder_init = None
 
         l2_sp_weight = float(tcfg.get("finetune_l2_sp_weight", 5e-4)) if finetune_mode else 0.0
         ft_adv_max = float(tcfg.get("finetune_adv_weight", 0.35))
@@ -1162,6 +1207,10 @@ def train_hsvc(
                         loss_g1 = loss_g1 + 2.5 * loss_sub_f0
                         if backbone_init is not None and l2_sp_weight > 0.0:
                             l2_sp = sum((p - backbone_init[n]).pow(2).sum() for n, p in backbone_named_params)
+                            if v4_vocoder_init is not None and v4_vocoder_named_params:
+                                l2_sp = l2_sp + v4_vocoder_l2_scale * sum(
+                                    (p - v4_vocoder_init[n]).pow(2).sum() for n, p in v4_vocoder_named_params
+                                )
                             loss_g1 = loss_g1 + l2_sp_weight * l2_sp
                     if use_swap:
                         grl_ramp = min(1.0, step / 4000.0)

@@ -212,52 +212,85 @@ class HarmonicPeakValleyLoss(nn.Module):
         spec = (c_spec.real.square() + c_spec.imag.square() + 1e-12).sqrt()
         return torch.log(spec[..., :frames] + 1e-5).transpose(1, 2)
 
+    def _band_peak_valley(self, audio: torch.Tensor, f0: torch.Tensor):
+        f0_f = f0.float()
+        voiced = f0_f > 1.0
+        if not voiced.any():
+            return None
+        frames = f0_f.shape[-1]
+        spec = self._log_spectrum(audio.squeeze(1).float(), frames)
+
+        low = f0_f[voiced].min().clamp_min(SOURCE_F0_FLOOR)
+        n_h = max(1, int(self.top / float(low)))
+        harmonics = torch.arange(1, n_h + 1, device=f0.device, dtype=torch.float32)
+        peaks = f0_f.unsqueeze(-1) * harmonics
+        valid = voiced.unsqueeze(-1) & (peaks + 0.5 * f0_f.unsqueeze(-1) < self.top)
+        if not valid.any():
+            return None
+
+        size = spec.shape[-1]
+        width = max(1, int(math.ceil(float(f0_f.max()) / 4.0 / self.bin_hz)))
+        offsets = torch.arange(-width, width + 1, device=f0.device)
+        centre = torch.round(peaks / self.bin_hz).long()
+        index = (centre.unsqueeze(-1) + offsets).clamp(0, size - 1)
+        inside = offsets.abs() <= (f0_f / 4.0 / self.bin_hz).unsqueeze(-1).unsqueeze(-1)
+
+        pos = ((peaks + 0.5 * f0_f.unsqueeze(-1)) / self.bin_hz).clamp(0, size - 1)
+        lower = pos.floor().long().clamp(max=size - 2)
+        w = pos - lower
+
+        vals = spec.gather(-1, index.flatten(2)).view(index.shape)
+        pk = vals.masked_fill(~inside, -1e4).amax(dim=-1)
+        vl = spec.gather(-1, lower) * (1.0 - w) + spec.gather(-1, lower + 1) * w
+
+        members = (F.one_hot(torch.bucketize(peaks, self.band_edges), self.bands) * valid.unsqueeze(-1)).float()
+        count = members.sum(dim=(1, 2))
+        if not (count > 0).any():
+            return None
+
+        p_mean = torch.einsum("bth,bthn->bn", pk.masked_fill(~valid, 0.0), members) / count.clamp_min(1.0)
+        v_mean = torch.einsum("bth,bthn->bn", vl.masked_fill(~valid, 0.0), members) / count.clamp_min(1.0)
+        return p_mean, v_mean, count
+
     def forward(self, y_hat: torch.Tensor, y: torch.Tensor, f0: torch.Tensor) -> torch.Tensor:
         with torch.amp.autocast(device_type=y.device.type, enabled=False):
-            f0_f = f0.float()
-            voiced = f0_f > 1.0
-            if not voiced.any():
+            res_g = self._band_peak_valley(y_hat, f0)
+            if res_g is None:
                 return y_hat.new_tensor(0.0)
-            frames = f0_f.shape[-1]
-            spec_g = self._log_spectrum(y_hat.squeeze(1).float(), frames)
-            spec_t = self._log_spectrum(y.squeeze(1).float(), frames)
-
-            low = f0_f[voiced].min().clamp_min(SOURCE_F0_FLOOR)
-            n_h = max(1, int(self.top / float(low)))
-            harmonics = torch.arange(1, n_h + 1, device=f0.device, dtype=torch.float32)
-            peaks = f0_f.unsqueeze(-1) * harmonics
-            valid = voiced.unsqueeze(-1) & (peaks + 0.5 * f0_f.unsqueeze(-1) < self.top)
-            if not valid.any():
+            res_t = self._band_peak_valley(y, f0)
+            if res_t is None:
                 return y_hat.new_tensor(0.0)
-
-            size = spec_g.shape[-1]
-            width = max(1, int(math.ceil(float(f0_f.max()) / 4.0 / self.bin_hz)))
-            offsets = torch.arange(-width, width + 1, device=f0.device)
-            centre = torch.round(peaks / self.bin_hz).long()
-            index = (centre.unsqueeze(-1) + offsets).clamp(0, size - 1)
-            inside = offsets.abs() <= (f0_f / 4.0 / self.bin_hz).unsqueeze(-1).unsqueeze(-1)
-
-            pos = ((peaks + 0.5 * f0_f.unsqueeze(-1)) / self.bin_hz).clamp(0, size - 1)
-            lower = pos.floor().long().clamp(max=size - 2)
-            w = pos - lower
-
-            def _pk_val(sp: torch.Tensor):
-                vals = sp.gather(-1, index.flatten(2)).view(index.shape)
-                pk = vals.masked_fill(~inside, -1e4).amax(dim=-1)
-                vl = sp.gather(-1, lower) * (1.0 - w) + sp.gather(-1, lower + 1) * w
-                return pk, vl
-
-            pk_g, vl_g = _pk_val(spec_g)
-            pk_t, vl_t = _pk_val(spec_t)
-            members = (F.one_hot(torch.bucketize(peaks, self.band_edges), self.bands) * valid.unsqueeze(-1)).float()
-            count = members.sum(dim=(1, 2))
-            if not (count > 0).any():
-                return y_hat.new_tensor(0.0)
-
-            def _bmean(v: torch.Tensor):
-                return torch.einsum("bth,bthn->bn", v.masked_fill(~valid, 0.0), members) / count.clamp_min(1.0)
-
-            pg, vg = _bmean(pk_g), _bmean(vl_g)
-            pt, vt = _bmean(pk_t), _bmean(vl_t)
+            pg, vg, count = res_g
+            pt, vt, _ = res_t
             diff = ((pg - vg) - (pt - vt)).abs() + (0.5 * (pg + vg) - 0.5 * (pt + vt)).abs()
             return diff[count > 0].mean()
+
+    def swap_contrast_loss(
+        self,
+        y_swap: torch.Tensor,
+        y_src: torch.Tensor,
+        f0_swap: torch.Tensor,
+        f0_src: torch.Tensor,
+        margin: float = 0.15,
+    ) -> torch.Tensor:
+        """One-sided per-band HNR contrast hinge for cross-speaker swaps.
+
+        Leaves target speaker spectral envelope free to change while preventing
+        inter-harmonic noise/residual flooding or high-harmonic drop-off on
+        out-of-range (speech speaker, high F0) conversions.
+        """
+        with torch.amp.autocast(device_type=y_swap.device.type, enabled=False):
+            res_g = self._band_peak_valley(y_swap, f0_swap)
+            if res_g is None:
+                return y_swap.new_tensor(0.0)
+            with torch.no_grad():
+                res_t = self._band_peak_valley(y_src, f0_src)
+            if res_t is None:
+                return y_swap.new_tensor(0.0)
+            pg, vg, count_g = res_g
+            pt, vt, count_t = res_t
+            both = (count_g > 0) & (count_t > 0)
+            if not both.any():
+                return y_swap.new_tensor(0.0)
+            contrast_drop = F.relu((pt - vt) - (pg - vg) - float(margin))
+            return contrast_drop[both].mean()

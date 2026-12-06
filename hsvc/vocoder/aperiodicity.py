@@ -14,7 +14,9 @@ FRAME_RATE: int = 100
 WINDOW_SECONDS: float = 0.04
 MIN_HZ: float = 50.0
 MAX_HZ: float = 8000.0
-HARMONIC_SIGMA_HZ: float = 25.0
+HARMONIC_LOBE_HZ: float = 52.0
+HARMONIC_VIBRATO_RATIO: float = 0.025
+HARMONIC_MAX_F0_FRAC: float = 0.40
 FLOOR_DB: float = -30.0
 
 
@@ -60,8 +62,13 @@ def _harmonic_bands(
     ratio = freqs[None, :, None] / f0_f.clamp_min(1.0)[:, None, :]
     nearest = ratio.round()
     distance = (ratio - nearest).abs() * f0_f[:, None, :]
-    periodic = torch.exp(-0.5 * (distance / HARMONIC_SIGMA_HZ).square())
-    periodic = periodic * ((nearest >= 1) & (f0_f[:, None, :] > 1.0)).float()
+    # Exclude the 40 ms Hann main lobe (+/-50 Hz) + proportional vibrato drift,
+    # capped at 0.40 * F0 so inter-harmonic valley bins remain populated at low bass F0.
+    lobe = (HARMONIC_LOBE_HZ + HARMONIC_VIBRATO_RATIO * freqs[None, :, None]).minimum(
+        HARMONIC_MAX_F0_FRAC * f0_f.clamp_min(1.0)[:, None, :]
+    )
+    is_voiced_harm = (nearest >= 1) & (f0_f[:, None, :] > 1.0)
+    periodic = torch.where(is_voiced_harm, (distance < lobe).float(), torch.zeros_like(distance))
     return power, periodic, nearest == 1
 
 

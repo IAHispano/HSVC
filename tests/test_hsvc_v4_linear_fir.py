@@ -159,3 +159,73 @@ def test_v4_disc_and_losses_finite_on_digital_silence():
     total.backward()
     assert torch.isfinite(total)
     assert torch.isfinite(g.grad).all()
+
+
+def test_aperiodicity_f0_and_vibrato_invariance():
+    """Verify aperiodicity spans [-1, +1] consistently across low bass, speech, and 550 Hz vibrato."""
+    import math
+    from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
+
+    sr, T = 48000, 120
+    N = T * 480
+    t = torch.arange(N, dtype=torch.float64) / sr
+
+    def synth(f0_hz: float, vib_pct: float = 0.0, noise_db: float = -99.0):
+        f0_t = f0_hz * (1.0 + (vib_pct / 100.0) * torch.sin(2.0 * math.pi * 5.5 * t))
+        ph = 2.0 * math.pi * torch.cumsum(f0_t / sr, dim=0)
+        y = torch.zeros(N, dtype=torch.float64)
+        k = 1
+        while k * f0_hz < 8000.0:
+            y = y + (1.0 / (k**1.2)) * torch.sin(k * ph)
+            k += 1
+        y = y / y.pow(2).mean().sqrt() * 0.1
+        if noise_db > -90.0:
+            n = torch.randn(N, dtype=torch.float64)
+            n = n / n.pow(2).mean().sqrt() * 0.1 * (10.0 ** (noise_db / 20.0))
+            y = y + n
+        return y.float().unsqueeze(0), f0_t[::480][:T].float().unsqueeze(0)
+
+    y_170, f_170 = synth(170.0)
+    y_550_vib, f_550 = synth(550.0, vib_pct=3.0)
+    y_550_br, f_550_br = synth(550.0, vib_pct=3.0, noise_db=-12.0)
+    y_bass, f_bass = synth(75.0)
+    y_noise = torch.randn(1, N) * 0.1
+
+    ap_170, _ = compute_aperiodicity_tension_100hz(y_170, sr, f_170, T)
+    ap_550, _ = compute_aperiodicity_tension_100hz(y_550_vib, sr, f_550, T)
+    ap_550_br, _ = compute_aperiodicity_tension_100hz(y_550_br, sr, f_550_br, T)
+    ap_bass, _ = compute_aperiodicity_tension_100hz(y_bass, sr, f_bass, T)
+    ap_noise, _ = compute_aperiodicity_tension_100hz(y_noise, sr, f_170, T)
+
+    assert torch.isfinite(ap_bass).all()
+    assert ap_170[0, 15:-15].median().item() < -0.85
+    assert ap_550[0, 15:-15].median().item() < -0.85
+    assert -0.35 < ap_550_br[0, 15:-15].median().item() < 0.15
+    assert ap_noise[0, 15:-15].median().item() > 0.90
+
+
+def test_swap_contrast_loss_penalizes_interharmonic_noise():
+    """Verify HarmonicPeakValleyLoss.swap_contrast_loss stays ~0 on clean swaps and penalizes noise flooding."""
+    import math
+
+    sr, hop, T = 48000, 480, 40
+    S = T * hop
+    t = torch.arange(S, dtype=torch.float32) / sr
+    clean = sum((1.0 / k) * torch.sin(2.0 * math.pi * k * 520.0 * t) for k in range(1, 16))
+    clean = (clean / clean.pow(2).mean().sqrt() * 0.1).view(1, 1, S)
+    f0 = torch.full((1, T), 520.0)
+    hv = HarmonicPeakValleyLoss(sr, hop)
+
+    # Different spectral tilt (simulated target speaker) with clean harmonics -> near-zero penalty
+    tilted = sum((1.0 / (k**1.5)) * torch.sin(2.0 * math.pi * k * 520.0 * t) for k in range(1, 16))
+    tilted = (tilted / tilted.pow(2).mean().sqrt() * 0.1).view(1, 1, S).requires_grad_(True)
+    l_clean = hv.swap_contrast_loss(tilted, clean, f0, f0, margin=0.15)
+    assert l_clean.item() < 0.25
+
+    # Inter-harmonic broadband noise flooding -> strong positive penalty + finite gradients
+    noisy = (clean + 0.04 * torch.randn_like(clean)).detach().requires_grad_(True)
+    l_noisy = hv.swap_contrast_loss(noisy, clean, f0, f0, margin=0.15)
+    assert l_noisy.item() > l_clean.item() + 0.5
+    l_noisy.backward()
+    assert torch.isfinite(noisy.grad).all()
+    assert noisy.grad.abs().sum().item() > 0.0

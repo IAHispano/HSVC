@@ -30,7 +30,7 @@
     "v4_scatter_init_logit": 2.4,
     "v4_residual_dim": 320,
     "v4_residual_blocks": 5,
-    "v4_residual_ceiling": 0.75
+    "v4_residual_ceiling": 0.30
   },
   "train": {
     "seed": 42,
@@ -44,6 +44,9 @@
     "lr_final_ratio": 0.05,
     "finetune_timbre_lr": 3e-4,
     "finetune_backbone_lr": 5e-5,
+    "finetune_v4_vocoder_lr": 1.2e-5,
+    "finetune_v4_vocoder_l2_sp_scale": 5.0,
+    "finetune_freeze_v4_residual": true,
     "finetune_v4_head_lr": 3.5e-4,
     "finetune_disc_lr": 1.2e-4,
     "finetune_adv_weight": 0.50,
@@ -57,6 +60,7 @@
     "phase_aligned_max_hz": 6000.0,
     "glottal_cycle_env_weight": 30.0,
     "harmonic_peak_valley_weight": 10.0,
+    "swap_hnr_weight": 10.0,
     "use_v4_disc": true,
     "betas": [0.8, 0.99],
     "weight_decay": 1e-4,

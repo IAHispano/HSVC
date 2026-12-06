@@ -909,10 +909,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                         ratio = torch.ones_like(sid, dtype=torch.float32)
                     else:
                         ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
+                    f0_swap = f0 * ratio.unsqueeze(1)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
                         y_swap = net_g(
                             content_g,
-                            f0 * ratio.unsqueeze(1),
+                            f0_swap,
                             vuv_conf,
                             energy_db,
                             hf_energy_db,
@@ -1010,6 +1011,17 @@ def main(argv: Optional[List[str]] = None) -> None:
                         else generator_loss(y_d_s)[0]
                     )
                     net_d.requires_grad_(True)
+                    swap_hnr_weight = float(tcfg.get("swap_hnr_weight", 10.0)) if mcfg.use_v4_vocoder else 0.0
+                    loss_swap_hnr = (
+                        harm_valley_crit.swap_contrast_loss(y_swap, wave, f0_swap, f0, margin=0.15)
+                        if (harm_valley_crit is not None and swap_hnr_weight > 0.0)
+                        else wave.new_tensor(0.0)
+                    )
+                    loss_swap_sub_f0 = (
+                        compute_sub_f0_noise_loss(y_swap, wave, f0_swap, energy_db, mcfg.sample_rate, mcfg.hop_in)
+                        if (use_unshifted and float(args.sub_f0_weight) > 0.0)
+                        else wave.new_tensor(0.0)
+                    )
                     swap_ramp = min(1.0, (step - swap_start) / 3000.0)
                     swap_loss = (
                         0.70 * loss_swap_ce
@@ -1019,6 +1031,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                         + 1.5 * loss_swap_adv
                         + 1.8 * loss_swap_hf
                         + 1.2 * loss_swap_low
+                        + swap_hnr_weight * loss_swap_hnr
+                        + float(args.sub_f0_weight) * loss_swap_sub_f0
                     )
                     if content_anchor is not None and ys_16k_all is not None:
                         n_ca = min(6, y_swap.shape[0])
@@ -1036,6 +1050,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                     last_swap_tb["swap_hf_gap_db"] = float((e_hf_s - e_hf_w).mean().item())
                     last_swap_tb["swap_rms_loss"] = float(loss_swap_rms.item())
                     last_swap_tb["swap_adv_loss"] = float(loss_swap_adv.item())
+                    last_swap_tb["swap_hnr_loss"] = float(loss_swap_hnr.item())
+                    last_swap_tb["swap_sub_f0_loss"] = float(loss_swap_sub_f0.item())
                     scaler_g.scale(swap_ramp * swap_loss).backward()
 
                 scaler_g.unscale_(optim_g)

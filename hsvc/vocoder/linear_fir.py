@@ -686,7 +686,7 @@ class LinearFIRVocoder(nn.Module):
                     res_hz = self.res_centers.float().view(1, -1, 1)
                     sub_mask = ((0.82 - res_hz / f0_ctrl.clamp_min(100.0)) / 0.18).clamp(0.0, 1.0)
                     unv_low = ((160.0 - res_hz) / 60.0).clamp(0.0, 1.0)
-                    log_bound = (log_bound - 9.0 * v_steps * sub_mask - 6.0 * (1.0 - v_steps) * unv_low).clamp(
+                    log_bound = (log_bound - 12.0 * v_steps * sub_mask - 6.0 * (1.0 - v_steps) * unv_low).clamp(
                         -14.0, 2.0
                     )
                     carriers = self._carriers(steps)
