@@ -749,11 +749,13 @@ def train_hsvc(
                 flush=True,
             )
 
+        if cfg_json["model"].get("use_soft_limiter", False):
+            net_g.config.use_soft_limiter = True
         ema_g = copy.deepcopy(net_g).eval()
         for p in ema_g.parameters():
             p.requires_grad_(False)
 
-        use_v4_disc = bool(mcfg.use_v4_vocoder and tcfg.get("use_v4_disc", True))
+        use_v4_disc = bool(tcfg.get("use_v4_disc", mcfg.use_v4_vocoder))
         if use_v4_disc:
             net_d = MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(resolved_dev)
         else:
@@ -774,11 +776,11 @@ def train_hsvc(
                 )
 
         criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(resolved_dev)
-        env_loss_weight = float(tcfg.get("subband_env_weight", 1.0)) if mcfg.use_v4_vocoder else 0.0
+        env_loss_weight = float(tcfg.get("subband_env_weight", 1.0 if mcfg.use_v4_vocoder else 0.0))
         env_criterion = SubbandEnvelopeLoss(sample_rate=mcfg.sample_rate).to(resolved_dev) if env_loss_weight > 0.0 else None
         phase_spec_weight = float(tcfg.get("phase_aligned_spec_weight", 200.0)) if mcfg.use_v4_vocoder else 0.0
         cycle_env_weight = float(tcfg.get("glottal_cycle_env_weight", 30.0)) if mcfg.use_v4_vocoder else 0.0
-        harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0)) if mcfg.use_v4_vocoder else 0.0
+        harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0 if mcfg.use_v4_vocoder else 0.0))
         phase_max_hz = float(tcfg.get("phase_aligned_max_hz", 6000.0))
         phase_spec_crit = (
             PhaseAlignedSpectralLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in, max_hz=phase_max_hz).to(resolved_dev)
@@ -1198,10 +1200,10 @@ def train_hsvc(
                             loss_ce = cycle_env_crit(y_hat, wave, v4_aux["aligned_turns"], f0)
                             losses["cycle_env"] = loss_ce
                             loss_g1 = loss_g1 + cycle_env_weight * loss_ce
-                        if harm_valley_crit is not None and harm_valley_weight > 0.0:
-                            loss_hv = harm_valley_crit(y_hat, wave, f0)
-                            losses["harm_valley"] = loss_hv
-                            loss_g1 = loss_g1 + harm_valley_weight * loss_hv
+                    if harm_valley_crit is not None and harm_valley_weight > 0.0:
+                        loss_hv = harm_valley_crit(y_hat, wave, f0)
+                        losses["harm_valley"] = loss_hv
+                        loss_g1 = loss_g1 + harm_valley_weight * loss_hv
                     if finetune_mode:
                         loss_sub_f0 = _compute_sub_f0_noise_loss(y_hat, wave, f0, energy_db, mcfg.sample_rate, mcfg.hop_in)
                         loss_g1 = loss_g1 + 2.5 * loss_sub_f0

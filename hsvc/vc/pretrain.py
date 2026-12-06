@@ -450,7 +450,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     np.random.seed(tcfg["seed"])
 
     net_g = HSVCGenerator(mcfg).to(device)
-    use_v4_disc = bool(mcfg.use_v4_vocoder and tcfg.get("use_v4_disc", True))
+    use_v4_disc = bool(tcfg.get("use_v4_disc", mcfg.use_v4_vocoder))
     net_d = (
         MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(device)
         if use_v4_disc
@@ -476,11 +476,11 @@ def main(argv: Optional[List[str]] = None) -> None:
     spk_adv = UtteranceSpeakerAdversary(mcfg.bottleneck_dim, mcfg.num_speakers).to(device)
     spk_critic = HardenedSpectralSpeakerCritic(mcfg.num_speakers, sr=mcfg.sample_rate).to(device)
     criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(device)
-    env_loss_weight = float(tcfg.get("subband_env_weight", 1.0)) if mcfg.use_v4_vocoder else 0.0
+    env_loss_weight = float(tcfg.get("subband_env_weight", 1.0 if mcfg.use_v4_vocoder else 0.0))
     env_criterion = SubbandEnvelopeLoss(sample_rate=mcfg.sample_rate).to(device) if env_loss_weight > 0.0 else None
     phase_spec_weight = float(tcfg.get("phase_aligned_spec_weight", 200.0)) if mcfg.use_v4_vocoder else 0.0
     cycle_env_weight = float(tcfg.get("glottal_cycle_env_weight", 30.0)) if mcfg.use_v4_vocoder else 0.0
-    harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0)) if mcfg.use_v4_vocoder else 0.0
+    harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0 if mcfg.use_v4_vocoder else 0.0))
     phase_max_hz = float(tcfg.get("phase_aligned_max_hz", 6000.0))
     phase_spec_crit = (
         PhaseAlignedSpectralLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in, max_hz=phase_max_hz).to(device)
@@ -853,10 +853,10 @@ def main(argv: Optional[List[str]] = None) -> None:
                         loss_ce = cycle_env_crit(y_hat, wave, v4_aux["aligned_turns"], f0)
                         losses["cycle_env"] = loss_ce
                         loss_spec = loss_spec + cycle_env_weight * loss_ce
-                    if harm_valley_crit is not None and harm_valley_weight > 0.0:
-                        loss_hv = harm_valley_crit(y_hat, wave, f0)
-                        losses["harm_valley"] = loss_hv
-                        loss_spec = loss_spec + harm_valley_weight * loss_hv
+                if harm_valley_crit is not None and harm_valley_weight > 0.0:
+                    loss_hv = harm_valley_crit(y_hat, wave, f0)
+                    losses["harm_valley"] = loss_hv
+                    loss_spec = loss_spec + harm_valley_weight * loss_hv
                 if float(args.sub_f0_weight) > 0.0 and step >= 5000:
                     sub_f0_w = float(args.sub_f0_weight) * min(1.0, (step - 5000) / 5000.0)
                     loss_spec = loss_spec + sub_f0_w * compute_sub_f0_noise_loss(
@@ -998,6 +998,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     loss_swap_hf = (
                         1.4 * F.relu(hi48_tilt_s - hi48_tilt_w - 2.0).mean()
                         + 1.0 * F.relu(e_hi48_s - e_hi48_w - 2.5).mean()
+                        + 0.6 * F.relu(hi48_tilt_w - hi48_tilt_s - 4.0).mean()
                         + 1.2 * F.relu(hf_tilt_s - hf_tilt_w - 2.0).mean()
                         + 0.4 * F.relu(hf_tilt_w - hf_tilt_s - 6.0).mean()
                         + 0.8 * F.relu(e_hf_s - e_hf_w - 3.0).mean()
@@ -1026,7 +1027,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                         else generator_loss(y_d_s)[0]
                     )
                     net_d.requires_grad_(True)
-                    swap_hnr_weight = float(tcfg.get("swap_hnr_weight", 10.0)) if mcfg.use_v4_vocoder else 0.0
+                    swap_hnr_weight = float(tcfg.get("swap_hnr_weight", 10.0 if mcfg.use_v4_vocoder else 0.0))
                     loss_swap_hnr = (
                         harm_valley_crit.swap_contrast_loss(y_swap, wave, f0_swap, f0, margin=0.15)
                         if (harm_valley_crit is not None and swap_hnr_weight > 0.0)

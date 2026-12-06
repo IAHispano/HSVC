@@ -229,3 +229,31 @@ def test_swap_contrast_loss_penalizes_interharmonic_noise():
     l_noisy.backward()
     assert torch.isfinite(noisy.grad).all()
     assert noisy.grad.abs().sum().item() > 0.0
+
+
+def test_v4_spec_soft_limiter_forward_and_roundtrip():
+    """Verify Path A (Spec2D + soft_headroom_limit) loads v3 weights with 0 mismatches and passes cleanly."""
+    cfg_path = pathlib.Path(__file__).resolve().parents[1] / "hsvc" / "configs" / "48000_v4_spec.json"
+    data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    cfg = HSVCConfig.from_dict(data["model"])
+    cfg.num_speakers = 8
+    assert cfg.use_v4_vocoder is False
+    assert cfg.use_soft_limiter is True
+
+    v3_net = HSVCGenerator(HSVCConfig(num_speakers=8, use_v4_vocoder=False, use_soft_limiter=False)).eval()
+    v4s_net = HSVCGenerator(cfg).eval()
+    missing, unexpected = v4s_net.load_state_dict(v3_net.state_dict(), strict=True)
+    assert not missing and not unexpected
+
+    T = 20
+    wav = v4s_net(
+        torch.randn(1, T, cfg.content_dim),
+        torch.full((1, T), 440.0),
+        torch.ones(1, T),
+        torch.full((1, T), -20.0),
+        torch.full((1, T), -30.0),
+        torch.zeros(1, dtype=torch.long),
+    )
+    assert wav.shape == (1, 1, T * cfg.hop_in)
+    assert torch.isfinite(wav).all()
+    assert wav.abs().max().item() <= 1.0

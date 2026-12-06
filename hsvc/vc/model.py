@@ -17,6 +17,7 @@ from hsvc.vocoder.spectral import (
     NeuralTimbreBank,
     StreamingConvNeXtFiLMBlock,
     build_erb_interpolation_matrix,
+    soft_headroom_limit,
     stabilize_harmonic_log_envelope,
     synthesis_artifact_gains,
     taper_excess_upper_noise,
@@ -87,6 +88,7 @@ class HSVCConfig:
     silence_slope_db: float = 3.0
     nyquist_ratio: float = 0.99
     use_spec_res: bool = False
+    use_soft_limiter: bool = False
     # HSVC-v4 Linear Block-FIR Vocoder extensions (disabled by default for v1-v3 compatibility)
     use_v4_vocoder: bool = False
     v4_silence_zero_db: float = -82.0
@@ -543,7 +545,8 @@ class HSVCGenerator(nn.Module):
             if apply_artifact_controls:
                 audio = audio + 0.5 * shifted_harmonic
             sil_sr = F.interpolate(g_sil.unsqueeze(1).float(), size=samples, mode="linear", align_corners=False).squeeze(1)
-            audio = (torch.tanh(audio) * sil_sr).unsqueeze(1)
+            limited = soft_headroom_limit(audio, knee=0.85, ceiling=0.995) if c.use_soft_limiter else torch.tanh(audio)
+            audio = (limited * sil_sr).unsqueeze(1)
 
         return audio, end_turns
 
