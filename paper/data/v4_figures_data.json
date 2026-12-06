@@ -1,0 +1,171 @@
+{
+  "crest_factors_150hz": {
+    "aligned_c1_db": 24.78,
+    "golden_c7_db": 21.11,
+    "static_c32_db": 13.23,
+    "drifting_c32_db": 13.74
+  },
+  "real_speech_decomp": {
+    "subset": "unseen_ears",
+    "noise_to_harm_rms": 0.2906,
+    "gabor_to_core_rms": 0.0574
+  },
+  "v4_multi_sr_6clips": {
+    "unseen_vctk": {
+      "32000": {
+        "delta_rms_db": 0.009,
+        "psd_corr": 0.9886,
+        "time_local_lsd_db": 7.47,
+        "speed_xrt": 104.4
+      },
+      "40000": {
+        "delta_rms_db": -0.009,
+        "psd_corr": 0.9901,
+        "time_local_lsd_db": 7.54,
+        "speed_xrt": 92.7
+      },
+      "44100": {
+        "delta_rms_db": -0.022,
+        "psd_corr": 0.9914,
+        "time_local_lsd_db": 7.53,
+        "speed_xrt": 83.7
+      },
+      "48000": {
+        "delta_rms_db": 0.0,
+        "psd_corr": 1.0,
+        "time_local_lsd_db": 0.0,
+        "speed_xrt": 83.1
+      }
+    },
+    "unseen_ears": {
+      "32000": {
+        "delta_rms_db": -0.029,
+        "psd_corr": 0.9791,
+        "time_local_lsd_db": 7.5,
+        "speed_xrt": 107.0
+      },
+      "40000": {
+        "delta_rms_db": -0.002,
+        "psd_corr": 0.9828,
+        "time_local_lsd_db": 7.57,
+        "speed_xrt": 92.2
+      },
+      "44100": {
+        "delta_rms_db": 0.015,
+        "psd_corr": 0.9866,
+        "time_local_lsd_db": 7.6,
+        "speed_xrt": 83.3
+      },
+      "48000": {
+        "delta_rms_db": 0.0,
+        "psd_corr": 1.0,
+        "time_local_lsd_db": 0.0,
+        "speed_xrt": 83.0
+      }
+    },
+    "unseen_spanish": {
+      "32000": {
+        "delta_rms_db": 0.012,
+        "psd_corr": 0.9963,
+        "time_local_lsd_db": 7.39,
+        "speed_xrt": 106.8
+      },
+      "40000": {
+        "delta_rms_db": -0.011,
+        "psd_corr": 0.9976,
+        "time_local_lsd_db": 7.46,
+        "speed_xrt": 92.2
+      },
+      "44100": {
+        "delta_rms_db": 0.003,
+        "psd_corr": 0.9976,
+        "time_local_lsd_db": 7.26,
+        "speed_xrt": 83.4
+      },
+      "48000": {
+        "delta_rms_db": 0.0,
+        "psd_corr": 1.0,
+        "time_local_lsd_db": 0.0,
+        "speed_xrt": 83.1
+      }
+    },
+    "unseen_gtsinger": {
+      "32000": {
+        "delta_rms_db": 0.023,
+        "psd_corr": 0.9897,
+        "time_local_lsd_db": 7.55,
+        "speed_xrt": 106.8
+      },
+      "40000": {
+        "delta_rms_db": 0.011,
+        "psd_corr": 0.9927,
+        "time_local_lsd_db": 7.56,
+        "speed_xrt": 92.5
+      },
+      "44100": {
+        "delta_rms_db": 0.002,
+        "psd_corr": 0.9935,
+        "time_local_lsd_db": 7.57,
+        "speed_xrt": 83.5
+      },
+      "48000": {
+        "delta_rms_db": 0.0,
+        "psd_corr": 1.0,
+        "time_local_lsd_db": 0.0,
+        "speed_xrt": 83.0
+      }
+    },
+    "unseen_m4singer": {
+      "32000": {
+        "delta_rms_db": 0.033,
+        "psd_corr": 0.9865,
+        "time_local_lsd_db": 7.58,
+        "speed_xrt": 106.6
+      },
+      "40000": {
+        "delta_rms_db": 0.002,
+        "psd_corr": 0.9932,
+        "time_local_lsd_db": 7.46,
+        "speed_xrt": 92.6
+      },
+      "44100": {
+        "delta_rms_db": 0.017,
+        "psd_corr": 0.9953,
+        "time_local_lsd_db": 7.4,
+        "speed_xrt": 83.2
+      },
+      "48000": {
+        "delta_rms_db": 0.0,
+        "psd_corr": 1.0,
+        "time_local_lsd_db": 0.0,
+        "speed_xrt": 82.5
+      }
+    },
+    "unseen_vocalset": {
+      "32000": {
+        "delta_rms_db": 0.012,
+        "psd_corr": 0.9958,
+        "time_local_lsd_db": 7.19,
+        "speed_xrt": 105.6
+      },
+      "40000": {
+        "delta_rms_db": 0.004,
+        "psd_corr": 0.9976,
+        "time_local_lsd_db": 7.26,
+        "speed_xrt": 92.0
+      },
+      "44100": {
+        "delta_rms_db": -0.004,
+        "psd_corr": 0.9979,
+        "time_local_lsd_db": 7.33,
+        "speed_xrt": 83.6
+      },
+      "48000": {
+        "delta_rms_db": 0.0,
+        "psd_corr": 1.0,
+        "time_local_lsd_db": 0.0,
+        "speed_xrt": 82.8
+      }
+    }
+  }
+}

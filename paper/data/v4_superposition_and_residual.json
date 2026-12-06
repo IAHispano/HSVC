@@ -1,0 +1,13 @@
+{
+  "superposition_alpha": 0.6,
+  "superposition_beta": 0.4,
+  "peak_core_amp": 0.2369,
+  "peak_full_amp": 0.2406,
+  "eps_lin_core_no_residual": 1.2265009274869954e-07,
+  "eps_lin_frozen_residual_affine": 1.2342515276486665e-07,
+  "eps_lin_full_recomputed_residual": 0.02015633136034012,
+  "gabor_to_core_rms_utterance": 0.093,
+  "gabor_to_core_rms_frame_p50": 0.0808,
+  "gabor_to_core_rms_frame_p95": 0.1549,
+  "gabor_to_core_rms_frame_max": 0.2161
+}

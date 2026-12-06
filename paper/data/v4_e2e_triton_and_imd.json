@@ -1,0 +1,37 @@
+{
+  "e2e_B4_triton": {
+    "median_ms": 120.91,
+    "peak_mib": 1148.5
+  },
+  "e2e_B4_pytorch": {
+    "median_ms": 156.73,
+    "peak_mib": 1149.9
+  },
+  "e2e_B8_triton": {
+    "median_ms": 230.79,
+    "peak_mib": 2167.5
+  },
+  "e2e_B8_pytorch": {
+    "median_ms": 298.99,
+    "peak_mib": 2166.9
+  },
+  "imd_two_tone": {
+    "peak_0.70_tanh_db": -27.97,
+    "peak_0.70_v4_knee_db": -54.31,
+    "peak_0.95_tanh_db": -23.37,
+    "peak_0.95_v4_knee_db": -49.61
+  },
+  "corpus_modality_raw": {
+    "singing_h": 103.02,
+    "speech_h": 626.78,
+    "singing_pct": 14.1,
+    "speech_pct": 85.9
+  },
+  "imd_exact_bins": {
+    "peak_0.70_tanh_db": -27.98,
+    "peak_0.70_v4_fp32_db": -151.5,
+    "peak_0.95_tanh_db": -23.37,
+    "peak_0.95_v4_fp32_db": -51.41,
+    "ltv_10hz_3db_sidebands_db": -12.34
+  }
+}
