@@ -11,6 +11,7 @@ import argparse
 import copy
 import hashlib
 import json
+import math
 import os
 import time
 from typing import Dict, List, Optional, Tuple
@@ -24,14 +25,24 @@ import torch.nn.functional as F
 import torchaudio
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
+from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
+from hsvc.vocoder.glottal_losses import (
+    GlottalCycleEnvelopeLoss,
+    HarmonicPeakValleyLoss,
+    PhaseAlignedSpectralLoss,
+)
 from hsvc.vocoder.discriminators import (
     DualDomainDiscriminator,
     HardenedSpectralSpeakerCritic,
+    MultiDomainSANDiscriminator,
     UtteranceSpeakerAdversary,
 )
 from hsvc.hub import get_config_path, load_embedder, resolve_model_path
 from hsvc.vocoder.losses import (
     HSVCLoss,
+    SubbandEnvelopeLoss,
+    bigvsan_discriminator_loss,
+    bigvsan_generator_loss,
     compute_10ms_log_rms,
     compute_band_log_energy,
     compute_f0_fundamental_loss,
@@ -40,6 +51,7 @@ from hsvc.vocoder.losses import (
     discriminator_loss,
     feature_loss,
     generator_loss,
+    relative_feature_loss,
 )
 from hsvc.vc.model import HSVCConfig, HSVCGenerator
 from hsvc.tensorboard_logger import HSVCTensorBoardLogger
@@ -329,15 +341,22 @@ def update_ema(ema_model: torch.nn.Module, model: torch.nn.Module, decay: float)
         ep.data.mul_(decay).add_(p.data, alpha=1.0 - decay)
 
 
-def warm_start_checkpoint(net_g: HSVCGenerator, net_d: DualDomainDiscriminator, g_path: str, d_path: str = "") -> None:
-    """Load compatible pretrained backbone/decoder weights while cleanly initializing expanded speaker tables."""
+def warm_start_checkpoint(
+    net_g: HSVCGenerator,
+    net_d: torch.nn.Module,
+    g_path: str,
+    d_path: str = "",
+    preserve_speakers: bool = False,
+) -> None:
+    """Load compatible pretrained backbone/decoder weights while cleanly initializing new or expanded tables."""
     ck = torch.load(g_path, map_location="cpu", weights_only=False)
     sd = ck.get("weight", ck.get("model", ck))
     cur = net_g.state_dict()
     loaded = 0
     skipped = []
     for k, v in sd.items():
-        if k in cur and cur[k].shape == v.shape and "global_emb" not in k and "proto_values" not in k and "spk_emb" not in k:
+        is_spk = ("global_emb" in k or "proto_values" in k or "spk_emb" in k)
+        if k in cur and cur[k].shape == v.shape and (preserve_speakers or not is_spk):
             cur[k].copy_(v.to(dtype=cur[k].dtype))
             loaded += 1
         elif k in cur and ("global_emb.weight" in k or "proto_values.weight" in k) and cur[k].shape[1:] == v.shape[1:]:
@@ -345,8 +364,11 @@ def warm_start_checkpoint(net_g: HSVCGenerator, net_d: DualDomainDiscriminator, 
             mean = vf.mean(dim=0, keepdim=True)
             std = vf.std(dim=0, keepdim=True).clamp_min(1e-3)
             init = mean + 0.15 * std * torch.randn_like(cur[k], dtype=torch.float32)
+            if preserve_speakers:
+                n_copy = min(cur[k].shape[0], vf.shape[0])
+                init[:n_copy] = vf[:n_copy]
             cur[k].copy_(init.to(dtype=cur[k].dtype))
-            skipped.append(f"{k}(reinit:{tuple(cur[k].shape)})")
+            skipped.append(f"{k}({'preserved+' if preserve_speakers else 'reinit:'}{tuple(cur[k].shape)})")
         else:
             skipped.append(k)
     net_g.load_state_dict(cur)
@@ -354,8 +376,14 @@ def warm_start_checkpoint(net_g: HSVCGenerator, net_d: DualDomainDiscriminator, 
     if d_path and os.path.exists(d_path):
         ck_d = torch.load(d_path, map_location="cpu", weights_only=False)
         sd_d = ck_d.get("model", ck_d.get("weight", ck_d))
-        net_d.load_state_dict(sd_d, strict=False)
-        print(f"[WarmStart] Loaded discriminator weights from {d_path}", flush=True)
+        try:
+            net_d.load_state_dict(sd_d, strict=True)
+            print(f"[WarmStart] Loaded discriminator weights from {d_path}", flush=True)
+        except RuntimeError:
+            print(
+                f"[WarmStart] Skipping incompatible discriminator {d_path} for {type(net_d).__name__}; initializing fresh.",
+                flush=True,
+            )
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -371,15 +399,20 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--num-workers", type=int, default=6)
     parser.add_argument("--init-from", type=str, default="", help="Optional generator .pth or pretrained variant to warm-start from.")
     parser.add_argument("--init-disc", type=str, default="", help="Optional discriminator .pth or 'v3-disc' / 'v2-disc' to warm-start from.")
+    parser.add_argument("--preserve-speakers", action="store_true", help="Keep matching speaker embeddings when warm-starting on the same corpus.")
     parser.add_argument("--resume", action="store_true", help="Resume from <out-dir>/latest_ckpt.pt.")
     parser.add_argument("--reset-scheduler", action="store_true", help="Start a fresh monotonic cosine LR schedule on resume (e.g. for Stage-2 continuation).")
     parser.add_argument("--lr-g", type=float, default=0.0, help="Optional override for generator learning rate (0 = config default).")
     parser.add_argument("--lr-d", type=float, default=0.0, help="Optional override for discriminator learning rate (0 = config default).")
+    parser.add_argument("--encoder-lr-scale", type=float, default=0.0, help="LR multiplier for warm-started encoder/timbre weights when training HSVC-v4 (0 = config default).")
+    parser.add_argument("--warmup-steps", type=int, default=-1, help="Linear LR warmup steps before cosine decay (-1 = config default).")
     parser.add_argument("--save-every", type=int, default=10000)
     parser.add_argument("--log-every", type=int, default=1000)
     parser.add_argument("--tb-log-every", type=int, default=50, help="TensorBoard scalar logging interval (steps).")
     parser.add_argument("--tb-media-every", type=int, default=2000, help="TensorBoard audio/spectrogram preview interval (steps).")
     parser.add_argument("--swap-every", type=int, default=2)
+    parser.add_argument("--adv-warmup", type=int, default=-1, help="Override adversarial warmup steps (-1 = auto).")
+    parser.add_argument("--swap-start", type=int, default=-1, help="Override cross-speaker swap start step (-1 = auto).")
     parser.add_argument("--swap-disc-weight", type=float, default=0.30, help="Weight of discriminator update on detached cross-speaker swaps y_swap (0 = disable).")
     parser.add_argument("--content-noise", type=float, default=0.05)
     parser.add_argument("--content-anchor-weight", type=float, default=6.0)
@@ -417,12 +450,17 @@ def main(argv: Optional[List[str]] = None) -> None:
     np.random.seed(tcfg["seed"])
 
     net_g = HSVCGenerator(mcfg).to(device)
-    net_d = DualDomainDiscriminator().to(device)
+    use_v4_disc = bool(mcfg.use_v4_vocoder and tcfg.get("use_v4_disc", True))
+    net_d = (
+        MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(device)
+        if use_v4_disc
+        else DualDomainDiscriminator().to(device)
+    )
     has_warm = False
     if (not args.resume) and args.init_from:
         g_init = resolve_model_path(args.init_from)
         d_init = resolve_model_path(args.init_disc) if args.init_disc else ""
-        warm_start_checkpoint(net_g, net_d, g_init, d_init)
+        warm_start_checkpoint(net_g, net_d, g_init, d_init, preserve_speakers=bool(args.preserve_speakers))
         has_warm = True
 
     ema_g = copy.deepcopy(net_g).eval()
@@ -432,6 +470,31 @@ def main(argv: Optional[List[str]] = None) -> None:
     spk_adv = UtteranceSpeakerAdversary(mcfg.bottleneck_dim, mcfg.num_speakers).to(device)
     spk_critic = HardenedSpectralSpeakerCritic(mcfg.num_speakers, sr=mcfg.sample_rate).to(device)
     criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(device)
+    env_loss_weight = float(tcfg.get("subband_env_weight", 1.0)) if mcfg.use_v4_vocoder else 0.0
+    env_criterion = SubbandEnvelopeLoss(sample_rate=mcfg.sample_rate).to(device) if env_loss_weight > 0.0 else None
+    phase_spec_weight = float(tcfg.get("phase_aligned_spec_weight", 200.0)) if mcfg.use_v4_vocoder else 0.0
+    cycle_env_weight = float(tcfg.get("glottal_cycle_env_weight", 30.0)) if mcfg.use_v4_vocoder else 0.0
+    harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0)) if mcfg.use_v4_vocoder else 0.0
+    phase_max_hz = float(tcfg.get("phase_aligned_max_hz", 6000.0))
+    phase_spec_crit = (
+        PhaseAlignedSpectralLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in, max_hz=phase_max_hz).to(device)
+        if phase_spec_weight > 0.0
+        else None
+    )
+    cycle_env_crit = (
+        GlottalCycleEnvelopeLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(device)
+        if cycle_env_weight > 0.0
+        else None
+    )
+    harm_valley_crit = (
+        HarmonicPeakValleyLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(device)
+        if harm_valley_weight > 0.0
+        else None
+    )
+    mel_w = float(tcfg.get("mel_weight", 28.0))
+    stft_mag_w = float(tcfg.get("stft_mag_weight", 8.0))
+    stft_sc_w = float(tcfg.get("stft_sc_weight", 4.0))
+    delta_w = float(tcfg.get("delta_weight", 6.0))
 
     content_anchor = None
     cv_resampler = None
@@ -502,8 +565,35 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     lr_g = float(args.lr_g) if float(args.lr_g) > 0.0 else float(tcfg["learning_rate"])
     lr_d = float(args.lr_d) if float(args.lr_d) > 0.0 else float(tcfg["disc_learning_rate"])
+    enc_lr_scale = (
+        float(args.encoder_lr_scale)
+        if float(args.encoder_lr_scale) > 0.0
+        else float(tcfg.get("encoder_lr_scale", 1.0))
+    )
+    warmup_steps = int(args.warmup_steps) if int(args.warmup_steps) >= 0 else int(tcfg.get("warmup_steps", 0))
+    lr_final_ratio = float(tcfg.get("lr_final_ratio", 0.05))
+
+    if mcfg.use_v4_vocoder and has_warm and enc_lr_scale < 1.0:
+        v4_dec_params = [
+            p for n, p in net_g.named_parameters() if n.startswith(("fir_vocoder.", "v4_prosody_proj."))
+        ]
+        enc_params = [
+            p for n, p in net_g.named_parameters() if not n.startswith(("fir_vocoder.", "v4_prosody_proj."))
+        ]
+        g_param_groups = [
+            {"params": v4_dec_params + list(spk_adv.parameters()), "lr": lr_g},
+            {"params": enc_params, "lr": lr_g * enc_lr_scale},
+        ]
+        print(
+            f"[HSVC-Pretrain] Differential warm-start LR: v4_decoder={lr_g:.2e}, "
+            f"v3_encoder={lr_g * enc_lr_scale:.2e} (scale={enc_lr_scale:.2f}), warmup={warmup_steps}",
+            flush=True,
+        )
+    else:
+        g_param_groups = [{"params": list(net_g.parameters()) + list(spk_adv.parameters()), "lr": lr_g}]
+
     optim_g = torch.optim.AdamW(
-        list(net_g.parameters()) + list(spk_adv.parameters()),
+        g_param_groups,
         lr=lr_g,
         betas=tuple(tcfg["betas"]),
         weight_decay=tcfg["weight_decay"],
@@ -511,8 +601,18 @@ def main(argv: Optional[List[str]] = None) -> None:
     optim_d = torch.optim.AdamW(net_d.parameters(), lr=lr_d, betas=tuple(tcfg["betas"]), weight_decay=tcfg["weight_decay"])
     optim_sc = torch.optim.AdamW(spk_critic.parameters(), lr=1e-3, betas=(0.9, 0.99), weight_decay=1e-4)
 
-    sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(optim_g, T_max=args.steps, eta_min=lr_g * 0.05)
-    sched_d = torch.optim.lr_scheduler.CosineAnnealingLR(optim_d, T_max=args.steps, eta_min=lr_d * 0.05)
+    def _make_warmup_cosine(optimizer: torch.optim.Optimizer, total_steps: int, w_steps: int, min_ratio: float):
+        w = max(0, min(int(w_steps), max(0, total_steps - 1)))
+        def _lr_lambda(cur_step: int) -> float:
+            if w > 0 and cur_step < w:
+                return min_ratio + (1.0 - min_ratio) * (float(cur_step + 1) / float(w))
+            prog = float(max(0, cur_step - w)) / float(max(1, total_steps - w))
+            prog = min(1.0, prog)
+            return min_ratio + 0.5 * (1.0 - min_ratio) * (1.0 + math.cos(math.pi * prog))
+        return torch.optim.lr_scheduler.LambdaLR(optimizer, _lr_lambda)
+
+    sched_g = _make_warmup_cosine(optim_g, args.steps, warmup_steps, lr_final_ratio)
+    sched_d = _make_warmup_cosine(optim_d, args.steps, warmup_steps // 2, lr_final_ratio)
 
     step = 0
     ckpt_path = os.path.join(args.out_dir, "latest_ckpt.pt")
@@ -529,14 +629,15 @@ def main(argv: Optional[List[str]] = None) -> None:
         step = int(ck["step"])
         if args.reset_scheduler:
             remaining = max(1, args.steps - step)
-            for pg in optim_g.param_groups:
-                pg["lr"] = lr_g
-                pg["initial_lr"] = lr_g
+            for idx_pg, pg in enumerate(optim_g.param_groups):
+                base_lr = lr_g if idx_pg == 0 else lr_g * enc_lr_scale
+                pg["lr"] = base_lr
+                pg["initial_lr"] = base_lr
             for pg in optim_d.param_groups:
                 pg["lr"] = lr_d
                 pg["initial_lr"] = lr_d
-            sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(optim_g, T_max=remaining, eta_min=min(1.0e-5, lr_g * 0.1))
-            sched_d = torch.optim.lr_scheduler.CosineAnnealingLR(optim_d, T_max=remaining, eta_min=min(7.0e-6, lr_d * 0.1))
+            sched_g = _make_warmup_cosine(optim_g, remaining, min(warmup_steps // 2, remaining // 10), lr_final_ratio)
+            sched_d = _make_warmup_cosine(optim_d, remaining, min(warmup_steps // 4, remaining // 10), lr_final_ratio)
             print(f"[HSVC-Pretrain] Resumed from step {step} with fresh cosine schedule (G={lr_g:.2e}, D={lr_d:.2e}, rem={remaining})!", flush=True)
         else:
             sched_g.load_state_dict(ck["sched_g"])
@@ -561,8 +662,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     spk_adv.train()
 
     disc_samples = tcfg["disc_frames"] * mcfg.hop_in
-    adv_warmup = 1500 if has_warm else tcfg["adv_warmup_steps"]
-    swap_start = 4000 if has_warm else tcfg["swap_start_steps"]
+    adv_warmup = int(args.adv_warmup) if int(args.adv_warmup) >= 0 else (1500 if has_warm else tcfg["adv_warmup_steps"])
+    swap_start = int(args.swap_start) if int(args.swap_start) >= 0 else (4000 if has_warm else tcfg["swap_start_steps"])
     can_swap = len(valid_sids_t) >= 2
 
     t_start = time.time()
@@ -634,11 +735,41 @@ def main(argv: Optional[List[str]] = None) -> None:
                 else:
                     content_g = content
 
-                with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                    y_hat, z_content, _ = net_g(
-                        content_g, f0, vuv_conf, energy_db, hf_energy_db, sid,
-                        return_bottleneck=True, reduce_artifacts=False,
+                if mcfg.use_v4_vocoder:
+                    aper_t, tens_t = compute_aperiodicity_tension_100hz(
+                        wave[:, 0], mcfg.sample_rate, f0, f0.shape[1]
                     )
+                else:
+                    aper_t = tens_t = None
+
+                v4_aux = None
+                with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                    if mcfg.use_v4_vocoder:
+                        y_hat, z_content, _, v4_aux = net_g(
+                            content_g,
+                            f0,
+                            vuv_conf,
+                            energy_db,
+                            hf_energy_db,
+                            sid,
+                            aperiodicity=aper_t,
+                            tension=tens_t,
+                            target_wave=wave,
+                            return_v4_aux=True,
+                            return_bottleneck=True,
+                            reduce_artifacts=False,
+                        )
+                    else:
+                        y_hat, z_content, _ = net_g(
+                            content_g,
+                            f0,
+                            vuv_conf,
+                            energy_db,
+                            hf_energy_db,
+                            sid,
+                            return_bottleneck=True,
+                            reduce_artifacts=False,
+                        )
 
                 total_s = wave.shape[-1]
                 d_start = int(np.random.randint(0, total_s - disc_samples + 1)) if total_s > disc_samples else 0
@@ -650,25 +781,56 @@ def main(argv: Optional[List[str]] = None) -> None:
                 grad_norm_d = None
                 if step >= adv_warmup:
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach())
-                        loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
-                    optim_d.zero_grad(set_to_none=True)
-                    scaler_d.scale(loss_d).backward()
-                    scaler_d.unscale_(optim_d)
-                    grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
-                    scaler_d.step(optim_d)
-                    scaler_d.update()
-                    loss_d_val = float(loss_d.item())
+                        if use_v4_disc:
+                            y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach(), san_training=True)
+                            loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
+                        else:
+                            y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach())
+                            loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
+                    if torch.isfinite(loss_d):
+                        optim_d.zero_grad(set_to_none=True)
+                        scaler_d.scale(loss_d).backward()
+                        scaler_d.unscale_(optim_d)
+                        grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
+                        if math.isfinite(grad_norm_d):
+                            scaler_d.step(optim_d)
+                            scaler_d.update()
+                            if use_v4_disc:
+                                net_d.normalize_san_weights()
+                        else:
+                            optim_d.zero_grad(set_to_none=True)
+                            scaler_d.update()
+                            print(f"[HSVC-Pretrain] WARNING: skipped non-finite D grad at step {step}", flush=True)
+                        loss_d_val = float(loss_d.item())
+                    else:
+                        print(f"[HSVC-Pretrain] WARNING: skipped non-finite D loss at step {step}", flush=True)
 
                 losses = criterion(wave, y_hat, energy_db=energy_db)
                 loss_spec = (
-                    28.0 * losses["mel"]
-                    + 8.0 * losses["stft_mag"]
-                    + 4.0 * losses["stft_sc"]
-                    + 6.0 * losses["delta"]
+                    mel_w * losses["mel"]
+                    + stft_mag_w * losses["stft_mag"]
+                    + stft_sc_w * losses["stft_sc"]
+                    + delta_w * losses["delta"]
                     + 3.5 * losses["rms"]
                     + 35.0 * losses["silence"]
                 )
+                if env_criterion is not None and env_loss_weight > 0.0:
+                    loss_env = env_criterion(y_hat, wave)
+                    losses["envelope"] = loss_env
+                    loss_spec = loss_spec + env_loss_weight * loss_env
+                if v4_aux is not None:
+                    if phase_spec_crit is not None and phase_spec_weight > 0.0:
+                        loss_ps = phase_spec_crit(v4_aux["wav_harm"], wave, f0)
+                        losses["phase_spec"] = loss_ps
+                        loss_spec = loss_spec + phase_spec_weight * loss_ps
+                    if cycle_env_crit is not None and cycle_env_weight > 0.0:
+                        loss_ce = cycle_env_crit(y_hat, wave, v4_aux["aligned_turns"], f0)
+                        losses["cycle_env"] = loss_ce
+                        loss_spec = loss_spec + cycle_env_weight * loss_ce
+                    if harm_valley_crit is not None and harm_valley_weight > 0.0:
+                        loss_hv = harm_valley_crit(y_hat, wave, f0)
+                        losses["harm_valley"] = loss_hv
+                        loss_spec = loss_spec + harm_valley_weight * loss_hv
                 if float(args.sub_f0_weight) > 0.0 and step >= 5000:
                     sub_f0_w = float(args.sub_f0_weight) * min(1.0, (step - 5000) / 5000.0)
                     loss_spec = loss_spec + sub_f0_w * compute_sub_f0_noise_loss(
@@ -695,9 +857,14 @@ def main(argv: Optional[List[str]] = None) -> None:
                     net_d.requires_grad_(False)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
                         _, y_d_g, fmap_r, fmap_g = net_d(wave_d, yhat_d)
-                    l_gen, _ = generator_loss(y_d_g)
-                    l_fm = feature_loss(fmap_r, fmap_g)
-                    loss_g1 = loss_spec + 0.80 * loss_grl + 0.45 * loss_spk_r + adv_weight * (l_gen + 1.5 * l_fm)
+                    if use_v4_disc:
+                        l_gen, _ = bigvsan_generator_loss(y_d_g)
+                        l_fm = relative_feature_loss(fmap_r, fmap_g)
+                        loss_g1 = loss_spec + 0.80 * loss_grl + 0.45 * loss_spk_r + adv_weight * (4.0 * l_gen + 3.0 * l_fm)
+                    else:
+                        l_gen, _ = generator_loss(y_d_g)
+                        l_fm = feature_loss(fmap_r, fmap_g)
+                        loss_g1 = loss_spec + 0.80 * loss_grl + 0.45 * loss_spk_r + adv_weight * (l_gen + 1.5 * l_fm)
                     loss_adv_val = float(l_gen.item())
                     feat_match_val = float(l_fm.item())
                     net_d.requires_grad_(True)
@@ -718,21 +885,36 @@ def main(argv: Optional[List[str]] = None) -> None:
                         ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
                         y_swap = net_g(
-                            content_g, f0 * ratio.unsqueeze(1), vuv_conf, energy_db, hf_energy_db, tgt_sid,
+                            content_g,
+                            f0 * ratio.unsqueeze(1),
+                            vuv_conf,
+                            energy_db,
+                            hf_energy_db,
+                            tgt_sid,
+                            aperiodicity=aper_t,
+                            tension=tens_t,
                             reduce_artifacts=False,
                         )
-                    # Train discriminator on detached cross-speaker swaps so 48 kHz MPD + STFT-D
-                    # actively suppresses periodic 4-10 kHz glottal-spike blind spots on y_swap.
+                    # Train discriminator on detached cross-speaker swaps so 48 kHz discriminators
+                    # actively suppress periodic 4-10 kHz glottal-spike blind spots on y_swap.
                     if float(args.swap_disc_weight) > 0.0 and adv_weight > 0.0:
                         with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                            y_d_r2, y_d_s2, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples].detach())
-                            loss_d_sw, _, _ = discriminator_loss(y_d_r2, y_d_s2)
+                            if use_v4_disc:
+                                y_d_r2, y_d_s2, _, _ = net_d(
+                                    wave_d, y_swap[..., d_start : d_start + disc_samples].detach(), san_training=True
+                                )
+                                loss_d_sw, _, _ = bigvsan_discriminator_loss(y_d_r2, y_d_s2)
+                            else:
+                                y_d_r2, y_d_s2, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples].detach())
+                                loss_d_sw, _, _ = discriminator_loss(y_d_r2, y_d_s2)
                         optim_d.zero_grad(set_to_none=True)
                         scaler_d.scale(float(args.swap_disc_weight) * adv_weight * loss_d_sw).backward()
                         scaler_d.unscale_(optim_d)
                         torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0)
                         scaler_d.step(optim_d)
                         scaler_d.update()
+                        if use_v4_disc:
+                            net_d.normalize_san_weights()
 
                     sc_logits_s, sc_emb_s = spk_critic(y_swap, active_mask, apply_specaug=True)
                     loss_swap_ce = F.cross_entropy(sc_logits_s, tgt_sid, label_smoothing=0.1)
@@ -796,7 +978,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                     net_d.requires_grad_(False)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
                         _, y_d_s, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples])
-                    loss_swap_adv = generator_loss(y_d_s)[0]
+                    loss_swap_adv = (
+                        4.0 * bigvsan_generator_loss(y_d_s)[0]
+                        if use_v4_disc
+                        else generator_loss(y_d_s)[0]
+                    )
                     net_d.requires_grad_(True)
                     swap_ramp = min(1.0, (step - swap_start) / 3000.0)
                     swap_loss = (
@@ -828,12 +1014,17 @@ def main(argv: Optional[List[str]] = None) -> None:
 
                 scaler_g.unscale_(optim_g)
                 grad_norm_g = float(torch.nn.utils.clip_grad_norm_(net_g.parameters(), 10.0))
-                scaler_g.step(optim_g)
-                scaler_g.update()
-                sched_g.step()
-                if step >= adv_warmup:
-                    sched_d.step()
-                update_ema(ema_g, net_g, decay=min(tcfg["ema_decay"], (1.0 + step) / (20.0 + step)))
+                if math.isfinite(grad_norm_g) and torch.isfinite(loss_g1):
+                    scaler_g.step(optim_g)
+                    scaler_g.update()
+                    sched_g.step()
+                    if step >= adv_warmup:
+                        sched_d.step()
+                    update_ema(ema_g, net_g, decay=min(tcfg["ema_decay"], (1.0 + step) / (20.0 + step)))
+                else:
+                    optim_g.zero_grad(set_to_none=True)
+                    scaler_g.update()
+                    print(f"[HSVC-Pretrain] WARNING: skipped non-finite G step at step {step}", flush=True)
 
                 step += 1
                 step_dt = time.time() - ts

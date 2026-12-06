@@ -18,6 +18,7 @@ from hsvc.vc.model import HSVCGenerator
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
 from hsvc.vc.streaming import HSVCStreamer
+from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
 
 AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a")
 
@@ -144,7 +145,7 @@ class HSVCPipeline:
         cleanup_stage: str = "input",
         noise_gate_db: float = -100.0,
         *,
-        reduce_artifacts: bool = True,
+        reduce_artifacts: Optional[bool] = None,
     ) -> np.ndarray:
         """One-shot voice-to-voice conversion (offline or real-time streaming) from a 3-30 s reference."""
         if ref_audio is None and self._cached_ref_timbre is None:
@@ -180,7 +181,7 @@ class HSVCPipeline:
         noise_gate_db: float = -100.0,
         subtype: str = "PCM_16",
         *,
-        reduce_artifacts: bool = True,
+        reduce_artifacts: Optional[bool] = None,
     ) -> str:
         """Convert an audio file on disk using one-shot reference timbre (offline or streaming)."""
         wav, sr = sf.read(input_path, dtype="float32")
@@ -241,7 +242,13 @@ class HSVCPipeline:
         return (index_rate * retrieved + (1.0 - index_rate) * npy).astype(np.float32)
 
     @torch.inference_mode()
-    def extract_features(self, audio: np.ndarray, orig_sr: int, index_rate: float = 0.0):
+    def extract_features(
+        self,
+        audio: np.ndarray,
+        orig_sr: int,
+        index_rate: float = 0.0,
+        return_v4: bool = False,
+    ):
         """Extract aligned 100 Hz ContentVec, RMVPE F0/VUV confidence, and fullband/HF energy curves."""
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
@@ -291,11 +298,18 @@ class HSVCPipeline:
             keep_mask = torch.where(f0_t > 1.0, torch.ones_like(unv_keep), unv_keep)[0].cpu().numpy()[:, None]
             content = (content * keep_mask + content_raw * (1.0 - keep_mask)).astype(np.float32)
 
+        if return_v4:
+            ap_t, tn_t = compute_aperiodicity_tension_100hz(wav_sr_t, self.sr, f0_t, n_frames)
+            aper = ap_t[0].cpu().numpy()
+            tens = tn_t[0].cpu().numpy()
+
         f0 = f0_t[0].cpu().numpy()
         vuv_conf = vuv_t[0].cpu().numpy()
         energy_db = e_t[0].cpu().numpy()
         hf_energy_db = hf_t[0].cpu().numpy()
 
+        if return_v4:
+            return content, f0, vuv_conf, energy_db, hf_energy_db, aper, tens
         return content, f0, vuv_conf, energy_db, hf_energy_db
 
     @torch.inference_mode()
@@ -315,7 +329,7 @@ class HSVCPipeline:
         cleanup_stage: str = "input",
         noise_gate_db: float = -100.0,
         *,
-        reduce_artifacts: bool = True,
+        reduce_artifacts: Optional[bool] = None,
     ) -> np.ndarray:
         """Convert an in-memory waveform to the target speaker at ``self.sr``."""
         work_audio = audio
@@ -333,9 +347,18 @@ class HSVCPipeline:
         else:
             ref_timbre = None
         sid = 0 if ref_timbre is not None else self.resolve_speaker(speaker_id)
-        content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
-            work_audio, orig_sr, index_rate=index_rate
-        )
+
+        use_v4 = bool(self.model.config.use_v4_vocoder)
+        if use_v4:
+            content, f0, vuv_conf, energy_db, hf_energy_db, aper, tens = self.extract_features(
+                work_audio, orig_sr, index_rate=index_rate, return_v4=True
+            )
+        else:
+            content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
+                work_audio, orig_sr, index_rate=index_rate, return_v4=False
+            )
+            aper = tens = None
+
         if pitch_shift != 0.0:
             f0 = np.where(f0 > 1.0, f0 * (2.0 ** (pitch_shift / 12.0)), 0.0)
 
@@ -352,6 +375,8 @@ class HSVCPipeline:
                 chunk_frames=eff_chunk,
                 noise_scale=noise_scale,
                 ref_timbre=ref_timbre,
+                aperiodicity=aper,
+                tension=tens,
                 reduce_artifacts=reduce_artifacts,
             )
         else:
@@ -360,10 +385,16 @@ class HSVCPipeline:
             vc_t = torch.from_numpy(vuv_conf).unsqueeze(0).to(self.device)
             e_t = torch.from_numpy(energy_db).unsqueeze(0).to(self.device)
             hf_t = torch.from_numpy(hf_energy_db).unsqueeze(0).to(self.device)
+            ap_t = torch.from_numpy(aper).unsqueeze(0).to(self.device) if aper is not None else None
+            tn_t = torch.from_numpy(tens).unsqueeze(0).to(self.device) if tens is not None else None
             sid_t = torch.tensor([sid], dtype=torch.long, device=self.device)
             out = self.model(
                 c_t, f0_t, vc_t, e_t, hf_t, sid_t,
-                noise_scale=noise_scale, ref_timbre=ref_timbre, reduce_artifacts=reduce_artifacts,
+                aperiodicity=ap_t,
+                tension=tn_t,
+                noise_scale=noise_scale,
+                ref_timbre=ref_timbre,
+                reduce_artifacts=reduce_artifacts,
             )[0, 0].cpu().float().numpy()
 
         if cleanup_mode != "off" and cleanup_stage in ("output", "both"):
@@ -389,7 +420,7 @@ class HSVCPipeline:
         noise_gate_db: float = -100.0,
         subtype: str = "PCM_16",
         *,
-        reduce_artifacts: bool = True,
+        reduce_artifacts: Optional[bool] = None,
     ) -> str:
         """Convert an audio file on disk and write the converted waveform to ``output_path``."""
         wav, sr = sf.read(input_path, dtype="float32")

@@ -203,6 +203,19 @@ def build_erb_interpolation_matrix(
     return W_t, min_spec.imag.contiguous()
 
 
+def soft_headroom_limit(x: torch.Tensor, knee: float = 0.85, ceiling: float = 0.995) -> torch.Tensor:
+    """Exact identity for ``|x| <= knee`` with C1-smooth tanh soft-clipping in ``(knee, ceiling)``.
+
+    Replaces global ``torch.tanh(x)`` in HSVC-v4 so normal vocal transients in ``[-0.85, 0.85]``
+    suffer zero crest-factor compression while preventing digital clipping above ``+-0.995``.
+    """
+    headroom = max(ceiling - knee, 1e-4)
+    ax = x.abs()
+    excess = (ax - knee).clamp_min(0.0)
+    limited = knee + headroom * torch.tanh(excess / headroom)
+    return torch.where(ax <= knee, x, torch.sign(x) * limited)
+
+
 class StreamingConvNeXtFiLMBlock(nn.Module):
     """
     1D ConvNeXt-GLU residual block with Speaker AdaLN/FiLM and bounded right lookahead.

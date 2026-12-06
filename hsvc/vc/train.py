@@ -49,19 +49,30 @@ except ImportError:  # pragma: no cover
             pass
 
 from hsvc.audio import compute_energy_100hz_torch
+from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
+from hsvc.vocoder.glottal_losses import (
+    GlottalCycleEnvelopeLoss,
+    HarmonicPeakValleyLoss,
+    PhaseAlignedSpectralLoss,
+)
 from hsvc.vocoder.discriminators import (
     DualDomainDiscriminator,
     HardenedSpectralSpeakerCritic,
+    MultiDomainSANDiscriminator,
     UtteranceSpeakerAdversary,
 )
 from hsvc.hub import get_config_path, is_pretrained_variant, load_embedder, resolve_model_path
 from hsvc.vocoder.losses import (
     HSVCLoss,
+    SubbandEnvelopeLoss,
+    bigvsan_discriminator_loss,
+    bigvsan_generator_loss,
     compute_10ms_log_rms,
     compute_band_log_energy,
     discriminator_loss,
     feature_loss,
     generator_loss,
+    relative_feature_loss,
 )
 from hsvc.vc.model import HSVCConfig, HSVCGenerator
 from hsvc.vc.prepare import prepare_dataset_hsvc
@@ -694,8 +705,24 @@ def train_hsvc(
         else:
             raise ValueError("Provide one of: data_dir, (manifest_path + feat_dir), or exp_dir.")
 
+        upgraded_v4_keys = set()
         if finetune_mode:
-            net_g, spk_map = HSVCGenerator.from_package(resolved_base, device=resolved_dev)
+            want_v4 = bool(cfg_json["model"].get("use_v4_vocoder", False))
+            base_pkg_meta = torch.load(resolved_base, map_location="cpu", weights_only=True)
+            base_is_v4 = bool(base_pkg_meta.get("config", {}).get("use_v4_vocoder", False))
+            del base_pkg_meta
+            if want_v4 and not base_is_v4:
+                net_g, spk_map, new_keys = HSVCGenerator.upgrade_from_package(
+                    resolved_base, v4_overrides=cfg_json["model"], device=resolved_dev
+                )
+                upgraded_v4_keys = set(new_keys)
+                print(
+                    f"[HSVC-v4] Upgraded pretrained v3 -> HSVC-v4 Natural Vocoder "
+                    f"({len(upgraded_v4_keys)} new zero-init v4 tensors): {resolved_base}",
+                    flush=True,
+                )
+            else:
+                net_g, spk_map = HSVCGenerator.from_package(resolved_base, device=resolved_dev)
             if sample_rate and int(sample_rate) != net_g.config.sample_rate:
                 net_g.adapt_sample_rate(int(sample_rate))
                 print(
@@ -717,7 +744,8 @@ def train_hsvc(
             net_g = HSVCGenerator(mcfg).to(resolved_dev)
             print(
                 f"[HSVC] Pretraining from scratch ({resolved_cfg}, sr={mcfg.sample_rate} Hz, "
-                f"speakers={len(speaker_map)}, swap={'on' if use_swap else 'off'}, use_spec_res={mcfg.use_spec_res})",
+                f"speakers={len(speaker_map)}, swap={'on' if use_swap else 'off'}, "
+                f"use_v4={mcfg.use_v4_vocoder}, use_spec_res={mcfg.use_spec_res})",
                 flush=True,
             )
 
@@ -725,13 +753,52 @@ def train_hsvc(
         for p in ema_g.parameters():
             p.requires_grad_(False)
 
-        net_d = DualDomainDiscriminator().to(resolved_dev)
+        use_v4_disc = bool(mcfg.use_v4_vocoder and tcfg.get("use_v4_disc", True))
+        if use_v4_disc:
+            net_d = MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(resolved_dev)
+        else:
+            net_d = DualDomainDiscriminator().to(resolved_dev)
+        disc_loaded = False
         if resolved_disc:
             d_ck = torch.load(resolved_disc, map_location="cpu", weights_only=False)
-            net_d.load_state_dict(d_ck.get("model", d_ck.get("net_d", d_ck)))
-            print(f"[HSVC] Loaded pretrained DualDomainDiscriminator: {resolved_disc}", flush=True)
+            d_state = d_ck.get("model", d_ck.get("net_d", d_ck))
+            try:
+                net_d.load_state_dict(d_state, strict=True)
+                disc_loaded = True
+                print(f"[HSVC] Loaded pretrained discriminator ({type(net_d).__name__}): {resolved_disc}", flush=True)
+            except RuntimeError:
+                print(
+                    f"[HSVC] Skipping incompatible pretrained discriminator {resolved_disc} "
+                    f"for {type(net_d).__name__}; initializing discriminator fresh.",
+                    flush=True,
+                )
 
         criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(resolved_dev)
+        env_loss_weight = float(tcfg.get("subband_env_weight", 1.0)) if mcfg.use_v4_vocoder else 0.0
+        env_criterion = SubbandEnvelopeLoss(sample_rate=mcfg.sample_rate).to(resolved_dev) if env_loss_weight > 0.0 else None
+        phase_spec_weight = float(tcfg.get("phase_aligned_spec_weight", 200.0)) if mcfg.use_v4_vocoder else 0.0
+        cycle_env_weight = float(tcfg.get("glottal_cycle_env_weight", 30.0)) if mcfg.use_v4_vocoder else 0.0
+        harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0)) if mcfg.use_v4_vocoder else 0.0
+        phase_max_hz = float(tcfg.get("phase_aligned_max_hz", 6000.0))
+        phase_spec_crit = (
+            PhaseAlignedSpectralLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in, max_hz=phase_max_hz).to(resolved_dev)
+            if phase_spec_weight > 0.0
+            else None
+        )
+        cycle_env_crit = (
+            GlottalCycleEnvelopeLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(resolved_dev)
+            if cycle_env_weight > 0.0
+            else None
+        )
+        harm_valley_crit = (
+            HarmonicPeakValleyLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(resolved_dev)
+            if harm_valley_weight > 0.0
+            else None
+        )
+        mel_w = float(tcfg.get("mel_weight", 28.0))
+        stft_mag_w = float(tcfg.get("stft_mag_weight", 8.0))
+        stft_sc_w = float(tcfg.get("stft_sc_weight", 4.0))
+        delta_w = float(tcfg.get("delta_weight", 6.0))
 
         ca_weight = float(tcfg.get("content_anchor_weight", 6.0)) if content_anchor_weight < 0 else float(content_anchor_weight)
         ca_hinge = float(tcfg.get("content_anchor_hinge", 0.84)) if content_anchor_hinge < 0 else float(content_anchor_hinge)
@@ -796,18 +863,32 @@ def train_hsvc(
                 weight_decay=tcfg["weight_decay"],
             )
         else:
+            v4_new_params = [
+                p for n, p in net_g.named_parameters() if p.requires_grad and n in upgraded_v4_keys
+            ]
             backbone_named_params = [
-                (n, p) for n, p in net_g.named_parameters() if p.requires_grad and not n.startswith("timbre_bank.")
+                (n, p)
+                for n, p in net_g.named_parameters()
+                if p.requires_grad and not n.startswith("timbre_bank.") and n not in upgraded_v4_keys
             ]
             backbone_init = {n: p.detach().clone() for n, p in backbone_named_params}
+            param_groups = [
+                {"params": net_g.timbre_bank.parameters(), "lr": tcfg["finetune_timbre_lr"]},
+                {
+                    "params": [p for _, p in backbone_named_params],
+                    "lr": tcfg["finetune_backbone_lr"],
+                },
+            ]
+            if v4_new_params:
+                v4_head_lr = float(tcfg.get("finetune_v4_head_lr", 1.5e-4))
+                param_groups.append({"params": v4_new_params, "lr": v4_head_lr})
+                print(
+                    f"[HSVC-v4] Unanchored v4 vocoder heads ({sum(p.numel() for p in v4_new_params):,} params) "
+                    f"at lr={v4_head_lr:.1e}",
+                    flush=True,
+                )
             optim_g = torch.optim.AdamW(
-                [
-                    {"params": net_g.timbre_bank.parameters(), "lr": tcfg["finetune_timbre_lr"]},
-                    {
-                        "params": [p for _, p in backbone_named_params],
-                        "lr": tcfg["finetune_backbone_lr"],
-                    },
-                ],
+                param_groups,
                 betas=tuple(tcfg["betas"]),
                 weight_decay=tcfg["weight_decay"],
             )
@@ -854,7 +935,12 @@ def train_hsvc(
                 print(f"[HSVC] Could not resume from {resume_ckpt} ({exc}); starting fresh.", flush=True)
 
         disc_samples = tcfg["disc_frames"] * mcfg.hop_in
-        adv_warmup = 0 if (finetune_mode and resolved_disc) else (50 if finetune_mode else tcfg["adv_warmup_steps"])
+        if finetune_mode and disc_loaded:
+            adv_warmup = 0
+        elif finetune_mode:
+            adv_warmup = 150 if use_v4_disc else 50
+        else:
+            adv_warmup = tcfg["adv_warmup_steps"]
         dataset_length_str = _format_duration(getattr(ds, "total_duration_s", 0.0))
         creation_date = datetime.datetime.now().isoformat()
 
@@ -967,11 +1053,41 @@ def train_hsvc(
                     else:
                         content_g = content
 
-                    with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                        y_hat, z_content, _ = net_g(
-                            content_g, f0, vuv_conf, energy_db, hf_energy_db, sid,
-                            return_bottleneck=True, reduce_artifacts=False,
+                    if mcfg.use_v4_vocoder:
+                        aper_t, tens_t = compute_aperiodicity_tension_100hz(
+                            wave[:, 0], mcfg.sample_rate, f0, f0.shape[1]
                         )
+                    else:
+                        aper_t = tens_t = None
+
+                    v4_aux = None
+                    with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
+                        if mcfg.use_v4_vocoder:
+                            y_hat, z_content, _, v4_aux = net_g(
+                                content_g,
+                                f0,
+                                vuv_conf,
+                                energy_db,
+                                hf_energy_db,
+                                sid,
+                                aperiodicity=aper_t,
+                                tension=tens_t,
+                                target_wave=wave,
+                                return_v4_aux=True,
+                                return_bottleneck=True,
+                                reduce_artifacts=False,
+                            )
+                        else:
+                            y_hat, z_content, _ = net_g(
+                                content_g,
+                                f0,
+                                vuv_conf,
+                                energy_db,
+                                hf_energy_db,
+                                sid,
+                                return_bottleneck=True,
+                                reduce_artifacts=False,
+                            )
 
                     total_s = wave.shape[-1]
                     d_start = int(np.random.randint(0, total_s - disc_samples + 1)) if total_s > disc_samples else 0
@@ -985,10 +1101,14 @@ def train_hsvc(
                     grad_norm_d = None
                     if step >= adv_warmup:
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                            y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach())
-                            loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
+                            if use_v4_disc:
+                                y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach(), san_training=True)
+                                loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
+                            else:
+                                y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach())
+                                loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
                         loss_d_val = float(loss_d.item())
-                        if (not finetune_mode) or (loss_d_val >= 0.35):
+                        if use_v4_disc or (not finetune_mode) or (loss_d_val >= 0.35):
                             optim_d.zero_grad(set_to_none=True)
                             if use_scaler:
                                 scaler.scale(loss_d).backward()
@@ -999,16 +1119,35 @@ def train_hsvc(
                                 loss_d.backward()
                                 grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
                                 optim_d.step()
+                            if use_v4_disc:
+                                net_d.normalize_san_weights()
 
                     losses = criterion(wave, y_hat, energy_db=energy_db)
                     loss_g1 = (
-                        28.0 * losses["mel"]
-                        + 8.0 * losses["stft_mag"]
-                        + 4.0 * losses["stft_sc"]
-                        + 6.0 * losses["delta"]
+                        mel_w * losses["mel"]
+                        + stft_mag_w * losses["stft_mag"]
+                        + stft_sc_w * losses["stft_sc"]
+                        + delta_w * losses["delta"]
                         + 3.0 * losses["rms"]
                         + 35.0 * losses["silence"]
                     )
+                    if env_criterion is not None and env_loss_weight > 0.0:
+                        loss_env = env_criterion(y_hat, wave)
+                        losses["envelope"] = loss_env
+                        loss_g1 = loss_g1 + env_loss_weight * loss_env
+                    if v4_aux is not None:
+                        if phase_spec_crit is not None and phase_spec_weight > 0.0:
+                            loss_ps = phase_spec_crit(v4_aux["wav_harm"], wave, f0)
+                            losses["phase_spec"] = loss_ps
+                            loss_g1 = loss_g1 + phase_spec_weight * loss_ps
+                        if cycle_env_crit is not None and cycle_env_weight > 0.0:
+                            loss_ce = cycle_env_crit(y_hat, wave, v4_aux["aligned_turns"], f0)
+                            losses["cycle_env"] = loss_ce
+                            loss_g1 = loss_g1 + cycle_env_weight * loss_ce
+                        if harm_valley_crit is not None and harm_valley_weight > 0.0:
+                            loss_hv = harm_valley_crit(y_hat, wave, f0)
+                            losses["harm_valley"] = loss_hv
+                            loss_g1 = loss_g1 + harm_valley_weight * loss_hv
                     if finetune_mode:
                         loss_sub_f0 = _compute_sub_f0_noise_loss(y_hat, wave, f0, energy_db, mcfg.sample_rate, mcfg.hop_in)
                         loss_g1 = loss_g1 + 2.5 * loss_sub_f0
@@ -1037,11 +1176,18 @@ def train_hsvc(
                         net_d.requires_grad_(False)
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
                             _, y_d_g, fmap_r, fmap_g = net_d(wave_d, yhat_d)
-                        l_gen = generator_loss(y_d_g)[0]
-                        l_fm = feature_loss(fmap_r, fmap_g)
-                        adv_gen_val = float(l_gen.item())
-                        feat_match_val = float(l_fm.item())
-                        loss_g1 = loss_g1 + adv_weight * (l_gen + 1.5 * l_fm)
+                        if use_v4_disc:
+                            l_gen = bigvsan_generator_loss(y_d_g)[0]
+                            l_fm = relative_feature_loss(fmap_r, fmap_g)
+                            adv_gen_val = float(l_gen.item())
+                            feat_match_val = float(l_fm.item())
+                            loss_g1 = loss_g1 + adv_weight * (4.0 * l_gen + 3.0 * l_fm)
+                        else:
+                            l_gen = generator_loss(y_d_g)[0]
+                            l_fm = feature_loss(fmap_r, fmap_g)
+                            adv_gen_val = float(l_gen.item())
+                            feat_match_val = float(l_fm.item())
+                            loss_g1 = loss_g1 + adv_weight * (l_gen + 1.5 * l_fm)
                         net_d.requires_grad_(True)
 
                     optim_g.zero_grad(set_to_none=True)
@@ -1061,7 +1207,14 @@ def train_hsvc(
                             ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
                             y_swap = net_g(
-                                content_g, f0 * ratio.unsqueeze(1), vuv_conf, energy_db, hf_energy_db, tgt_sid,
+                                content_g,
+                                f0 * ratio.unsqueeze(1),
+                                vuv_conf,
+                                energy_db,
+                                hf_energy_db,
+                                tgt_sid,
+                                aperiodicity=aper_t,
+                                tension=tens_t,
                                 reduce_artifacts=False,
                             )
                         sc_logits_s, sc_emb_s = spk_critic(y_swap, active_mask, apply_specaug=True)
@@ -1105,7 +1258,11 @@ def train_hsvc(
                         net_d.requires_grad_(False)
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
                             _, y_d_s, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples])
-                        loss_swap_adv = generator_loss(y_d_s)[0]
+                        loss_swap_adv = (
+                            4.0 * bigvsan_generator_loss(y_d_s)[0]
+                            if use_v4_disc
+                            else generator_loss(y_d_s)[0]
+                        )
                         net_d.requires_grad_(True)
                         swap_ramp = min(1.0, (step - tcfg["swap_start_steps"]) / 3000.0)
                         swap_loss = (

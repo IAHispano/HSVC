@@ -86,13 +86,15 @@ def get_cache_dir(cache_dir: Optional[str] = None) -> Path:
 
 
 def get_config_path(name: str = "48000_base") -> str:
-    """Resolve a bundled HSVC config JSON (e.g. ``'48000_base'`` or ``'48000'``) or an explicit path."""
+    """Resolve a bundled HSVC config JSON (e.g. ``'48000_base'``, ``'48000_v4'``, or ``'48000'``) or an explicit path."""
     if os.path.isfile(name):
         return name
     stem = name[:-5] if name.endswith(".json") else name
     candidate = Path(__file__).resolve().parent / "configs" / f"{stem}.json"
     if not candidate.is_file():
-        raise FileNotFoundError(f"Unknown HSVC config '{name}'. Expected a path or one of: 48000_base, 48000")
+        raise FileNotFoundError(
+            f"Unknown HSVC config '{name}'. Expected a path or one of: 48000_base, 48000_v4, 48000"
+        )
     return str(candidate)
 
 
