@@ -810,7 +810,7 @@ def train_hsvc(
         valid_sids_t = torch.tensor([0], dtype=torch.long, device=resolved_dev)
         spk_med_f0 = torch.full((mcfg.num_speakers,), 180.0, device=resolved_dev)
 
-        use_fused = str(resolved_dev).startswith("cuda")
+        use_fused = str(resolved_dev).startswith("cuda") and torch.cuda.is_bf16_supported()
         if use_swap:
             spk_adv = UtteranceSpeakerAdversary(mcfg.bottleneck_dim, mcfg.num_speakers).to(resolved_dev)
             spk_critic = HardenedSpectralSpeakerCritic(mcfg.num_speakers, sr=mcfg.sample_rate).to(resolved_dev)
@@ -931,6 +931,10 @@ def train_hsvc(
                         optim_sc.load_state_dict(ck["optim_sc"])
                 optim_g.load_state_dict(ck["optim_g"])
                 optim_d.load_state_dict(ck["optim_d"])
+                for opt in (optim_g, optim_d, optim_sc):
+                    if opt is not None:
+                        for pg in opt.param_groups:
+                            pg["fused"] = use_fused
                 step = int(ck.get("step", 0))
                 epoch_idx = int(ck.get("epoch", 0))
                 if isinstance(ck.get("lowest_value"), dict):

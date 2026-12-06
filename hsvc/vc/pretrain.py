@@ -601,7 +601,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     else:
         g_param_groups = [{"params": list(net_g.parameters()) + list(spk_adv.parameters()), "lr": lr_g}]
 
-    use_fused = device == "cuda"
+    use_fused = (device == "cuda") and torch.cuda.is_bf16_supported()
     optim_g = torch.optim.AdamW(
         g_param_groups,
         lr=lr_g,
@@ -648,6 +648,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         optim_g.load_state_dict(ck["optim_g"])
         optim_d.load_state_dict(ck["optim_d"])
         optim_sc.load_state_dict(ck["optim_sc"])
+        for opt in (optim_g, optim_d, optim_sc):
+            for pg in opt.param_groups:
+                pg["fused"] = use_fused
         step = int(ck["step"])
         if args.reset_scheduler:
             remaining = max(1, args.steps - step)
