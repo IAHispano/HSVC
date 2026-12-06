@@ -285,7 +285,16 @@ class HSVCPipeline:
         content = F.interpolate(c50_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
 
         wav_sr_t = torch.from_numpy(wav_sr).to(self.device).unsqueeze(0)
-        e_t, hf_t = compute_energy_100hz_torch(wav_sr_t, self.sr, n_frames)
+        if return_v4:
+            # Match training highpass_hz=45.0 so infrasonic (<45 Hz) room rumble
+            # does not inflate energy_db / aperiodicity on silent unvoiced frames.
+            from hsvc.vc.prepare import apply_zero_phase_highpass
+
+            wav_ctrl = apply_zero_phase_highpass(wav_sr, self.sr, cutoff_hz=45.0)
+            wav_ctrl_t = torch.from_numpy(wav_ctrl).to(self.device).unsqueeze(0)
+        else:
+            wav_ctrl_t = wav_sr_t
+        e_t, hf_t = compute_energy_100hz_torch(wav_ctrl_t, self.sr, n_frames)
         f0_t = torch.from_numpy(f0).to(self.device).unsqueeze(0)
         vuv_t = torch.from_numpy(vuv_conf).to(self.device).unsqueeze(0)
         f0_t, vuv_t, e_t, hf_t, voice_floor_db = clean_hsvc_controls(f0_t, vuv_t, e_t, hf_t)
@@ -299,7 +308,7 @@ class HSVCPipeline:
             content = (content * keep_mask + content_raw * (1.0 - keep_mask)).astype(np.float32)
 
         if return_v4:
-            ap_t, tn_t = compute_aperiodicity_tension_100hz(wav_sr_t, self.sr, f0_t, n_frames)
+            ap_t, tn_t = compute_aperiodicity_tension_100hz(wav_ctrl_t, self.sr, f0_t, n_frames)
             aper = ap_t[0].cpu().numpy()
             tens = tn_t[0].cpu().numpy()
 
