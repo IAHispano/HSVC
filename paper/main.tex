@@ -199,111 +199,12 @@ Two operational findings from v1--v3 also guided v4's training recipe. First, sc
 
 Given an input waveform, HSVC extracts seven 100\,Hz ($10$\,ms hop) controls: linearly upsampled 768-d ContentVec embeddings $\bm{C}$, pitch $\bm{f}_0$ and continuous voicing confidence $\bm{v}$, full-band and $>3$\,kHz log-RMS energies $(\bm{E}, \bm{E}_{\mathrm{hf}})$, and two gain-invariant glottal cues---aperiodicity $\bm{a} \in [-1, 1]$ and vocal tension $\bm{\eta} \in [-3, 3]$. In offline conversion, $(\bm{E}, \bm{E}_{\mathrm{hf}}, \bm{a}, \bm{\eta})$ are computed after a 45\,Hz high-pass filter matching training preprocessing (streaming causality trade-offs are audited explicitly in \Cref{sec:causality-audit}). \Cref{fig:architecture} illustrates the full signal flow.
 
-% --- FIGURE 1: NATIVE TIKZ HSVC-v4 ARCHITECTURE DIAGRAM ---
+% --- FIGURE 1: HSVC-v4 ARCHITECTURE DIAGRAM (Vector SVG -> PDF) ---
 \begin{figure}[t]
-\centering
-\resizebox{\textwidth}{!}{%
-\begin{tikzpicture}[
-  font=\sffamily\small,
-  shd/.style={drop shadow={shadow xshift=0.8pt, shadow yshift=-1.1pt, opacity=0.12, fill=hsvcslate}},
-  inp/.style={draw=hsvcslate!70, fill=white, rounded corners=8pt, line width=0.9pt, align=center, inner sep=4.5pt, minimum height=0.92cm, shd},
-  inpspk/.style={draw=hsvcorange!85, fill=hsvcorange!6, rounded corners=8pt, line width=0.9pt, align=center, inner sep=4.5pt, minimum height=0.92cm, shd},
-  box/.style={draw=hsvcblue!90, fill=white, rounded corners=4pt, line width=0.95pt, align=center, inner sep=4.5pt, minimum height=1.02cm, shd},
-  nnbox/.style={draw=hsvcblue, fill=hsvcblue!7, rounded corners=4pt, line width=1.0pt, align=center, inner sep=4.5pt, minimum height=1.18cm, shd},
-  dspbox/.style={draw=hsvcteal, fill=white, rounded corners=4pt, line width=1.0pt, align=center, inner sep=4.5pt, minimum height=1.15cm, shd},
-  spkbox/.style={draw=hsvcorange, fill=hsvcorange!8, rounded corners=4pt, line width=0.95pt, align=center, inner sep=4.5pt, minimum height=1.02cm, shd},
-  outbox/.style={draw=hsvcblue, fill=hsvcblue!13, rounded corners=4pt, line width=1.1pt, align=center, inner sep=4.5pt, minimum height=1.18cm, shd},
-  badge/.style={draw=hsvcteal!90, fill=hsvcteal!12, rounded corners=4pt, line width=0.65pt, font=\sffamily\scriptsize\bfseries, text=hsvcteal!90!black, inner xsep=3pt, inner ysep=1.5pt},
-  arr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.95pt, color=hsvcslate, rounded corners=3pt},
-  darr/.style={-{Stealth[length=1.9mm,width=1.3mm]}, line width=0.9pt, dashed, color=hsvcorange, rounded corners=3pt},
-  tarr/.style={-{Stealth[length=2.1mm,width=1.4mm]}, line width=0.95pt, color=hsvcteal!90!black, rounded corners=3pt}
-]
-
-% Column 1: Inputs
-\node[inp, minimum width=2.85cm] (cv) at (0, 2.55) {\textbf{ContentVec}\\$\bm{C}\in\R^{T\times 768}$ {\footnotesize(100\,Hz)}};
-\node[inp, minimum width=2.85cm] (pros) at (0, 0.70) {\textbf{45\,Hz HPF Controls}\\$f_0,\,v,\,E,\,E_{\mathrm{hf}},\,a,\,\eta$};
-\node[inpspk, minimum width=2.85cm] (spk) at (0, -1.25) {\textbf{Target Speaker $s$}\\{\footnotesize (Learned / Ref)}};
-
-% Column 2: Stage I Conditioning
-\node[box, minimum width=3.15cm] (bneck) at (3.70, 2.55) {\textbf{GRL Bottleneck}\\$768\!\to\!256\!\to\!384$\\{\footnotesize\color{hsvcslate} Shared w/ HSTTS}};
-\node[box, minimum width=3.15cm] (pfront) at (3.70, 0.70) {\textbf{19-d + 2-d Glottal}\\Fourier $F_0$, $E$, $a$, $\eta$\\{\footnotesize\color{hsvcteal!90!black} Zero-Init \texttt{v4\_proj}}};
-\node[spkbox, minimum width=3.15cm] (tbank) at (3.70, -1.25) {\textbf{Timbre Bank}\\$\bm{g}_s$ + 16 Prototypes\\{\footnotesize\color{hsvcorange!85!black} 4-Head Cross-Attn}};
-
-% Column 3: Stage II 100Hz & 800Hz Causal Backbone
-\node[nnbox, minimum width=3.55cm] (enc1d) at (7.85, 2.05) {\textbf{100\,Hz ConvNeXt}\\8 Blocks ($k{=}7$, FiLM)\\{\footnotesize\color{hsvcblue} 20\,ms Right Context}};
-\node[nnbox, minimum width=3.55cm] (ctrl800) at (7.85, -0.25) {\textbf{800\,Hz Ctrl Refiner}\\Catmull--Rom + 4 Blocks\\{\footnotesize\color{hsvcblue} 1.25\,ms Lookahead (No 2D GN)}};
-\node[dspbox, minimum width=3.55cm] (exc) at (7.85, -3.05) {\textbf{Bandlimited Source}\\Aligned + 32-Class Drift\\+ 6-Harm.\ Glottal Noise};
-
-% Column 4: Stage III Linear-in-Audio FIR + Gabor Synthesis
-\node[dspbox, minimum width=3.95cm] (pfir) at (13.25, 2.05) {\textbf{800\,Hz Harmonic FIR}\\102 Bands $\to$ Min-Phase + Turn\\1,104-Tap Triton FIR (2\,ch)};
-\node[dspbox, minimum width=3.95cm] (nfir) at (13.25, -0.25) {\textbf{1,600\,Hz Glottal Noise FIR}\\58 Bands $\to$ 280-Tap Triton FIR\\13\,ch $\to$ $-65$\,dB Sub-$f_0$ HP};
-\node[nnbox, minimum width=3.95cm] (gabor) at (13.25, -3.05) {\textbf{Gabor-Atom Residual}\\5 Blocks (320-d) $\to$ 104 Bands\\{\footnotesize\color{hsvcteal!90!black} Bounded $\le 0.75\times$(P+N), Detrend}};
-
-% Column 5: Sum, Linear Headroom & Silence Gate
-\node[outbox, minimum width=3.45cm, minimum height=1.55cm] (out) at (18.35, -0.25) {\textbf{Linear Sum \& Gate}\\$\mathrm{wav}_{\mathrm{harm}}\!+\!\mathrm{wav}_{\mathrm{noise}}\!+\!\mathrm{wav}_{\mathrm{res}}$\\{\footnotesize\color{hsvcblue} Linear $\le\!\pm 0.85$ Knee}\\{\footnotesize\color{hsvcteal!90!black} Digital Zero $<\!{-82}$\,dB}};
-\node[badge] at ([xshift=-2pt,yshift=4pt]out.north east) {Linear $\le\pm 0.85$ Knee};
-
-% Background Stage Zones
-\begin{scope}[on background layer]
-  \coordinate (z1top) at ([yshift=0.45cm]bneck.north);
-  \coordinate (z2top) at ([yshift=0.45cm]enc1d.north);
-  \coordinate (z3bot) at ([yshift=-0.48cm]exc.south);
-  \coordinate (z3top) at ([yshift=0.28cm]pfir.north);
-
-  \node[draw=hsvcteal!45, dashed, fill=hsvcteal!4, rounded corners=6pt, line width=0.85pt,
-        inner xsep=10pt, inner ysep=10pt,
-        fit=(exc)(pfir)(nfir)(gabor)(out)(z3bot)(z3top)] (dspzone) {};
-  \node[anchor=south west, font=\sffamily\footnotesize\bfseries, color=hsvcteal!90!black]
-        at ([xshift=7pt,yshift=3pt]dspzone.south west)
-        {III. \texttt{LinearFIRVocoder} (6.89\,M $\cdot$ Triton Fused FIR $\cdot$ Multi-SR 32--48\,kHz $\cdot$ 53.5\,ms Gen.\ Reach)};
-
-  \node[draw=hsvcslate!30, fill=hsvclight, rounded corners=6pt, line width=0.75pt,
-        inner xsep=9pt, inner ysep=10pt,
-        fit=(bneck)(pfront)(tbank)(z1top)] (zone1) {};
-  \node[anchor=north west, font=\sffamily\footnotesize\bfseries, color=hsvcslate]
-        at ([xshift=6pt,yshift=-3pt]zone1.north west)
-        {I. 45\,Hz-Aligned Conditioning};
-
-  \node[draw=hsvcblue!35, fill=hsvcblue!5, rounded corners=6pt, line width=0.8pt,
-        inner xsep=9pt, inner ysep=10pt,
-        fit=(enc1d)(ctrl800)(z2top)] (zone2) {};
-  \node[anchor=north west, font=\sffamily\footnotesize\bfseries, color=hsvcblue]
-        at ([xshift=6pt,yshift=-3pt]zone2.north west)
-        {II. Causal 1D Backbone};
-\end{scope}
-
-% Edges
-\draw[arr] (cv.east) -- (bneck.west);
-\draw[arr] (pros.east) -- (pfront.west);
-\draw[arr] (spk.east) -- (tbank.west);
-\draw[arr] (bneck.east) -- (5.65, 2.55) |- ([yshift=0.25cm]enc1d.west);
-\draw[arr] (pfront.east) -- (5.65, 0.70) |- ([yshift=-0.10cm]enc1d.west);
-\draw[darr] (tbank.east) -- (5.80, -1.25) |- ([yshift=-0.32cm]enc1d.west);
-\draw[arr] (enc1d.south) -- (ctrl800.north);
-\draw[arr] ([xshift=0.95cm]pfront.south) |- ([yshift=0.18cm]ctrl800.west);
-\draw[tarr] ([xshift=0.35cm]pfront.south) -- ++(0,-0.35) -| (5.55, -3.05) -- (exc.west);
-\draw[darr] (5.80, -1.25) -- (5.80, -1.85) -- (10.50, -1.85) |- ([yshift=-0.32cm]ctrl800.east);
-\draw[darr] (10.50, -1.85) |- ([yshift=0.30cm]gabor.west);
-\node[font=\sffamily\scriptsize\bfseries, color=hsvcorange, fill=white, inner sep=1.5pt]
-      at (8.15, -1.85) {Speaker FiLM $\bm{g}_s$};
-\draw[arr] (ctrl800.east) -- (10.35, -0.25) |- (pfir.west);
-\draw[arr] (10.35, -0.25) -- (nfir.west);
-\draw[arr] (10.35, -0.25) |- ([yshift=-0.05cm]gabor.west);
-\draw[tarr] (exc.east) -- (10.80, -3.05) -- (10.80, 1.65) -- ([yshift=-0.40cm]pfir.west);
-\draw[tarr] (10.80, -0.65) -- ([yshift=-0.40cm]nfir.west);
-\draw[tarr] (10.80, -3.05) -- ([yshift=-0.35cm]gabor.west);
-\draw[tarr] (pfir.east) -| ([xshift=-0.45cm]out.north);
-\draw[tarr] (nfir.east) -- (out.west);
-\draw[tarr] (gabor.east) -| ([xshift=-0.45cm]out.south);
-\draw[tarr, dotted] (15.85, 2.05) -- (15.85, -0.25);
-\draw[tarr, dotted] (15.85, -0.25) -- (15.85, -2.05) -| ([xshift=0.95cm]gabor.north);
-\node[font=\sffamily\scriptsize, color=hsvcteal!90!black, fill=white, inner sep=1pt]
-      at (15.85, -1.35) {Env.\ Bound};
-
-\end{tikzpicture}%
-}
-\caption{HSVC-v4 generator architecture at 48\,kHz (19.51\,M parameters; 6.89\,M \texttt{LinearFIRVocoder}). Removing the 2D \texttt{GroupNorm} refiner, STFT complex filters, and global $\tanh$ yields conditionally linear FIR synthesis and an exact linear pass-through limiter below $\pm 0.85$, while retaining signal-dependent Gabor residual modeling and a bounded 53.5\,ms empirical generator reach.}
-\label{fig:architecture}
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_v4_architecture.pdf}
+  \caption{\textbf{HSVC-v4 generator architecture at 48\,kHz} (19.51\,M parameters; 6.89\,M \texttt{LinearFIRVocoder}). Removing the 2D \texttt{GroupNorm} refiner, STFT complex filters, and global $\tanh$ yields conditionally linear FIR synthesis and an exact linear pass-through limiter below $\pm 0.85$, while retaining signal-dependent Gabor residual modeling and a bounded 53.5\,ms empirical generator reach.}
+  \label{fig:architecture}
 \end{figure}
 
 \subsection{\texorpdfstring{45\,Hz}{45 Hz}-Aligned Conditioning, Glottal Cues, and Speaker Encoder}
@@ -438,7 +339,7 @@ ContentVec + RMVPE/SwiftF0 & Chunked 16\,kHz CNN/Transformer & Chunk + lookahead
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_v4_excitation_decomp.pdf}
-  \caption{\textbf{HSVC-v4 excitation, learned FIR kernel, and real-speech decomposition.} (a) Equal-RMS 150\,Hz excitations (48\,kHz, 1\,kHz taper): 32-class scattering cuts crest factor by $11.55$\,dB relative to aligned $C=1$ ($13.23$ vs.\ $24.78$\,dB; $13.74$\,dB with 8\,Hz drift). (b) Learned 1,104-tap near-minimum-phase vocal-tract FIR kernel vs.\ symmetric zero-phase IR (276-tap / $5.75$\,ms pre-ring shaded). (c) Real held-out EARS speech decomposed into harmonic FIR, glottal-noise FIR ($-10.7$\,dB vs.\ harmonic), and Gabor residual ($-24.8$\,dB vs.\ core, shown at $3\times$ amplitude zoom).}
+  \caption{\textbf{HSVC-v4 excitation, learned FIR kernel, and real-speech decomposition.} (a) Equal-RMS 150\,Hz excitations (48\,kHz, 1\,kHz taper): 32-class scattering cuts crest factor by $11.55$\,dB relative to aligned $C=1$ ($13.23$ vs.\ $24.78$\,dB; $13.74$\,dB with 8\,Hz drift). (b) Learned 1,104-tap near-minimum-phase vocal-tract FIR kernel ($85.7\%$ causal post-ring energy at $t \ge 0$) vs.\ symmetric zero-phase IR (276-tap / $5.75$\,ms pre-ring shaded). (c) Real held-out EARS speech decomposed into harmonic FIR, glottal-noise FIR ($-10.7$\,dB vs.\ harmonic), and Gabor residual ($-24.8$\,dB vs.\ core, shown at $3\times$ amplitude zoom).}
   \label{fig:source-minphase}
 \end{figure}
 
@@ -447,6 +348,16 @@ ContentVec + RMVPE/SwiftF0 & Chunked 16\,kHz CNN/Transformer & Chunk + lookahead
 % =============================================================================
 \section{Training}
 \label{sec:training}
+
+\Cref{fig:training-san} summarizes HSVC-v4's training-only supervision stack, combining phase-locked glottal losses (zero inference overhead) with our 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator} and alternating cross-speaker swap regularization.
+
+% --- FIGURE 3: TRAINING-ONLY GLOTTAL SUPERVISION & 12-HEAD SAN DIAGRAM (Vector SVG -> PDF) ---
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_v4_training_san.pdf}
+  \caption{\textbf{HSVC-v4 training supervision and 12-head SAN discriminator.} (A) Strictly during training (adding zero inference operations), 40\,ms I/Q fundamental phase locking aligns $\tau_{\mathrm{align}}[n]$ to reference audio $y$ to drive phase-aligned harmonic and glottal-cycle losses alongside parallel spectral peak--valley and subband envelope losses. (B) Four parallel domain branches terminate in 12 \texttt{SANConv2d} heads (5.06\,M total, $54\%$ smaller than v3's LS-GAN discriminator), paired with detached cross-speaker swap regularization after step 4,000.}
+  \label{fig:training-san}
+\end{figure}
 
 \paragraph{Training-only fundamental phase locking and glottal losses.}
 Phase-invariant STFT magnitude losses cannot supervise vocal-tract group delay or intra-cycle glottal breath modulation. Strictly during training (adding no inference operations), HSVC locks its harmonic oscillator's float64 phase $\tau[n]$ onto the reference recording's fundamental phase via 40\,ms Hann-windowed I/Q demodulation (\texttt{align\_fundamental\_phase}):
@@ -572,7 +483,7 @@ Perturbing ContentVec features after $1{,}500$\,ms on a 2\,s sequence yields a m
 \subsection{Unified \texttt{vc-benchmark} Leaderboard and \texorpdfstring{45\,Hz}{45 Hz} HPF Impact}
 \label{sec:hpf-impact}
 
-\Cref{tab:vc-bench-unified} reports all 9 evaluation configurations (5 HSVC checkpoints across offline and 80\,ms streaming modes; 7,290 total rows; note that 810 rows per configuration share 54 clips / 22 source speakers, so row-level bootstrap CIs and Wilcoxon win/loss counts summarize correlated matched observations). \Cref{tab:robustness} breaks down performance across the five deterministic acoustic conditions, and \Cref{tab:hpf-ablation} isolates the inference-only 45\,Hz HPF control fix on frozen experimental \texttt{v4 RC.1 (10k)} weights.
+\Cref{tab:vc-bench-unified} reports all 9 evaluation configurations (5 HSVC checkpoints across offline and 80\,ms streaming modes; 7,290 total rows; note that 810 rows per configuration share 54 clips / 22 source speakers, so row-level bootstrap CIs and Wilcoxon win/loss counts summarize correlated matched observations). \Cref{tab:robustness} and \Cref{fig:vc-bench-robustness} break down performance across the five deterministic acoustic conditions and compare offline vs.\ 80\,ms streaming VRAM footprints, while \Cref{tab:hpf-ablation} isolates the inference-only 45\,Hz HPF control fix on frozen experimental \texttt{v4 RC.1 (10k)} weights.
 
 \begin{table}[t]
 \centering
@@ -617,6 +528,13 @@ Perturbing ContentVec features after $1{,}500$\,ms on a 2\,s sequence yields a m
 \bottomrule
 \end{tabular}
 \end{table}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig_v4_benchmark_robustness.pdf}
+  \caption{\textbf{Unified \texttt{vc-benchmark} robustness and streaming memory profile across HSVC generations (RTX 3060 Ti).} (a) Mean VC Score with 95\% bootstrap CIs across all five deterministic acoustic conditions (\Cref{tab:robustness}): experimental \texttt{v4 RC.1 (10k)} reaches near-parity on mic bandlimit while trailing released weights under noise and reverb prior to 60k completion. (b) Peak inference VRAM comparing unchunked 10\,s offline synthesis against 80\,ms chunked streaming (\Cref{tab:vc-bench-unified}): chunking reduces \texttt{v4 RC.1} VRAM by $71\%$ ($3{,}331 \to 970$\,MB, lowest among all evaluated generations at $13.5$\,ms chunk compute).}
+  \label{fig:vc-bench-robustness}
+\end{figure}
 
 \begin{table}[t]
 \centering
@@ -846,7 +764,7 @@ Live 120\,ms RMVPE / 80\,ms FCPE & RVC v2 / HSVC & 28.6/\textbf{24.8} $\cdot$ 20
 \section{Implementation Notes, Reproduction, and Provenance}
 \label{app:repro}
 
-The \texttt{vc-benchmark} leaderboard reproduces via \texttt{vc-bench-eval --config eval\_v4\_rc1.json --results-dir ... --output BENCHMARK.md --device cuda} (\texttt{IAHispano/vc-benchmark} PR~\#2, commit \texttt{bf90ac0}). HSVC-v4 code lives on branch \texttt{feat/v4-linear-fir-vocoder} (commit \texttt{f2c4196}, 68/68 unit tests passing), with Triton FIR, causality, end-to-end step, limiter IMD, superposition, and residual-energy JSON logs archived in \texttt{paper/data/v4\_kernel\_and\_causality\_checks.json}, \texttt{paper/data/v4\_e2e\_triton\_and\_imd.json}, \texttt{paper/data/v4\_superposition\_and\_residual.json}, and \texttt{paper/data/v4\_figures\_data.json}, with Figures~2--4 generated by \texttt{paper/generate\_v4\_figures.py} and \texttt{paper/generate\_v4\_figure.py}. Open P1--P4 validation items are tracked in \texttt{paper/RESEARCH\_ROADMAP.md}.
+The \texttt{vc-benchmark} leaderboard reproduces via \texttt{vc-bench-eval --config eval\_v4\_rc1.json --results-dir ... --output BENCHMARK.md --device cuda} (\texttt{IAHispano/vc-benchmark} PR~\#2, commit \texttt{bf90ac0}). HSVC-v4 code lives on branch \texttt{feat/v4-linear-fir-vocoder} (commit \texttt{f2c4196}, 68/68 unit tests passing), with Triton FIR, causality, end-to-end step, limiter IMD, superposition, and residual-energy JSON logs archived in \texttt{paper/data/v4\_kernel\_and\_causality\_checks.json}, \texttt{paper/data/v4\_e2e\_triton\_and\_imd.json}, \texttt{paper/data/v4\_superposition\_and\_residual.json}, and \texttt{paper/data/v4\_figures\_data.json}, with Figures~1--6 generated by \texttt{paper/generate\_diagrams.py}, \texttt{paper/generate\_v4\_figures.py}, and \texttt{paper/generate\_v4\_figure.py}. Open P1--P4 validation items are tracked in \texttt{paper/RESEARCH\_ROADMAP.md}.
 
 \paragraph{Implementation notes and full SHA-256 digests.}
 Two engineering fixes landed during v4 RC.1 development: (i) CUDA \texttt{AdamW(fused=True)} is guarded on native BF16 support (where \texttt{GradScaler} is disabled) and \texttt{param\_group["fused"]} is explicitly re-synchronized after \texttt{load\_state\_dict} to prevent PyTorch's \texttt{Expected grad\_scale and found\_inf to be None} assertion on FP16/resumed runs (commit \texttt{302592e}); (ii) \texttt{pipeline.py} applies 45\,Hz zero-phase Butterworth high-pass filtering prior to v4 energy and aperiodicity/tension extraction (commit \texttt{f2c4196}). Complete SHA-256 digests for released v3 weights:

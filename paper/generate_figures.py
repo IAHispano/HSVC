@@ -17,71 +17,39 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
+from matplotlib.ticker import NullLocator
 import numpy as np
-import soundfile as sf
-import soxr
-import torch
 
 PAPER_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(PAPER_DIR.parent))
-from benchmark_analysis import analyze, load_rows
-from hsvc.audio import mel_frequencies
-from hsvc.pipeline import HSVCPipeline
-from hsvc.source import bandlimited_pulse
-from hsvc.spectral import build_erb_interpolation_matrix
+sys.path.insert(0, str(PAPER_DIR))
+from plot_style import (
+    BG_BLUE,
+    BG_CORAL,
+    BG_SLATE,
+    BG_TEAL,
+    C_CORAL,
+    C_GOLD,
+    C_GRID,
+    C_INK,
+    C_NAVY,
+    C_SKY,
+    C_SLATE,
+    C_SLATE_LT,
+    C_TEAL,
+    C_TEAL_DK,
+    C_ZEBRA,
+    add_panel_cards,
+    apply_paper_style,
+    panel_header,
+    pill,
+    style_axes_clean,
+)
 
 OUT_DIR = PAPER_DIR / "figures"
 os.makedirs(OUT_DIR, exist_ok=True)
-
-# ---------------------------------------------------------------------------
-# Unified Publication Styling (NeurIPS / DeepMind / Nature aesthetic)
-# ---------------------------------------------------------------------------
-C_NAVY = "#1B4F72"      # HSVC Primary
-C_TEAL = "#0E8A7D"      # HSVC Secondary / Streaming / Causal / Balanced
-C_CORAL = "#D95F02"     # Baseline (RVC v2) / Highlight error / Scattered
-C_SKY = "#4C9BE8"       # Secondary Blue (44.1k / Speech)
-C_GOLD = "#D49B1A"      # Accent (32k / Offline baseline)
-C_SLATE = "#64748B"     # Neutral / v1 / Proportional / Zero-phase
-C_LIGHT_BG = "#F8FAFC"  # Subtle callout fill
-C_GRID = "#CBD5E1"      # Hairline grid
-C_INK = "#1E293B"       # Dark slate text & spines
-
-plt.rcParams.update({
-    "font.family": "sans-serif",
-    "font.sans-serif": ["DejaVu Sans", "Helvetica", "Arial"],
-    "mathtext.fontset": "stixsans",
-    "font.size": 8.6,
-    "axes.titlesize": 9.2,
-    "axes.titleweight": "bold",
-    "axes.titlepad": 7.0,
-    "axes.labelsize": 8.4,
-    "axes.labelcolor": C_INK,
-    "axes.edgecolor": "#475569",
-    "axes.linewidth": 0.75,
-    "xtick.labelsize": 7.8,
-    "ytick.labelsize": 7.8,
-    "xtick.color": C_INK,
-    "ytick.color": C_INK,
-    "xtick.major.width": 0.7,
-    "ytick.major.width": 0.7,
-    "xtick.major.size": 3.2,
-    "ytick.major.size": 3.2,
-    "legend.fontsize": 7.5,
-    "legend.frameon": False,
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-    "axes.grid": True,
-    "axes.axisbelow": True,
-    "grid.color": C_GRID,
-    "grid.alpha": 0.55,
-    "grid.linestyle": "-",
-    "grid.linewidth": 0.55,
-    "figure.dpi": 300,
-    "pdf.fonttype": 42,
-    "ps.fonttype": 42,
-    "savefig.bbox": "tight",
-    "savefig.pad_inches": 0.04,
-})
+C_LIGHT_BG = C_ZEBRA
+apply_paper_style()
 
 
 def _pill(ax, x, y, text, color=C_NAVY, bg="#EFF6FF", ha="center", va="center",
@@ -436,7 +404,7 @@ def make_fig_spectrogram(applio_root, reference_audio):
 # FIGURE 4: 756-Hour Multilingual Corpus & XLS-R Temperature Rebalancing
 # ===========================================================================
 def make_fig_corpus_xlsr():
-    """Fig 4: Horizontal stacked hours with direct labels + XLS-R dumbbell shift chart."""
+    """Fig 6: Horizontal stacked hours with direct labels + arrowed XLS-R dumbbell shift chart."""
     summary = json.loads((PAPER_DIR / "data/corpus_summary.json").read_text())
     languages = summary["language_hours_and_shares"]
     names = {
@@ -449,61 +417,101 @@ def make_fig_corpus_xlsr():
     sp_h = np.array([languages[lang]["speech"] for lang in langs])
     sg_h = np.array([languages[lang]["singing"] for lang in langs])
     tot_h = sp_h + sg_h
-    p_a1 = 100 * np.array([languages[lang]["share_alpha_1"] for lang in langs])
-    p_a05 = 100 * np.array([languages[lang]["share_alpha_0.5"] for lang in langs])
+    p_a1 = 100.0 * np.array([languages[lang]["share_alpha_1"] for lang in langs])
+    p_a05 = 100.0 * np.array([languages[lang]["share_alpha_0.5"] for lang in langs])
 
     fig, axes = plt.subplots(
-        1, 2, figsize=(8.6, 3.85), sharey=True,
-        gridspec_kw={"width_ratios": [1.05, 1.05], "wspace": 0.14}
+        1, 2, figsize=(8.5, 4.05), sharey=True,
+        gridspec_kw={"width_ratios": [1.06, 1.04], "wspace": 0.16},
     )
     y = np.arange(len(langs))
 
+    # Subtle alternating zebra bands across both panels for effortless row tracking
+    for ax in axes:
+        style_axes_clean(ax, grid_axis="x")
+        for yi in y:
+            if yi % 2 == 0:
+                ax.axhspan(yi - 0.48, yi + 0.48, color=C_ZEBRA, zorder=0)
+
     # --- (a) Stacked hours on symlog scale with direct total-hour labels ---
     ax = axes[0]
-    ax.barh(y, sp_h, color=C_NAVY, height=0.66, edgecolor="white", linewidth=0.5, label="Speech (h)")
-    ax.barh(y, sg_h, left=sp_h, color=C_CORAL, height=0.66, edgecolor="white", linewidth=0.5, label="Singing (h)")
+    ax.barh(y, sp_h, color=C_NAVY, height=0.66, edgecolor="white", linewidth=0.55, label="Speech (h)", zorder=3)
+    ax.barh(y, sg_h, left=sp_h, color=C_CORAL, height=0.66, edgecolor="white", linewidth=0.55, label="Singing (h)", zorder=3)
     ax.set_yticks(y)
-    ax.set_yticklabels(labels, fontsize=7.5)
-    ax.invert_yaxis()
+    ax.set_yticklabels(labels, fontsize=7.6)
+    ax.set_ylim(len(langs) - 0.45, -0.60)
     ax.set_xscale("symlog", linthresh=10.0, linscale=0.65)
     ax.set_xticks([0, 5, 10, 25, 50, 100, 450])
     ax.set_xticklabels(["0", "5", "10", "25", "50", "100", "450"])
-    ax.set_xlim(0, 1250)
-    ax.grid(axis="y", visible=False)
-    for yi, th in zip(y, tot_h):
-        ax.text(th * 1.13 + (0.6 if th < 10 else 0.0), yi, f"{th:.1f} h",
-                va="center", ha="left", fontsize=6.7, color=C_INK, fontweight="bold" if yi == 0 else "normal")
-    ax.set_xlabel("Training Hours (symlog scale)")
-    ax.set_title("(a) 729.8 h Corpus (15 Languages)", loc="left")
-    ax.legend(loc="lower right", fontsize=7.4, handlelength=1.2)
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_xlim(0, 1300)
 
-    # --- (b) Dumbbell / shift chart: Proportional (α=1.0) -> XLS-R Balanced (α=0.5) ---
+    for yi, th in zip(y, tot_h):
+        x_pos = th * 1.13 + (0.65 if th < 10 else 0.0)
+        ax.text(
+            x_pos, yi, f"{th:.1f} h",
+            va="center", ha="left", fontsize=6.8, color=C_INK,
+            fontweight="bold" if yi == 0 else "normal",
+        )
+
+    pill(ax, 0.77, 0.25, "Raw: 85.9% Speech\n14.1% Singing",
+         color=C_NAVY, bg=BG_BLUE, ha="center", va="bottom",
+         fontsize=6.5, transform=ax.transAxes)
+    ax.set_xlabel("Training Hours (symlog scale)")
+    panel_header(ax, "a", "729.8 h Corpus (15 Languages)", accent=C_NAVY, y=1.04)
+    ax.legend(loc="lower right", fontsize=7.3, handlelength=1.15, bbox_to_anchor=(0.99, 0.01))
+
+    # --- (b) Arrowed dumbbell shift chart: Proportional (α=1.0) -> XLS-R Balanced (α=0.5) ---
     ax = axes[1]
-    ax.grid(axis="y", visible=False)
     for yi, (old, new) in enumerate(zip(p_a1, p_a05)):
         col = C_TEAL if new >= old else C_CORAL
-        ax.plot([old, new], [yi, yi], color=col, lw=1.8, alpha=0.75, zorder=2)
-        # Small directional arrowhead effect via endpoint styling
-    ax.scatter(p_a1, y, s=26, color=C_SLATE, zorder=3, label=r"Proportional ($\alpha=1.0$)")
-    ax.scatter(p_a05, y, s=36, color=C_TEAL, edgecolors="white", linewidths=0.7, zorder=4,
-               label=r"XLS-R Balanced ($\alpha=0.5$)")
+        diff = new - old
+        if abs(diff) >= 1.6:
+            # Crisp directional arrow centered dead-on row yi
+            shrink_end = 1.15 if diff > 0 else -1.15
+            ax.annotate(
+                "", xy=(new - shrink_end, yi), xytext=(old, yi),
+                arrowprops=dict(
+                    arrowstyle="-|>,head_length=0.33,head_width=0.20",
+                    color=col, lw=1.65, shrinkA=3.0, shrinkB=0.0,
+                ),
+                zorder=3,
+            )
+        else:
+            ax.plot([old, new], [yi, yi], color=col, lw=1.6, alpha=0.85, zorder=3)
 
-    # Annotate exact α=0.5 percentages cleanly
+    ax.scatter(p_a1, y, s=26, facecolor="white", edgecolor=C_SLATE, linewidth=1.25,
+               zorder=4, label=r"Proportional ($\alpha=1.0$)")
+    ax.scatter(
+        p_a05, y, s=36,
+        facecolor=C_TEAL,
+        edgecolor="white", linewidth=0.65, zorder=5,
+        label=r"XLS-R Balanced ($\alpha=0.5$)",
+    )
+
     for yi, (old, new) in enumerate(zip(p_a1, p_a05)):
         if yi == 0:
-            ax.text(new - 1.5, yi, f"{new:.1f}%", va="center", ha="right",
-                    fontsize=6.9, fontweight="bold", color=C_TEAL)
-            ax.text(old + 1.3, yi, f"{old:.1f}%", va="center", ha="left",
-                    fontsize=6.7, color=C_SLATE)
+            ax.text(new - 1.6, yi, f"{new:.1f}%", va="center", ha="right",
+                    fontsize=7.0, fontweight="bold", color=C_TEAL_DK)
+            ax.text(old + 1.4, yi, f"{old:.1f}%", va="center", ha="left",
+                    fontsize=6.8, color=C_SLATE)
+            ax.text((old + new) / 2.0, yi + 0.45, f"−{old - new:.1f} pp",
+                    va="top", ha="center", fontsize=6.5, fontweight="bold", color=C_CORAL)
         else:
-            x_txt = max(old, new) + 1.4
+            x_txt = max(old, new) + 1.5
             ax.text(x_txt, yi, f"{new:.1f}%", va="center", ha="left",
-                    fontsize=6.7, fontweight="bold", color=C_TEAL if new >= old else C_CORAL)
+                    fontsize=6.8, fontweight="bold", color=C_TEAL_DK if new >= old else C_CORAL)
 
+    pill(ax, 0.75, 0.25, "Effective mixture:\n75% Speech · 25% Singing",
+         color=C_TEAL_DK, bg=BG_TEAL, ha="center", va="bottom",
+         fontsize=6.5, transform=ax.transAxes)
     ax.set_xlim(0, 65)
+    ax.set_xticks([0, 10, 20, 30, 40, 50, 60])
     ax.set_xlabel("Expected Sampling Share (%)")
-    ax.set_title(r"(b) XLS-R Rebalancing ($\alpha=1.0 \rightarrow 0.5$)", loc="left")
-    ax.legend(loc="lower right", fontsize=7.4, handletextpad=0.35)
+    panel_header(ax, "b", r"XLS-R Rebalancing ($\alpha=1.0 \rightarrow 0.5$)", accent=C_TEAL, y=1.04)
+    ax.legend(loc="lower right", fontsize=7.3, handletextpad=0.35, bbox_to_anchor=(0.99, 0.01))
+
+    add_panel_cards(fig, [[axes[0]], [axes[1]]], accents=[C_NAVY, C_TEAL], min_gap=0.016)
 
     fig.savefig(os.path.join(OUT_DIR, "fig_corpus_xlsr.pdf"))
     plt.close(fig)
@@ -674,7 +682,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--applio-root", type=Path)
     parser.add_argument("--reference-audio", type=Path)
+    parser.add_argument("--corpus-only", action="store_true",
+                        help="Generate only fig_corpus_xlsr.pdf (no torch/audio dependencies)")
     args = parser.parse_args()
+    if args.corpus_only:
+        make_fig_corpus_xlsr()
+        sys.exit(0)
     if bool(args.applio_root) != bool(args.reference_audio):
         parser.error("--applio-root and --reference-audio must be supplied together")
     make_fig_source_minphase()
