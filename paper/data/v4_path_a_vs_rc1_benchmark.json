@@ -1,0 +1,39 @@
+{
+  "generated_utc": "2026-12-07T05:09:00Z",
+  "benchmark_source": "vc-benchmark (23 models, 9 unseen corpora, 5 acoustic conditions, 18,630 total evaluations, RTX 3060 Ti)",
+  "hardware": {
+    "eval_gpu": "NVIDIA GeForce RTX 3060 Ti",
+    "pretrain_gpu": "NVIDIA A100-SXM4-40GB (Colab)",
+    "pytorch": "2.11.0+cu128"
+  },
+  "path_a_architecture": {
+    "config": "48000_v4_spec",
+    "vocoder": "Spec2D linear STFT/ISTFT + soft_headroom_limit (knee=0.85, ceiling=0.995)",
+    "discriminator": "12-head MultiDomainSANDiscriminator (warm-started from 40k RC.1 SAN D)",
+    "losses": [
+      "MultiScaleMel + MultiResolutionSTFT",
+      "HarmonicPeakValleyLoss (weight=10.0) + swap_contrast_loss (weight=10.0)",
+      "SubbandEnvelopeLoss (weight=1.0)",
+      "45 Hz HPF target filtering + sub-F0 suppression (1.5)",
+      "Hinged ContentVec phonetic anchor (weight=12.0, hinge=0.88)"
+    ],
+    "pretrain_init": "HSVC-Base-48k v3 (350k) G + 40k 12-head SAN D",
+    "batch_size": 48,
+    "best_checkpoint": "hsvc_base_48k_v4_final_15k.pth",
+    "final_checkpoint": "hsvc_base_48k_v4_final_20k.pth"
+  },
+  "models": {
+    "HSVC-Base-48k v1 (100k)": {"vc_score": 70.8, "beats": 21, "loses": 0, "cv": 0.847, "pitch_f1": 0.806, "f0_cents": 12.3, "rms_corr": 0.906, "sv_target": 0.835, "sv_shift": 0.107, "clean": 80.2, "noisy_snr15": 68.0, "reverb_room": 54.4, "comb_200hz_db": 0.88, "hf_8_20k_db": -22.6, "xrt": 84.5, "stream_p50_ms": 9.8, "vram_mb": 1670},
+    "HSVC-Base-48k v2": {"vc_score": 70.2, "beats": 16, "loses": 0, "cv": 0.865, "pitch_f1": 0.780, "f0_cents": 15.5, "rms_corr": 0.908, "sv_target": 0.811, "sv_shift": 0.066, "clean": 79.6, "noisy_snr15": 66.9, "reverb_room": 54.3, "comb_200hz_db": 1.41, "hf_8_20k_db": -25.2, "xrt": 85.1, "stream_p50_ms": 9.9, "vram_mb": 1639},
+    "HSVC-Base-48k v3.1 (5k)": {"vc_score": 70.0, "beats": 18, "loses": 1, "cv": 0.854, "pitch_f1": 0.797, "f0_cents": 13.8, "rms_corr": 0.908, "sv_target": 0.817, "sv_shift": 0.076, "clean": 79.1, "noisy_snr15": 66.6, "reverb_room": 53.0, "comb_200hz_db": 0.41, "hf_8_20k_db": -24.8, "xrt": 84.5, "stream_p50_ms": 9.9, "vram_mb": 1639},
+    "HSVC-Base-48k v3 (350k)": {"vc_score": 69.5, "beats": 12, "loses": 3, "cv": 0.850, "pitch_f1": 0.786, "f0_cents": 14.5, "rms_corr": 0.908, "sv_target": 0.818, "sv_shift": 0.083, "clean": 78.4, "noisy_snr15": 66.1, "reverb_room": 52.6, "comb_200hz_db": 1.93, "hf_8_20k_db": -25.0, "xrt": 84.8, "stream_p50_ms": 9.8, "vram_mb": 1693},
+    "HSVC-Base-48k v4 RC.1 (10k)": {"vc_score": 65.9, "beats": 0, "loses": 21, "cv": 0.859, "pitch_f1": 0.768, "f0_cents": 14.9, "rms_corr": 0.851, "sv_target": 0.777, "sv_shift": -0.001, "clean": 75.3, "noisy_snr15": 60.1, "reverb_room": 47.7, "comb_200hz_db": 0.69, "hf_8_20k_db": -21.1, "xrt": 57.7, "stream_p50_ms": 13.6, "vram_mb": 3331},
+    "HSVC-Base-48k v4 RC.1 (20k)": {"vc_score": 67.0, "beats": 2, "loses": 16, "cv": 0.860, "pitch_f1": 0.756, "f0_cents": 16.3, "rms_corr": 0.850, "sv_target": 0.800, "sv_shift": 0.028, "clean": 76.4, "noisy_snr15": 62.0, "reverb_room": 48.9, "comb_200hz_db": 1.72, "hf_8_20k_db": -20.4, "xrt": 57.6, "stream_p50_ms": 13.4, "vram_mb": 3331},
+    "HSVC-Base-48k v4 RC.1 (30k)": {"vc_score": 67.3, "beats": 3, "loses": 16, "cv": 0.858, "pitch_f1": 0.757, "f0_cents": 16.0, "rms_corr": 0.848, "sv_target": 0.807, "sv_shift": 0.041, "clean": 76.6, "noisy_snr15": 62.1, "reverb_room": 49.5, "comb_200hz_db": 2.29, "hf_8_20k_db": -20.7, "xrt": 57.0, "stream_p50_ms": 13.4, "vram_mb": 3331},
+    "HSVC-Base-48k v4 RC.1 (40k)": {"vc_score": 66.7, "beats": 2, "loses": 17, "cv": 0.853, "pitch_f1": 0.743, "f0_cents": 16.4, "rms_corr": 0.850, "sv_target": 0.809, "sv_shift": 0.050, "clean": 76.1, "noisy_snr15": 61.0, "reverb_room": 49.0, "comb_200hz_db": 1.82, "hf_8_20k_db": -20.9, "xrt": 57.5, "stream_p50_ms": 13.6, "vram_mb": 3308},
+    "HSVC-Base-48k v4 Final (5k)": {"vc_score": 69.7, "beats": 13, "loses": 2, "cv": 0.855, "pitch_f1": 0.792, "f0_cents": 14.0, "rms_corr": 0.906, "sv_target": 0.813, "sv_shift": 0.067, "clean": 78.6, "noisy_snr15": 66.1, "reverb_room": 52.8, "comb_200hz_db": 0.62, "hf_8_20k_db": -21.8, "xrt": 77.1, "stream_p50_ms": 10.3, "vram_mb": 1631},
+    "HSVC-Base-48k v4 Final (10k)": {"vc_score": 69.5, "beats": 10, "loses": 4, "cv": 0.856, "pitch_f1": 0.794, "f0_cents": 13.9, "rms_corr": 0.906, "sv_target": 0.808, "sv_shift": 0.060, "clean": 78.4, "noisy_snr15": 66.5, "reverb_room": 52.1, "comb_200hz_db": 1.39, "hf_8_20k_db": -21.4, "xrt": 81.6, "stream_p50_ms": 10.1, "vram_mb": 1631},
+    "HSVC-Base-48k v4 Final (15k)": {"vc_score": 69.9, "beats": 15, "loses": 1, "cv": 0.856, "pitch_f1": 0.790, "f0_cents": 14.1, "rms_corr": 0.907, "sv_target": 0.815, "sv_shift": 0.072, "clean": 78.8, "noisy_snr15": 66.6, "reverb_room": 52.6, "comb_200hz_db": 1.24, "hf_8_20k_db": -19.9, "xrt": 81.7, "stream_p50_ms": 10.2, "vram_mb": 1631},
+    "HSVC-Base-48k v4 Final (20k)": {"vc_score": 69.6, "beats": 12, "loses": 3, "cv": 0.854, "pitch_f1": 0.787, "f0_cents": 14.5, "rms_corr": 0.908, "sv_target": 0.814, "sv_shift": 0.068, "clean": 78.6, "noisy_snr15": 66.6, "reverb_room": 52.1, "comb_200hz_db": 1.33, "hf_8_20k_db": -19.5, "xrt": 81.6, "stream_p50_ms": 10.1, "vram_mb": 1631}
+  }
+}

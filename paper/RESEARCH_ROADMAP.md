@@ -23,12 +23,17 @@ Tracked checklist for bringing `HSVC_Technical_Report.pdf` from preliminary tech
 
 ---
 
-## P1 — Essential Scientific Validation (0/10 — Active / Next)
+## P1 — Essential Scientific Validation (3/10 — Active / Next)
 
-- [ ] **Complete HSVC-v4 RC.1 pretraining to 60k steps** *(actively running on Colab G4 Blackwell, `batch_size=48`)*
-- [ ] **Publish full 10k / 20k / 30k / 40k / 50k / 60k checkpoint convergence curves** (VC Score, SV Target, SV Shift, CV, Pitch F1, Cents, Comb, HF error, streaming latency) + account for inherited v3 warm-start budget (plus matched-budget comparison).
-- [ ] **Investigate & improve speaker identity transfer (`SV Shift`)** across 20k–60k: analyze swap schedule, speaker critic, prototype utilization, source-speaker leakage, and whether source-extracted $(a_t, \eta_t)$ interferes with target timbre.
-- [ ] **Investigate additive-noise (`noisy_snr15`) and reverberation (`reverb_room`) regressions** vs `v3.1`: isolate whether sensitivity stems from explicit glottal/energy conditioning and test degradation-aware training or confidence-weighted conditioning.
+- [x] **Evaluate HSVC-v4 RC.1 (`LinearFIRVocoder`) progression `10k → 40k` & diagnose architectural bottlenecks**
+  - Archived in `paper/data/v4_path_a_vs_rc1_benchmark.json`: `RC.1` climbed `65.9 (10k) → 67.0 (20k) → 67.3 (30k)` (`Stream 80ms: 67.6`, `unseen_gtsinger: 89.4`) and reached `SV Shift +0.050/+0.053` (`SV Target 0.809/0.811`) at `40k`, but plateaued at `66.7/66.9` overall (`Pitch F1 0.743`, `RMS Corr 0.850`, `noisy_snr15 61.0`, `reverb_room 49.0`, `57.5× RT`, `13.6 ms` 80 ms p50, `3,308 MB` VRAM).
+  - Diagnosed and fixed general signal-processing bugs in `hsvc` (`aperiodicity.py` proportional Hann-lobe mask, `PhaseAlignedSpectralLoss` `2800 Hz` cutoff to stop annihilating random-phase harmonics above `4 kHz`, `HarmonicPeakValleyLoss.swap_contrast_loss`, `LinearFIRVocoder` noise/high-$F_0$ smoothing). Even with fixes, perceptual listening on breathy/high-pitch audio showed `Spec2D` 2D time-frequency convolutions sounded cleaner and less processed than pointwise 1,814-channel FIR synthesis.
+- [x] **Train & benchmark HSVC-v4 Final (Path A: `48000_v4_spec` — `Spec2D` + `soft_headroom_limit` + 12-head SAN + HNR/swap_contrast) `5k → 20k` (`batch_size=48`, A100)**
+  - Archived in `paper/data/v4_path_a_vs_rc1_benchmark.json` (`23` models, `18,630` total evaluations): Path A immediately surpassed `v3 (350k)` at `5k` (`69.7`) and **peaked at `15k` with `69.9 ± 1.0` (`15 Beats / 1 Loss`, statistically beating `v3 (350k)` `69.5` and beating `v4 RC.1 (30k/40k)` by `+2.6 to +3.2 pts`, statistically tied with `v2`/`v3.1`)**, with `CV 0.856`, `Pitch F1 0.790/0.796`, `RMS Corr 0.907`, `SV Target 0.815 (+0.072)`, `Stream 80ms 69.2`, **`HF 8–20 kHz -19.9 / -18.3 dB` (`+5.1 dB` over `v3`'s `-25.0 dB`)**, `81.7× RT`, `10.2 ms` 80 ms p50, and **`1,631 MB` VRAM (`979 MB` stream, `2×` lower than `LinearFIRVocoder`)**. `20k` (`69.6 ± 1.0`, `RMS Corr 0.908`, `HF -19.5 / -18.2 dB`) confirmed convergence.
+- [x] **Isolate additive-noise (`noisy_snr15`) and reverberation (`reverb_room`) regression causes**
+  - Controlled comparison between `v4 RC.1` (`LinearFIRVocoder` + source-extracted $(a_t, \eta_t)$) and `v4 Final (Path A)` (`Spec2D` + same 12-head SAN + same HNR/subband losses + 45 Hz HPF) directly isolated the regression: switching back to `Spec2D` recovered **`+5.6 pts` on `noisy_snr15` (`61.0 → 66.6`)**, **`+3.6 pts` on `reverb_room` (`49.0 → 52.6`)**, **`+0.057` on `RMS Corr` (`0.850 → 0.907`)**, and **`+0.047` on `Pitch F1` (`0.743 → 0.790`)** while retaining full `+5.1 dB` 8–20 kHz brilliance from the 12-head SAN + `soft_headroom_limit` + HNR losses.
+- [ ] **Publish full matched-budget convergence curves & account for inherited `v3 (350k)` warm-start budget** (comparing `v3.1`, `v4 RC.1 10k–40k`, and `v4 Final Path A 5k–20k` with matched-budget from-scratch or controlled-init checks).
+- [ ] **Investigate & push speaker identity transfer (`SV Shift`) beyond `v3`/`v1`** (`v4 Final 15k` reached `+0.072` vs `v3` `+0.083` and `v1` `+0.107`): analyze swap schedule, speaker critic, prototype utilization, and source-speaker leakage.
 - [ ] **Benchmark independent external VC baselines** under matched data, targets, degradations, and hardware (separated by task category):
   - Trained-speaker / fine-tuned VC: RVC v2, So-VITS-SVC, DDSP-SVC
   - Zero-shot / text-free VC: Seed-VC, FreeVC
