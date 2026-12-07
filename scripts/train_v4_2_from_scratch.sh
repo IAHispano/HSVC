@@ -26,7 +26,7 @@ export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 if [[ "$(uname -s)" != "Linux" ]]; then
-    err "This bash installer is for Linux. On Windows, install CUDA PyTorch and run: python scripts/train_v4_2_from_scratch.py"
+    err "This bash installer is for Linux. On Windows, run: scripts\\train_v4_2_from_scratch.bat"
     exit 1
 fi
 

@@ -160,9 +160,13 @@ class PretrainHSVCDataset(Dataset):
 
     def _load_item(self, idx: int):
         it, fp = self.items[idx]
-        d = np.load(fp)
-        n_frames = int(d["n_frames"])
-        c50 = load_content_50hz(d)
+        with np.load(fp) as d:
+            n_frames = int(d["n_frames"])
+            c50 = load_content_50hz(d)
+            f0_all = d["f0_100hz"].astype(np.float32)
+            vuv_all = d["vuv_conf"].astype(np.float32)
+            energy_all = d["energy_db"].astype(np.float32)
+            hf_energy_all = d["hf_energy_db"].astype(np.float32)
         C = self.crop_frames
         item_gain_db = float(it.get("gain_db", 0.0))
 
@@ -171,17 +175,17 @@ class PretrainHSVCDataset(Dataset):
             end = start + C
             wav = self._read_crop_audio(it["path"], start, C, gain_db=item_gain_db)
             content = linear_upsample_content(c50, n_frames)[start:end]
-            f0 = d["f0_100hz"].astype(np.float32)[start:end]
-            vuv_conf = d["vuv_conf"].astype(np.float32)[start:end]
-            energy_db = d["energy_db"].astype(np.float32)[start:end]
-            hf_energy_db = d["hf_energy_db"].astype(np.float32)[start:end]
+            f0 = f0_all[start:end]
+            vuv_conf = vuv_all[start:end]
+            energy_db = energy_all[start:end]
+            hf_energy_db = hf_energy_all[start:end]
         else:
             wav = self._read_crop_audio(it["path"], 0, n_frames, gain_db=item_gain_db)
             content = linear_upsample_content(c50, n_frames)
-            f0 = d["f0_100hz"].astype(np.float32)[:n_frames]
-            vuv_conf = d["vuv_conf"].astype(np.float32)[:n_frames]
-            energy_db = d["energy_db"].astype(np.float32)[:n_frames]
-            hf_energy_db = d["hf_energy_db"].astype(np.float32)[:n_frames]
+            f0 = f0_all[:n_frames]
+            vuv_conf = vuv_all[:n_frames]
+            energy_db = energy_all[:n_frames]
+            hf_energy_db = hf_energy_all[:n_frames]
             pad = C - n_frames
             content = np.pad(content, ((0, pad), (0, 0)), mode="constant")
             f0 = np.pad(f0, (0, pad), mode="constant")
@@ -559,7 +563,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         if seen_per_spk.get(s, 0) >= 12:
             continue
         seen_per_spk[s] = seen_per_spk.get(s, 0) + 1
-        f0_v = np.load(fp)["f0_100hz"]
+        with np.load(fp) as npz:
+            f0_v = npz["f0_100hz"]
         v = f0_v[f0_v > 50.0]
         if len(v) > 5:
             spk_f0_lists.setdefault(s, []).append(float(np.median(v)))

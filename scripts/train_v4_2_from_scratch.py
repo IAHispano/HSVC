@@ -2,9 +2,10 @@
 """One-click from-scratch pretraining launcher for HSVC-Base-48k v4.2 (48000_v4_spec).
 
 Designed for single-GPU consumer cards (tuned for NVIDIA RTX 4070 12 GB, BF16) on
-Linux or Windows. For automatic environment setup on Linux, run the companion script:
+Windows or Linux. For automatic environment setup, run the companion script:
 
-    bash scripts/train_v4_2_from_scratch.sh
+    Windows : scripts\train_v4_2_from_scratch.bat   (or double-click it)
+    Linux   : bash scripts/train_v4_2_from_scratch.sh
 
 Or run directly in an existing CUDA PyTorch environment:
 
@@ -95,9 +96,14 @@ def log(msg: str) -> None:
 
 def ensure_dependencies(auto_install: bool = True, dry_run: bool = False) -> None:
     if importlib.util.find_spec("torch") is None:
+        launcher_hint = (
+            r"scripts\train_v4_2_from_scratch.bat"
+            if platform.system() == "Windows"
+            else "bash scripts/train_v4_2_from_scratch.sh"
+        )
         raise RuntimeError(
             "PyTorch is not installed in this Python environment.\n"
-            "Run `bash scripts/train_v4_2_from_scratch.sh` to auto-install the full env, or install CUDA PyTorch:\n"
+            f"Run `{launcher_hint}` to auto-install the full env, or install CUDA PyTorch:\n"
             "  pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128"
         )
 
@@ -134,7 +140,9 @@ def detect_gpu_profile() -> Tuple[str, float, int, float, float, int]:
         "'bf16': bool(torch.cuda.is_bf16_supported())}))"
     )
     try:
-        raw = subprocess.check_output([sys.executable, "-c", probe_code], text=True).strip()
+        raw = subprocess.check_output(
+            [sys.executable, "-c", probe_code], text=True, encoding="utf-8", errors="replace"
+        ).strip()
         info = json.loads(raw.splitlines()[-1])
     except Exception as exc:
         raise RuntimeError(
@@ -465,6 +473,13 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     args = parse_args()
     ensure_dependencies(auto_install=not args.no_auto_install, dry_run=args.dry_run)
 
@@ -475,6 +490,11 @@ def main() -> None:
     num_workers = args.num_workers if args.num_workers >= 0 else auto_workers
 
     work_dir = args.work_dir.expanduser().resolve()
+    if platform.system() == "Windows" and len(str(work_dir)) > 140:
+        log(
+            f"WARNING: --work-dir path is long ({len(str(work_dir))} chars) on Windows. "
+            r"Consider using a shorter path such as `--work-dir C:\hsvc_v4_2` to avoid MAX_PATH issues."
+        )
     out_dir = work_dir / "checkpoints" / args.export_prefix
     manifest_preview = work_dir / "logs" / "pretrain_v3" / "manifest.json"
     feat_preview = work_dir / "logs" / "pretrain_v3" / "features"
@@ -549,6 +569,9 @@ def main() -> None:
     env.setdefault("OMP_NUM_THREADS", "4")
     env.setdefault("MKL_NUM_THREADS", "4")
     env["PYTHONUNBUFFERED"] = "1"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     if platform.system() == "Linux":
         env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
@@ -565,6 +588,8 @@ def main() -> None:
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         bufsize=1,
     )
     try:
