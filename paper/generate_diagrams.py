@@ -539,7 +539,7 @@ def make_fig_training_san() -> None:
     n_l1 = cv.card(
         444, c_y(SA_R1_CY, 54), 212, 54,
         title="PhaseAlignedSpec",
-        lines=[("Complex STFT ≤ 6 kHz, *p*=0.3", TEXT_MUTED, 8.9, "500")],
+        lines=[("Complex STFT ≤ 2.8 kHz, *p*=0.3", TEXT_MUTED, 8.9, "500")],
         accent=TEAL, fill_grad="grad-white", border="#7BD4C7",
         chip=("w = 200", TEAL_SOFT, TEAL_DARK), title_size=10.6,
     )
@@ -554,7 +554,7 @@ def make_fig_training_san() -> None:
     n_l3 = cv.card(
         704, c_y(SA_R1_CY, 54), 212, 54,
         title="HarmonicPeakValley",
-        lines=[("11 bands (2–20 kHz) contrast", TEXT_MUTED, 8.9, "500")],
+        lines=[("12 bands (0–22.8 kHz) contrast", TEXT_MUTED, 8.9, "500")],
         accent=TEAL, fill_grad="grad-white", border="#7BD4C7",
         chip=("w = 10", TEAL_SOFT, TEAL_DARK), title_size=10.6,
     )

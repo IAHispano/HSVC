@@ -5,10 +5,10 @@
   \providecommand{\doi}[1]{doi: #1}\else
   \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
 
-\bibitem[{RVC Project}()]{rvc}
+\bibitem[{RVC Project}(2023)]{rvc}
 {RVC Project}.
 \newblock {Retrieval-based Voice Conversion WebUI}.
-\newblock Software repository.
+\newblock Software repository, 2023.
 \newblock URL
   \url{https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI}.
 
@@ -45,8 +45,6 @@ Haojie Wei, Xueke Cao, Tangpeng Dan, and Yueguo Chen.
   music.
 \newblock In \emph{INTERSPEECH}, pages 5421--5425, 2023.
 \newblock \doi{10.21437/Interspeech.2023-528}.
-\newblock URL
-  \url{https://www.isca-archive.org/interspeech_2023/wei23b_interspeech.html}.
 
 \bibitem[Nieradzik(2025)]{nieradzik2025swiftf0}
 Lars Nieradzik.
@@ -76,7 +74,7 @@ Jungil Kong, Jaehyeon Kim, and Jaekyoung Bae.
 
 \bibitem[Liu(2024)]{liu2024seedvc}
 Songting Liu.
-\newblock Zero-shot voice conversion with diffusion transformers.
+\newblock {Seed-VC}: Zero-shot voice conversion with diffusion transformers.
 \newblock \emph{arXiv preprint arXiv:2411.09943}, 2024.
 
 \bibitem[Engel et~al.(2020)Engel, Hantrakul, Gu, and Roberts]{engel2020ddsp}
@@ -109,19 +107,17 @@ Hubert Siuzdak.
 \bibitem[Yoneyama et~al.(2025)Yoneyama, Miyashita, Yamamoto, and
   Toda]{yoneyama2025wavehax}
 Reo Yoneyama, Atsushi Miyashita, Ryuichi Yamamoto, and Tomoki Toda.
-\newblock {Wavehax}: Aliasing-free neural waveform synthesis based on 2d
+\newblock {Wavehax}: Aliasing-free neural waveform synthesis based on {2D}
   convolution and harmonic prior for reliable complex spectrogram estimation.
 \newblock \emph{IEEE Transactions on Audio, Speech and Language Processing},
   33:\penalty0 4454--4470, 2025.
 \newblock \doi{10.1109/TASLPRO.2025.3624985}.
-\newblock URL \url{https://ieeexplore.ieee.org/document/11216102}.
 
 \bibitem[Stilson and Smith(1996)]{stilson1996blit}
 Timothy Stilson and Julius~O. Smith, III.
 \newblock Alias-free digital synthesis of classic analog waveforms.
-\newblock In \emph{Proceedings of the International Computer Music Conference},
-  pages 332--335, 1996.
-\newblock URL \url{https://quod.lib.umich.edu/i/icmc/bbp2372.1996.101}.
+\newblock In \emph{Proceedings of the International Computer Music Conference
+  (ICMC)}, pages 332--335, 1996.
 
 \bibitem[Tillet et~al.(2019)Tillet, Kung, and Cox]{tillet2019triton}
 Philippe Tillet, H.~T. Kung, and David Cox.
@@ -151,7 +147,6 @@ Yuhta Takida, Masaaki Imaizumi, Takashi Shibuya, Chieh-Hsin Lai, Toshimitsu
   linear layer.
 \newblock In \emph{International Conference on Learning Representations
   (ICLR)}, 2024.
-\newblock URL \url{https://arxiv.org/abs/2301.12811}.
 
 \bibitem[Shibuya et~al.(2024)Shibuya, Takida, and
   Mitsufuji]{shibuya2024bigvsan}
@@ -160,13 +155,11 @@ Takashi Shibuya, Yuhta Takida, and Yuki Mitsufuji.
   adversarial network.
 \newblock In \emph{IEEE International Conference on Acoustics, Speech and
   Signal Processing (ICASSP)}, 2024.
-\newblock URL \url{https://arxiv.org/abs/2309.02836}.
 
 \bibitem[Mitsui and Sawada(2022)]{mitsui2022msrnv}
 Kentaro Mitsui and Kei Sawada.
 \newblock {MSR-NV}: Neural vocoder using multiple sampling rates.
 \newblock In \emph{INTERSPEECH}, pages 798--802, 2022.
-\newblock URL \url{https://arxiv.org/abs/2109.13714}.
 
 \bibitem[Mehta et~al.(2024)Mehta, Tu, Beskow, Sz{\'e}kely, and
   Henter]{mehta2024matchatts}
@@ -219,8 +212,8 @@ Lars Nieradzik.
 \newblock Software repository and benchmark dataset, 2026.
 \newblock URL \url{https://github.com/lars76/pitch-benchmark}.
 
-\bibitem[{IA Hispano}(2026)]{vcbenchmark2026}
-{IA Hispano}.
+\bibitem[{AI Hispano}(2026)]{vcbenchmark2026}
+{AI Hispano}.
 \newblock {vc-benchmark}: Reproducible voice conversion evaluation suite.
 \newblock Software repository, 2026.
 \newblock URL \url{https://github.com/IAHispano/vc-benchmark}.
@@ -230,9 +223,8 @@ Lars Nieradzik.
 Alec Radford, Jong~Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, and
   Ilya Sutskever.
 \newblock Robust speech recognition via large-scale weak supervision.
-\newblock In \emph{Proceedings of the 40th International Conference on Machine
-  Learning}, pages 28492--28518, 2023.
-\newblock URL \url{https://proceedings.mlr.press/v202/radford23a.html}.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, pages
+  28492--28518. PMLR, 2023.
 
 \bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
   Demuynck]{desplanques2020ecapa}
@@ -245,7 +237,6 @@ Brecht Desplanques, Jenthe Thienpondt, and Kris Demuynck.
 {International Telecommunication Union}.
 \newblock Methods for subjective determination of transmission quality.
 \newblock Technical Report Recommendation P.800, ITU-T, 1996.
-\newblock URL \url{https://www.itu.int/rec/T-REC-P.800-199608-I/en}.
 
 \bibitem[Kulkarni et~al.(2023)Kulkarni, Kulkarni, Shatnawi, and
   Aldarmaki]{kulkarni2023clartts}
@@ -301,11 +292,9 @@ Yu~Zhang, Changhao Pan, Wenxiang Guo, Ruiqi Li, Zhiyuan Zhu, Jialei Wang,
   Zhao.
 \newblock {GTSinger}: A global multi-technique singing corpus with realistic
   music scores for all singing tasks.
-\newblock In \emph{Advances in Neural Information Processing Systems},
-  volume~37, 2024.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~37, 2024.
 \newblock \doi{10.52202/079017-0034}.
-\newblock URL
-  \url{https://proceedings.neurips.cc/paper_files/paper/2024/hash/023d2c1a17cf35b11a0cbb43a0677c91-Abstract-Datasets_and_Benchmarks_Track.html}.
 
 \bibitem[Bakhturina et~al.(2021)Bakhturina, Lavrukhin, Ginsburg, and
   Zhang]{bakhturina2021hifitts}
@@ -325,11 +314,9 @@ Lichao Zhang, Ruiqi Li, Shoutong Wang, Liqun Deng, Jinglin Liu, Yi~Ren,
   Jinzheng He, Rongjie Huang, Jieming Zhu, Xiao Chen, and Zhou Zhao.
 \newblock {M4Singer}: A multi-style, multi-singer and musical score provided
   {Mandarin} singing corpus.
-\newblock In \emph{Advances in Neural Information Processing Systems},
-  volume~35, 2022.
+\newblock In \emph{Advances in Neural Information Processing Systems
+  (NeurIPS)}, volume~35, 2022.
 \newblock \doi{10.52202/068431-0501}.
-\newblock URL
-  \url{https://proceedings.neurips.cc/paper_files/paper/2022/hash/2de60892dd329683ec21877a4e7c3091-Abstract.html}.
 
 \bibitem[Wang et~al.(2022)Wang, Wang, Zhu, Wu, Li, Xue, Zhang, Xie, and
   Bi]{wang2022opencpop}
