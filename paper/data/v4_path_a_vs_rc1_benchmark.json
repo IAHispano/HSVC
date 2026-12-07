@@ -6,6 +6,10 @@
     "pretrain_gpu": "NVIDIA A100-SXM4-40GB (Colab)",
     "pytorch": "2.11.0+cu128"
   },
+  "version_naming": {
+    "v4": "LinearFIRVocoder (48000_v4.json, 19.51M G / 5.06M 12-head SAN D; checkpoint prefix hsvc_base_48k_v4_rc1_*k.pth)",
+    "v4.1": "Spec2D + soft_headroom_limit + 12-head SAN + HNR/swap_contrast (48000_v4_spec.json, 21.80M G / 5.06M 12-head SAN D; checkpoint prefix hsvc_base_48k_v4_final_*k.pth)"
+  },
   "path_a_architecture": {
     "config": "48000_v4_spec",
     "vocoder": "Spec2D linear STFT/ISTFT + soft_headroom_limit (knee=0.85, ceiling=0.995)",

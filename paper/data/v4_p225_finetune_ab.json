@@ -1,0 +1,106 @@
+{
+  "High_Pitch": {
+    "v3_p225": {
+      "rms_corr": 0.9865,
+      "comb_200hz_db": 1.5713,
+      "hf_ratio_db": -33.3143,
+      "contentvec_sim": 0.8914,
+      "pitch_f1_50c": 0.9707,
+      "f0_cents_med": 1.74,
+      "sv_target": 0.7133,
+      "sv_source": 0.7224,
+      "sv_shift": -0.0091,
+      "vc_score": 73.2009
+    },
+    "v4_final15k_p225": {
+      "rms_corr": 0.9884,
+      "comb_200hz_db": 1.6178,
+      "hf_ratio_db": -31.7283,
+      "contentvec_sim": 0.8775,
+      "pitch_f1_50c": 0.9716,
+      "f0_cents_med": 1.6711,
+      "sv_target": 0.7409,
+      "sv_source": 0.754,
+      "sv_shift": -0.0132,
+      "vc_score": 73.6232
+    }
+  },
+  "m4_soprano": {
+    "v3_p225": {
+      "rms_corr": 0.9879,
+      "comb_200hz_db": 2.2531,
+      "hf_ratio_db": -44.1786,
+      "contentvec_sim": 0.8515,
+      "pitch_f1_50c": 0.994,
+      "f0_cents_med": 1.3059,
+      "sv_target": 0.6492,
+      "sv_source": 0.8755,
+      "sv_shift": -0.2264,
+      "vc_score": 65.8347
+    },
+    "v4_final15k_p225": {
+      "rms_corr": 0.9945,
+      "comb_200hz_db": 1.8979,
+      "hf_ratio_db": -43.2691,
+      "contentvec_sim": 0.8316,
+      "pitch_f1_50c": 0.9886,
+      "f0_cents_med": 1.0224,
+      "sv_target": 0.721,
+      "sv_source": 0.7971,
+      "sv_shift": -0.0761,
+      "vc_score": 68.3951
+    }
+  },
+  "ko_falsetto": {
+    "v3_p225": {
+      "rms_corr": 0.9818,
+      "comb_200hz_db": 1.1452,
+      "hf_ratio_db": -33.2709,
+      "contentvec_sim": 0.9035,
+      "pitch_f1_50c": 0.957,
+      "f0_cents_med": 2.7038,
+      "sv_target": 0.7534,
+      "sv_source": 0.6396,
+      "sv_shift": 0.1138,
+      "vc_score": 76.4466
+    },
+    "v4_final15k_p225": {
+      "rms_corr": 0.9828,
+      "comb_200hz_db": 1.8735,
+      "hf_ratio_db": -32.5302,
+      "contentvec_sim": 0.8867,
+      "pitch_f1_50c": 0.9511,
+      "f0_cents_med": 2.533,
+      "sv_target": 0.8144,
+      "sv_source": 0.6738,
+      "sv_shift": 0.1406,
+      "vc_score": 78.4576
+    }
+  },
+  "test_sample": {
+    "v3_p225": {
+      "rms_corr": 0.9864,
+      "comb_200hz_db": 2.7009,
+      "hf_ratio_db": -23.5209,
+      "contentvec_sim": 0.9776,
+      "pitch_f1_50c": 0.8643,
+      "f0_cents_med": 8.2636,
+      "sv_target": 0.8233,
+      "sv_source": 0.8269,
+      "sv_shift": -0.0036,
+      "vc_score": 86.0436
+    },
+    "v4_final15k_p225": {
+      "rms_corr": 0.9904,
+      "comb_200hz_db": 1.8525,
+      "hf_ratio_db": -23.3552,
+      "contentvec_sim": 0.9796,
+      "pitch_f1_50c": 0.8624,
+      "f0_cents_med": 10.0454,
+      "sv_target": 0.8108,
+      "sv_source": 0.8485,
+      "sv_shift": -0.0377,
+      "vc_score": 85.5315
+    }
+  }
+}
