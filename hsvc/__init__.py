@@ -14,7 +14,7 @@ import importlib.machinery
 import sys
 from typing import Dict
 
-__version__ = "2.0.0"
+__version__ = "4.1.0"
 
 _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.convert": "hsvc.vc.convert",

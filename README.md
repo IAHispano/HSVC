@@ -7,7 +7,9 @@
 
 **A harmonic-spectral architecture for speech and singing voice conversion, with native 48 kHz synthesis, multi-rate checkpoint adaptation, and windowed feature streaming.**
 
-Developed by [IA Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio), HSVC is also available as a standalone Python package for research, training, and integration into custom audio pipelines.
+> **Current release: HSVC v4.1** (`48000_v4_spec`): `Spec2D` harmonic-spectral vocoder with an exact-linear soft limiter, a 12-head SAN discriminator, and harmonic contrast losses. It scores **69.9 ± 1.0 VC** on `vc-benchmark` and is **+5.1 dB brighter** in the 8–20 kHz band than v3.
+
+Developed by [AI Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio), HSVC is also available as a standalone Python package for research, training, and integration into custom audio pipelines.
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
@@ -15,14 +17,17 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 
 ## At a glance
 
-| | HSVC Base v3 (default) |
+| | HSVC Base v4.1 (default) |
 | :--- | :--- |
+| Config | `48000_v4_spec` (`Spec2D` + soft limiter + 12-head SAN) |
 | Native sample rate | 48 kHz |
-| Evaluated output rates | 16, 24, 32, 40, 44.1, and 48 kHz (fixed controls) |
-| Generator parameters | 21.33M |
-| Discriminator parameters | 10.99M |
-| Released training checkpoint | 355,000 steps (350k Stage-2 + 5k v3.1 polish) |
-| Generator checkpoint size | 85.4 MB (FP32) / 42.8 MB (FP16) |
+| Evaluated output rates | 32, 40, 44.1, and 48 kHz |
+| Generator parameters | 21.80M |
+| Discriminator parameters | 5.06M (12-head `MultiDomainSANDiscriminator`) |
+| Released training checkpoint | 15k steps, warm-started from v3 (350k) |
+| Generator checkpoint size | 83.2 MiB (FP32) / 41.7 MiB (FP16) |
+| VC Score (`vc-benchmark`) | 69.9 ± 1.0 (15–1 Holm–Bonferroni wins–losses) |
+| Speed / VRAM (RTX 3060 Ti) | 81.7× RT offline (1,631 MB) · 10.2 ms per 80 ms chunk (979 MB) |
 | Training audio | 729.80 hours |
 | Training speaker IDs | 597 |
 | Languages | 15 |
@@ -37,11 +42,13 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 - **Silence-aware decoding** — energy gating at the excitation, filtered spectrum, and output; additive STFT residuals are disabled in the released checkpoint.
 - **Standalone integration** — no Applio runtime or `librosa` dependency. Supports HSVC `.pth` checkpoints shared with Applio.
 - **End-to-end workflows** — file and batch conversion, optional FAISS retrieval, FFmpeg/DeepFilterNet3 cleanup, soft noise gating, single-speaker fine-tuning, multilingual pretraining, and checkpoint conversion.
-- **Unified Voice-to-Voice, One-Shot (Offline & Real-Time), and Multilingual TTS (`hsvc.tts`)** — this branch adds stateful incremental streaming (`HSVCStreamer.stream_chunk`), cached zero-overhead one-shot timbre conversion (`hsvc oneshot`), and `HSTTS` (`hsvc.tts`, an OT-CFM multilingual TTS front-end that drives any frozen HSVC voice checkpoint at 48 kHz).
+- **Exact-linear soft limiter** — `soft_headroom_limit` passes audio unchanged below ±0.85 and soft-clips smoothly up to ±0.995, which replaces the old global `tanh`.
+- **12-head SAN discriminator** — 5.06M parameters across waveform, compressed-STFT, HF-phase, and Hilbert-envelope branches, 54% smaller than the v3 discriminator.
+- **Unified Voice-to-Voice, One-Shot (Offline & Real-Time), and Multilingual TTS (`hsvc.tts`)** — includes stateful incremental streaming (`HSVCStreamer.stream_chunk`), cached zero-overhead one-shot timbre conversion (`hsvc oneshot`), and `HSTTS` (`hsvc.tts`, an OT-CFM multilingual TTS front-end that drives any frozen HSVC voice checkpoint at 48 kHz).
 
 ## Unified Harmonic-Spectral Ecosystem
 
-This branch extends `HSVC` into a unified foundation with three modes sharing one 48 kHz Harmonic-Spectral decoder (while keeping the standalone neural vocoder in its own repo):
+`HSVC` is a unified foundation with three modes sharing one 48 kHz Harmonic-Spectral decoder (while keeping the standalone neural vocoder in its own repo):
 
 | Component | Package / Repo | Modes | Notes |
 | :--- | :--- | :--- | :--- |
@@ -65,16 +72,16 @@ hsvc/
 
 ```bash
 # Offline one-shot conversion
-hsvc oneshot --model v2 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out.wav
+hsvc oneshot --model v4.1 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out.wav
 
 # Real-time chunked streaming one-shot conversion
-hsvc oneshot --model v2 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming
+hsvc oneshot --model v4.1 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming
 ```
 
 ```python
 from hsvc import HSVCPipeline, HSVCStreamer
 
-pipe = HSVCPipeline.from_pretrained("v2", ref_encoder_path="ref_enc.pth")
+pipe = HSVCPipeline.from_pretrained("v4.1", ref_encoder_path="ref_enc.pth")
 pipe.set_oneshot_reference("target_ref.wav", inject_sid=0)  # zero-overhead once injected
 
 # Offline or streaming file conversion using the cached one-shot voice
@@ -165,13 +172,13 @@ pip install -e ".[dev]"     # pytest
 Convert an audio file using the official pretrained model:
 
 ```bash
-hsvc infer --model v3 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
+hsvc infer --model v4.1 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
 ```
 
 To discover the available pretrained speakers:
 
 ```bash
-hsvc infer --model v3 --list-speakers
+hsvc infer --model v4.1 --list-speakers
 ```
 
 ### Python
@@ -179,7 +186,7 @@ hsvc infer --model v3 --list-speakers
 ```python
 from hsvc import HSVCPipeline
 
-pipe = HSVCPipeline.from_pretrained("v3")  # or "v3-fp16" for a smaller checkpoint ("v2" also available)
+pipe = HSVCPipeline.from_pretrained("v4.1")  # or "v4.1-fp16" (legacy "v3" / "v2" also available)
 
 print(pipe.list_speakers()[:10])
 
@@ -313,6 +320,17 @@ The training command automatically:
 
 Additional options include `--fp16-export`, `--sample-rate 40000` for native 40 kHz fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for Applio experiment directories.
 
+### One-click from-scratch pretraining (v4.2)
+
+To train `48000_v4_spec` from scratch with no pretrained weights on a single consumer GPU, run the launcher from inside the repo. It installs the environment, downloads the 756 h corpus and precomputed features, picks the batch size for your VRAM, and resumes automatically if interrupted. On a 12 GB card (RTX 4070) the default is 200k steps at batch size 12.
+
+```bash
+bash scripts/train_v4_2_from_scratch.sh          # Linux
+scripts\train_v4_2_from_scratch.bat              # Windows (double-click works)
+```
+
+The disk requirement is about 210 GiB; pass `--work-dir` to place the data on another drive. The private features dataset needs a Hugging Face read token, set through `HF_TOKEN` or entered at the prompt.
+
 ### Multi-speaker pretraining
 
 Organize the corpus as `<corpus>/<speaker>/*.flac` or `<corpus>/<domain>/<speaker>/*.flac`. Domains whose names start with `singing` are balanced in the singing pool.
@@ -351,7 +369,7 @@ hsvc convert-sr --input my_voice.pth --output my_voice_32k_fp16.pth --target-sr 
 Batch-export multiple sample rates:
 
 ```bash
-hsvc convert-sr --input v3 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
+hsvc convert-sr --input v4.1 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
 ```
 
 Inspect a checkpoint:
@@ -391,19 +409,24 @@ flowchart TD
     D --> K[256-band complex spectral filters]
     H --> K
     A --> K
-    K --> I[Energy-gated iSTFT]
-    I --> O[Converted audio]
+    K --> I[iSTFT]
+    I --> L[Exact-linear soft limiter ±0.85 + silence gate]
+    L --> O[Converted audio]
 ```
 
-The generator uses two harmonic excitation channels (aligned and seven-class phase-scattered), three noise channels, and learned complex filters on a **256-band Slaney Mel grid**. At 48 kHz, synthesis uses a 2048-point FFT, 20 ms Hann window and 5 ms hop. The cepstral phase calculation is expressed as a precomputed matrix projection; learned phase residuals mean the final filter is not constrained to minimum phase.
+The v4.1 generator (`48000_v4_spec`, 21.80M) uses two harmonic excitation channels (aligned and seven-class phase-scattered), three noise channels, and learned complex filters on a **256-band Slaney Mel grid**. At 48 kHz, synthesis uses a 2048-point FFT, 20 ms Hann window and 5 ms hop. The output passes through `soft_headroom_limit`, which is the exact identity below ±0.85 and soft-clips up to ±0.995, instead of the v1–v3 global `tanh`.
 
-The raised-cosine cutoff bounds the partial frequencies at stationary pitch. It does not guarantee globally alias-free synthesis under modulation or the final waveform nonlinearity. The convolutional right context is finite, but window-level GroupNorm and frontend processing prevent interpreting that context as a fixed end-to-end algorithmic delay.
+Training uses a 5.06M 12-head `MultiDomainSANDiscriminator` with five period branches, three compressed-STFT branches, three HF-phase branches, and one 3–24 kHz Hilbert-envelope branch. On top of the multi-scale Mel/STFT losses, it adds `HarmonicPeakValleyLoss`, a cross-speaker `swap_contrast_loss`, `SubbandEnvelopeLoss`, 45 Hz high-pass target alignment, and a hinged ContentVec anchor.
+
+The experimental `48000_v4` config (`LinearFIRVocoder`, 19.51M) replaces STFT filtering with time-varying FIR synthesis and a fused Triton kernel. It has a bounded 53.5 ms generator lookahead but lower noise and reverb robustness; see Section 4 of the report.
+
+The raised-cosine cutoff bounds the partial frequencies at stationary pitch. It does not guarantee globally alias-free synthesis under modulation or the final waveform nonlinearity. The convolutional right context is finite, but `Spec2D`'s window-level GroupNorm and frontend processing prevent interpreting that context as a fixed end-to-end algorithmic delay.
 
 See Figure 1 and Sections 3–4 of the [technical report](paper/HSVC_Technical_Report.pdf) for the full architecture and derivations.
 
 ### Training corpus
 
-The v2 training split contains **729.80 hours** across 566,485 clips and 597 dataset-scoped speaker IDs, with 15 language labels. The manifest includes speech, singing, and a synthetic speech subset. The pretraining recipe uses modality-aware temperature sampling (75% speech / 25% singing, language exponent 0.5), a gradient-reversal content regularizer, cross-speaker swap objectives, and multi-resolution spectral and adversarial losses.
+The training split contains **729.80 hours** across 566,485 clips and 597 dataset-scoped speaker IDs, with 15 language labels. The manifest includes speech, singing, and a synthetic speech subset. The pretraining recipe uses modality-aware temperature sampling (75% speech / 25% singing, language exponent 0.5), a gradient-reversal content regularizer, cross-speaker swap objectives, and multi-resolution spectral and adversarial losses.
 
 See Sections 5 and C of the report for the split construction, source inventory, and provenance limitations.
 
@@ -413,47 +436,39 @@ The following results are reported in the [technical report](paper/HSVC_Technica
 
 ### Model size
 
-| Component | HSVC v2 | RVC v2 (48 kHz) |
-| :--- | ---: | ---: |
-| Generator | 21.33M | 37.64M |
-| Discriminator | 10.99M | 71.41M |
-
-HSVC has approximately 43% fewer generator parameters in this architectural comparison. Parameter count alone does not establish a quality or speed advantage.
-
-### Known-target conversion
-
-| Metric | HSVC v1 / 100k | HSVC v2 / 156k | HSVC v3 (`v3.1-5k`, default) | HSVC v3 Stream (80 ms) |
+| Component | HSVC v4.1 | HSVC v4 (`LinearFIR`) | HSVC v2/v3 | RVC v2 (48 kHz) |
 | :--- | ---: | ---: | ---: | ---: |
-| ContentVec cosine ↑ | 0.847 | **0.865** | 0.854 | 0.850 |
-| Pitch F1 (50 cents) ↑ | **0.806** | 0.780 | 0.797 | 0.803 |
-| Pitch error (cents) ↓ | **12.3** | 15.5 | 13.8 | 13.7 |
-| RMS correlation ↑ | 0.906 | **0.908** | **0.908** | 0.907 |
-| WavLM target cosine ↑ | **0.835** | 0.811 | 0.817 | 0.814 |
-| WavLM identity margin ↑ | **+0.107** | +0.066 | +0.076 | +0.071 |
-| 200 Hz sweep comb (dB) ↓ | 0.88 | 1.41 | **0.41** | 1.08 |
-| Composite VC score ↑ | **70.8** | 70.2 | 70.0 | 69.6 |
+| Generator | 21.80M | 19.51M | 21.33M | 37.64M |
+| Discriminator | **5.06M** | **5.06M** | 10.99M | 71.41M |
 
-The source-held-out development matrix uses 54 speech and singing clips from 22 source speakers, three learned targets, and five acoustic conditions (810 matched rows per system). Why headline composite scores step slightly down across releases (`70.8 → 70.2 → 70.0`) is analyzed in Section 6.3 of the [technical report](paper/HSVC_Technical_Report.pdf):
-- **`v1 → v2/v3`:** `v1` splits capacity across only 145 speakers (104.5 h), memorizing the 3 fixed benchmark targets (`SV +0.107`) while recording the lowest phonetic cosine (`0.847`); expanding `4.1×` to 597 speakers across 15 languages (729.8 h) trades seen-slot memorization for broad multilingual adaptation.
-- **`v2 → v3`:** `v3` (`v3.1-5k`) is statistically tied with `v2` on Wilcoxon Holm-Bonferroni (`p > 0.05`) and beats `v2` on Pitch F1 (`+0.017`, `-1.7c`), Speaker Shift (`+15%`), 200 Hz sweep comb (`0.41 vs 1.41 dB`, `3.4×` cleaner), `unseen_uk` (`+2.4`), `unseen_spanish` (`+1.8`), `mic_bandlimit` (`+1.2`), and clean 30-epoch unseen-speaker fine-tuning (`VCTK p225`: **`74.84 vs 74.07`**, `CV 0.9323 vs 0.9258`, **`1 vs 5` HF clicks**). Its slight headline gap reflects `35%`-weighted ContentVec (`0.854 vs 0.865`) and sensitivity to raw un-denoised `15 dB` pink noise and whispers from studio-cleaned (`45 Hz` HPF + active-RMS) pretraining.
+Parameter count alone does not establish a quality or speed advantage.
 
-### Throughput and streaming
+### `vc-benchmark` leaderboard (selected rows)
 
-Measured on an NVIDIA GeForce RTX 3060 Ti (8 GB):
+| Configuration | VC Score ↑ | W–L | Pitch F1 ↑ | RMS r ↑ | SV Target / Shift ↑ | HF 8–20 kHz (dB) | 80 ms compute / VRAM |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `v1` (100k, 145 spk) | **70.8** ± 1.0 | 21–0 | **0.806** | 0.906 | **0.835 / +0.107** | −22.6 | 9.8 ms / 1670 MB |
+| `v2` (156k) | 70.2 ± 1.0 | 16–0 | 0.780 | **0.908** | 0.811 / +0.066 | −25.2 | 9.9 ms / 1639 MB |
+| `v3` (350k) | 69.5 ± 1.0 | 12–3 | 0.786 | **0.908** | 0.818 / +0.083 | −25.0 | 9.8 ms / 1693 MB |
+| **`v4.1` (15k, default)** | **69.9** ± 1.0 | 15–1 | 0.790 | 0.907 | 0.815 / +0.072 | **−19.9** | 10.2 ms / **1631 MB** |
+| `v4.1` (15k) stream 80 ms | 69.2 ± 1.1 | 9–7 | 0.796 | 0.906 | 0.811 / +0.064 | **−18.3** | 10.2 ms / 979 MB |
+| `v4` (30k, `LinearFIR`) | 67.3 ± 1.1 | 3–16 | 0.757 | 0.848 | 0.807 / +0.041 | −20.7 | 13.4 ms / 3331 MB |
 
-| Protocol | Result |
-| :--- | ---: |
-| v2 full conversion, synthetic 10-second input | 74.95× real time |
-| v2 historical feature-streaming conversion, same throughput probe | 7.04× real time |
-| v2 48 kHz FP32 generator only, pre-extracted speech controls | 169.0× real time |
-| Current 48 kHz feature streamer, 80 ms blocks | 14.61 ms median window-start interval |
-| Current 48 kHz feature streamer, 48-second replay | 0 / 600 intervals over 80 ms |
+The benchmark covers 23 configurations and 18,630 matched rows: 54 clips from 22 held-out source speakers, three learned targets, and five acoustic conditions (clean, quiet, mic bandlimit, 15 dB noise, and room reverb). The v4.1 configuration beats v4 by 4.5–5.6 points under noise and by 3.1–3.6 points under reverb.
 
-The current streamer test includes synthesis, transfers, and overlap assembly but excludes feature extraction and audio-device I/O. At 44.1 kHz, two of 600 intervals exceeded the block period. None of these measurements represents physical microphone-to-speaker latency.
+### Single-speaker fine-tuning (VCTK `p225`)
+
+`v4.1` fine-tuned for **30 epochs** (6 min 10 s on an RTX 3060 Ti) outperforms `v3` fine-tuned for 100 epochs on all three high-pitch singing probes:
+
+| Clip | VC Score (v3 → v4.1) | SV Target (v3 → v4.1) |
+| :--- | ---: | ---: |
+| `High_Pitch.wav` | 73.2 → **73.6** | 0.713 → **0.741** |
+| `m4_soprano` | 65.8 → **68.4** | 0.649 → **0.721** |
+| `ko_falsetto` | 76.4 → **78.5** | 0.753 → **0.814** |
 
 ### Multi-rate synthesis
 
-One 48 kHz checkpoint was evaluated at six output rates with fixed controls from three speech and three singing clips. At 44.1 kHz, native synthesis achieved **0.9919–0.9981 log-spectral correlation** with the corresponding resampled 48 kHz outputs. Results depend on the clip and rate; this is a spectral agreement diagnostic, not a listening test.
+One 48 kHz checkpoint can be adapted to 32, 40, and 44.1 kHz without retraining. Across six held-out clips, output level drift stays within ±0.033 dB and sub-Nyquist log-PSD correlation is 0.979–0.998 against resampled 48 kHz output. This is a spectral agreement diagnostic, not a listening test.
 
 ### Reproducibility
 
@@ -466,12 +481,13 @@ python paper/dsp_validation.py
 python paper/engineering_checks.py
 ```
 
-See Appendix J for GPU replay options, software revisions, and the inputs needed to reproduce specific experiments. Historical waveform reruns require original data and software revisions that are not fully recorded.
+The 23-configuration leaderboard reproduces with `vc-bench-eval` from [IAHispano/vc-benchmark](https://github.com/IAHispano/vc-benchmark). See Appendix C of the report for commands, JSON logs, and SHA-256 digests. Historical waveform reruns require original data and software revisions that are not fully recorded.
 
 ## Limitations and responsible use
 
-- The released v2 checkpoint converts to learned target speaker slots. Unseen-target enrollment remains experimental; it is not an established zero-shot capability.
-- The current report does not establish listener preference or matched external conversion superiority for the 156k checkpoint. Reverberation remains a significant challenge.
+- The released v4.1 checkpoint converts to learned target speaker slots. Unseen-target enrollment remains experimental; it is not an established zero-shot capability.
+- External baselines under matched conditions, single-component ablations, and blinded listening tests are still open (see [`paper/RESEARCH_ROADMAP.md`](paper/RESEARCH_ROADMAP.md)). Reverberation remains the hardest condition.
+- `Spec2D` uses window-level 2D GroupNorm, so v4.1 is chunk-streamable but not strictly causal.
 - Multi-rate fixed-control tests and feature-streaming timing do not establish perceptual equivalence or device-to-device latency.
 - Obtain explicit consent from target speakers for training, conversion, and distribution. Do not use the project for impersonation or fraud.
 - The MIT source license does not establish clearance of all training-audio rights or checkpoint redistribution terms. The report documents an open provenance and rights audit.
@@ -484,8 +500,7 @@ If you use HSVC in your research, please cite the technical report:
 
 ```bibtex
 @misc{aznar2026hsvc,
-  title={{HSVC}: Harmonic--Spectral Voice Conversion.
-         Closed-Form Harmonic Excitation and Multi-Rate Synthesis from a Single {48 kHz} Checkpoint},
+  title={{HSVC}: Harmonic--Spectral Voice Conversion},
   author={Aznar, Pascal},
   year={2026},
   howpublished={AI Hispano Technical Report, \url{https://github.com/IAHispano/HSVC}}
@@ -499,7 +514,8 @@ If you use HSVC in your research, please cite the technical report:
 ## Related projects
 
 - [**Applio**](https://github.com/IAHispano/Applio) — web-based and real-time voice conversion studio integrating HSVC alongside RVC v2.
-- [**VC Benchmark**](https://github.com/IAHispano/Applio/tree/ce22254e766227973e0012551dcac4d69663905a/tests/benchmark) — objective voice conversion evaluation and reporting harness.
+- [**vc-benchmark**](https://github.com/IAHispano/vc-benchmark) — reproducible voice conversion evaluation suite.
+- [**HSVocoder**](https://github.com/IAHispano/HSVocoder) — standalone mel / mel+F0 neural vocoder.
 
 ## License
 
