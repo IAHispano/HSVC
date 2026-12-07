@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
-[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M)
 [![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](paper/HSVC_Technical_Report.pdf)
 
 **A harmonic-spectral architecture for speech and singing voice conversion, with native 48 kHz synthesis, multi-rate checkpoint adaptation, and windowed feature streaming.**
@@ -11,7 +11,7 @@ Developed by [IA Hispano](https://github.com/IAHispano) for [Applio](https://git
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
+[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
 ## At a glance
 
@@ -201,7 +201,7 @@ The examples above convert to an existing pretrained speaker. For a custom targe
 The same 48 kHz checkpoint can be adapted to a different supported sample rate without retraining:
 
 ```python
-pipe_32k = HSVCPipeline.from_pretrained("v3-fp16", target_sr=32000)
+pipe_32k = HSVCPipeline.from_pretrained("v4.1-fp16", target_sr=32000)
 pipe_32k.convert_file("input.wav", "output_32k.wav", speaker_id="exp_ex01")
 ```
 
@@ -213,22 +213,25 @@ hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
 
 ## Pretrained models
 
-The default [HSVC-Base-48k_v3_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M) release (and legacy [HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) archive) are hosted on Hugging Face.
+The default [HSVC-Base-48k_v4.1_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M) release (alongside legacy [HSVC-Base-48k_v3_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M) and [HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) archives) is hosted on Hugging Face.
 
 | Model alias | Component | File | Size |
 | :--- | :--- | :--- | ---: |
-| `v3` *(default)* | FP32 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M.pth` | 85.4 MB |
-| `v3-fp16` | FP16 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M_fp16.pth` | 42.8 MB |
-| `v3-disc` | Swap-hardened discriminator | `HSVC-Base-48k_v3_21M_d.pth` | 44.0 MB |
-| `v2` *(legacy)* | FP32 generator (`156k`) | `HSVC-Base-48k_v2_21M.pth` | 85.4 MB |
-| `v2-fp16` | FP16 generator (`156k`) | `HSVC-Base-48k_v2_21M_fp16.pth` | 42.8 MB |
-| `v2-disc` | Discriminator (`156k`) | `HSVC-Base-48k_v2_21M_d.pth` | 44.0 MB |
+| `v4.1` *(default)* | FP32 generator (`48000_v4_spec`, 15k peak) | `HSVC-Base-48k_v4.1_21M.pth` | 83.2 MiB |
+| `v4.1-fp16` | FP16 generator (`48000_v4_spec`, 15k peak) | `HSVC-Base-48k_v4.1_21M_fp16.pth` | 41.7 MiB |
+| `v4.1-disc` | 12-head `MultiDomainSANDiscriminator` | `HSVC-Base-48k_v4.1_21M_d.pth` | 19.4 MiB |
+| `v3` *(legacy)* | FP32 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M.pth` | 81.5 MiB |
+| `v3-fp16` | FP16 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M_fp16.pth` | 40.8 MiB |
+| `v3-disc` | Swap-hardened `DualDomainDiscriminator` | `HSVC-Base-48k_v3_21M_d.pth` | 42.0 MiB |
+| `v2` *(legacy)* | FP32 generator (`156k`) | `HSVC-Base-48k_v2_21M.pth` | 81.5 MiB |
+| `v2-fp16` | FP16 generator (`156k`) | `HSVC-Base-48k_v2_21M_fp16.pth` | 40.8 MiB |
+| `v2-disc` | Discriminator (`156k`) | `HSVC-Base-48k_v2_21M_d.pth` | 42.0 MiB |
 
-Use `v3` or `v3-fp16` for inference (best pitch tracking, `0.41 dB` sweep comb, stronger speaker shift, and cleaner single-speaker fine-tuning). Legacy `v2` remains available for raw un-denoised noisy or whispered inputs.
+Use `v4.1` or `v4.1-fp16` for inference and fine-tuning (`69.9 ± 1.0` VC Score, `+5.1 dB` richer 8–20 kHz harmonic extension over `v3`, exact linear soft limiter below `±0.85`, `54%` smaller 12-head SAN discriminator, and faster 30-epoch single-speaker convergence). Legacy `v3` and `v2` remain available via explicit aliases.
 
 ```bash
-hsvc download --all  # v3 generator, RMVPE, and ContentVec
-hsvc download --model v3 v3-fp16 v3-disc
+hsvc download --all  # v4.1 generator, RMVPE, and ContentVec
+hsvc download --model v4.1 v4.1-fp16 v4.1-disc
 ```
 
 <details>
@@ -236,6 +239,9 @@ hsvc download --model v3 v3-fp16 v3-disc
 
 | Model alias | SHA-256 |
 | :--- | :--- |
+| `v4.1` | `55c4b44d165310a2530fea68bc18a07c6c7cb82db2f709afb9a12405b0c3cc94` |
+| `v4.1-fp16` | `acc437c8e4cb065f546d1428e0174ab270f2122f28c4239ce188ce503b81c9ce` |
+| `v4.1-disc` | `ce702d965d3885d99aa2acfe27c0d5ae7261af18ee792b69f7367d360fe559d1` |
 | `v3` | `e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327` |
 | `v3-fp16` | `a913e645fa1ce7f146cdbca5eca4dc35464bdc2e6de1cb8368de53e40dc0e0c7` |
 | `v3-disc` | `85ab8d911fe2068c89b344242fc970687dd6b77dd562ffb87a0afdd2780067e6` |
@@ -301,7 +307,7 @@ hsvc train \
 The training command automatically:
 
 1. Builds a manifest and extracts sharded int8+scale ContentVec and RMVPE features into `logs/my_voice/prepared/`.
-2. Downloads and verifies the pretrained generator (`v3`) and DualDomainDiscriminator (`v3-disc`).
+2. Downloads and verifies the pretrained generator (`v4.1`) and 12-head `MultiDomainSANDiscriminator` (`v4.1-disc`).
 3. Freezes the content bottleneck trained with gradient reversal (GRL) while fine-tuning timbre and backbone.
 4. Exports the resulting checkpoint to `logs/my_voice/my_voice.pth`.
 

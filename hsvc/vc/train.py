@@ -508,9 +508,9 @@ def train_hsvc(
     exp_dir: str = "",
     manifest_path: str = "",
     feat_dir: str = "",
-    config_path: str = "48000_base",
-    base_package: str = "v3",
-    base_discriminator: str = "v3-disc",
+    config_path: str = "48000_v4_spec",
+    base_package: str = "v4.1",
+    base_discriminator: str = "v4.1-disc",
     epochs: int = 0,
     steps: int = 800,
     save_every_epoch: int = 10,
@@ -1490,9 +1490,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--manifest", default="")
     p.add_argument("--feat-dir", default="")
     p.add_argument("--output-dir", default="")
-    p.add_argument("--config", default="48000_base", help="Bundled config name (48000_base, 48000) or JSON path")
-    p.add_argument("--base-package", default="v3", help="Pretrained variant ('v3', 'v2') or local .pth path ('' with --from-scratch)")
-    p.add_argument("--base-discriminator", default="v3-disc", help="Pretrained discriminator ('v3-disc', 'v2-disc') or local _d.pth path")
+    p.add_argument("--config", default="48000_v4_spec", help="Bundled config name (48000_v4_spec, 48000_v4, 48000_base, 48000) or JSON path")
+    p.add_argument("--base-package", default="v4.1", help="Pretrained variant ('v4.1', 'v3', 'v2') or local .pth path ('' with --from-scratch)")
+    p.add_argument("--base-discriminator", default="v4.1-disc", help="Pretrained discriminator ('v4.1-disc', 'v3-disc', 'v2-disc') or local _d.pth path")
     p.add_argument("--from-scratch", action="store_true", help="Train from scratch instead of fine-tuning from pretrained base")
     p.add_argument("--epochs", type=int, default=0)
     p.add_argument("--steps", type=int, default=800)

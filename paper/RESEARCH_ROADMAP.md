@@ -80,12 +80,12 @@ Tracked checklist for bringing `HSVC_Technical_Report.pdf` to full publication r
 
 ---
 
-## P4 — Publication & Open Release (1/7)
+## P4 — Publication & Open Release (2/7)
 
 - [x] **Update technical report & figures with complete `v4 (10k–40k)` vs `v4.1 (5k–20k)` + `p225` fine-tuning results** (`HSVC_Technical_Report.pdf`, `fig_v4_diagnostics.pdf`, `fig_v4_benchmark_robustness.pdf`, `v4_path_a_vs_rc1_benchmark.json`, `v4_p225_finetune_ab.json`, SHA-256 hashes).
+- [x] **Publicly release `HSVC-Base-48k v4.1 (15k)` default weights on Hugging Face with complete SHA-256 hashes** (`IAHispano/HSVC-Base-48k_v4.1_21M` + mirrored to `IAHispano/Applio/Resources/hsvc/`, set as default in `HSVC` and `Applio`).
 - [ ] **Verify bibliography & expand related work** (differentiable TV-FIR, glottal modeling, Gabor synthesis, phase-aware vocoding; check all DOIs/authors/years).
 - [ ] **Complete dataset-by-dataset licensing audit & model card** (exact versions, licenses, permitted uses including synthetic Vietnamese TTS; consider clean commercial-license pretrained checkpoint).
-- [ ] **Publicly release final `HSVC-Base-48k v4.1 (15k)` weights on Hugging Face with complete SHA-256 hashes & tagged repository snapshot** (pinned dependency lockfile / Docker container, dataset split manifests, configs, seeds).
 - [ ] **Publish raw `vc-benchmark` JSON/CSV results & statistical analysis scripts**.
 - [ ] **Create a public interactive audio demonstration page** (speech, singing, multilingual, pitch shifts, noisy/reverb, streaming, and explicit failure cases).
 - [ ] **Submit finalized manuscript to arXiv** once external baselines, ablations, causal `Spec2D`, and human listening tests are complete (and evaluate splitting standalone `HSVocoder` / `HSTTS` / `vc-benchmark` papers).

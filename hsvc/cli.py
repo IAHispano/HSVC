@@ -198,7 +198,7 @@ def _cmd_download(args: argparse.Namespace) -> None:
         load_embedder(emb, cache_dir=args.cache_dir)
         print(f"[HSVC] Embedder ({emb}) cached and verified.")
     if not (args.model or args.rmvpe or args.embedder or args.all):
-        p = download_pretrained("v3", cache_dir=args.cache_dir, force=args.force)
+        p = download_pretrained("v4.1", cache_dir=args.cache_dir, force=args.force)
         print(f"[HSVC] Pretrained (v3) -> {p}")
 
 
@@ -236,7 +236,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # infer
     p_inf = sub.add_parser("infer", help="Convert an audio file or directory of files.")
-    p_inf.add_argument("--model", default="v3", help="Local .pth path or pretrained variant ('v3', 'v3-fp16', 'v2', 'v2-fp16').")
+    p_inf.add_argument("--model", default="v4.1", help="Local .pth path or pretrained variant ('v4.1', 'v4.1-fp16', 'v3', 'v3-fp16', 'v2', 'v2-fp16').")
     p_inf.add_argument("--input", "-i", default="", help="Input audio file or directory.")
     p_inf.add_argument("--output", "-o", default="", help="Output WAV file or directory.")
     p_inf.add_argument("--speaker", "-s", default="0", help="Target speaker ID or speaker name.")
@@ -329,17 +329,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     # download
     p_dl = sub.add_parser("download", help="Download and verify official HSVC weights, RMVPE, and embedders.")
-    p_dl.add_argument("--model", nargs="*", default=None, help="Pretrained variants: v3, v3-fp16, v3-disc, v2, v2-fp16, v2-disc.")
+    p_dl.add_argument("--model", nargs="*", default=None, help="Pretrained variants: v4.1, v4.1-fp16, v4.1-disc, v3, v3-fp16, v3-disc, v2, v2-fp16, v2-disc.")
     p_dl.add_argument("--rmvpe", action="store_true", help="Download RMVPE pitch predictor.")
     p_dl.add_argument("--embedder", default="", help="Download embedder (e.g. contentvec).")
-    p_dl.add_argument("--all", action="store_true", help="Download v3 generator + RMVPE + ContentVec.")
+    p_dl.add_argument("--all", action="store_true", help="Download v4.1 generator + RMVPE + ContentVec.")
     p_dl.add_argument("--force", action="store_true", help="Re-download even if already cached.")
     p_dl.add_argument("--cache-dir", default=None)
     p_dl.set_defaults(func=_cmd_download)
 
     # info
     p_info = sub.add_parser("info", help="Inspect an HSVC .pth checkpoint.")
-    p_info.add_argument("checkpoint", help="Local .pth path or pretrained variant ('v3', 'v3-fp16', 'v2', 'v2-fp16').")
+    p_info.add_argument("checkpoint", help="Local .pth path or pretrained variant ('v4.1', 'v4.1-fp16', 'v3', 'v3-fp16', 'v2', 'v2-fp16').")
     p_info.add_argument("--json", action="store_true", help="Output raw JSON.")
     p_info.add_argument("--cache-dir", default=None)
     p_info.set_defaults(func=_cmd_info)
@@ -392,7 +392,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = build_parser()
     args = parser.parse_args(raw_argv)
     if args.command == "download" and args.all and not args.model:
-        args.model = ["v3"]
+        args.model = ["v4.1"]
     args.func(args)
 
 

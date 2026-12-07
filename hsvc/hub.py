@@ -11,7 +11,8 @@ import tempfile
 from typing import Dict, Optional, Tuple
 import urllib.request
 
-DEFAULT_HSVC_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M/resolve/main"
+DEFAULT_HSVC_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M/resolve/main"
+HSVC_V3_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M/resolve/main"
 HSVC_V2_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M/resolve/main"
 DEFAULT_APPLIO_RESOURCES = "https://huggingface.co/IAHispano/Applio/resolve/main/Resources"
 BASE_TTS_FILENAME = "hstts-v3-base.pth"
@@ -22,19 +23,34 @@ BASE_TTS_URL = (
 BASE_TTS_SHA256 = "e2da722a1eea1021c52f915c4a449a74be48b0556a2ded8e691b7f9b70028ba9"
 
 PRETRAINED_MODELS: Dict[str, Tuple[str, str, str]] = {
+    "v4.1": (
+        "HSVC-Base-48k_v4.1_21M.pth",
+        f"{DEFAULT_HSVC_REPO}/HSVC-Base-48k_v4.1_21M.pth",
+        "55c4b44d165310a2530fea68bc18a07c6c7cb82db2f709afb9a12405b0c3cc94",
+    ),
+    "v4.1-fp16": (
+        "HSVC-Base-48k_v4.1_21M_fp16.pth",
+        f"{DEFAULT_HSVC_REPO}/HSVC-Base-48k_v4.1_21M_fp16.pth",
+        "acc437c8e4cb065f546d1428e0174ab270f2122f28c4239ce188ce503b81c9ce",
+    ),
+    "v4.1-disc": (
+        "HSVC-Base-48k_v4.1_21M_d.pth",
+        f"{DEFAULT_HSVC_REPO}/HSVC-Base-48k_v4.1_21M_d.pth",
+        "ce702d965d3885d99aa2acfe27c0d5ae7261af18ee792b69f7367d360fe559d1",
+    ),
     "v3": (
         "HSVC-Base-48k_v3_21M.pth",
-        f"{DEFAULT_HSVC_REPO}/HSVC-Base-48k_v3_21M.pth",
+        f"{HSVC_V3_REPO}/HSVC-Base-48k_v3_21M.pth",
         "e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327",
     ),
     "v3-fp16": (
         "HSVC-Base-48k_v3_21M_fp16.pth",
-        f"{DEFAULT_HSVC_REPO}/HSVC-Base-48k_v3_21M_fp16.pth",
+        f"{HSVC_V3_REPO}/HSVC-Base-48k_v3_21M_fp16.pth",
         "a913e645fa1ce7f146cdbca5eca4dc35464bdc2e6de1cb8368de53e40dc0e0c7",
     ),
     "v3-disc": (
         "HSVC-Base-48k_v3_21M_d.pth",
-        f"{DEFAULT_HSVC_REPO}/HSVC-Base-48k_v3_21M_d.pth",
+        f"{HSVC_V3_REPO}/HSVC-Base-48k_v3_21M_d.pth",
         "85ab8d911fe2068c89b344242fc970687dd6b77dd562ffb87a0afdd2780067e6",
     ),
     "v2": (
@@ -54,14 +70,17 @@ PRETRAINED_MODELS: Dict[str, Tuple[str, str, str]] = {
     ),
 }
 PRETRAINED_ALIASES = {
-    "default": "v3",
-    "latest": "v3",
-    "hsvc_base_48k": "v3",
-    "hsvc-base-48k": "v3",
-    "hsvc_base_48k_fp16": "v3-fp16",
-    "hsvc_base_48k_d": "v3-disc",
-    "fp16": "v3-fp16",
-    "disc": "v3-disc",
+    "default": "v4.1",
+    "latest": "v4.1",
+    "v4_1": "v4.1",
+    "v4_1-fp16": "v4.1-fp16",
+    "v4_1-disc": "v4.1-disc",
+    "hsvc_base_48k": "v4.1",
+    "hsvc-base-48k": "v4.1",
+    "hsvc_base_48k_fp16": "v4.1-fp16",
+    "hsvc_base_48k_d": "v4.1-disc",
+    "fp16": "v4.1-fp16",
+    "disc": "v4.1-disc",
 }
 
 EMBEDDER_SUBDIRS: Dict[str, str] = {
@@ -85,15 +104,15 @@ def get_cache_dir(cache_dir: Optional[str] = None) -> Path:
     return p
 
 
-def get_config_path(name: str = "48000_base") -> str:
-    """Resolve a bundled HSVC config JSON (e.g. ``'48000_base'``, ``'48000_v4'``, or ``'48000'``) or an explicit path."""
+def get_config_path(name: str = "48000_v4_spec") -> str:
+    """Resolve a bundled HSVC config JSON (e.g. ``'48000_v4_spec'``, ``'48000_v4'``, ``'48000_base'``, or ``'48000'``) or an explicit path."""
     if os.path.isfile(name):
         return name
     stem = name[:-5] if name.endswith(".json") else name
     candidate = Path(__file__).resolve().parent / "configs" / f"{stem}.json"
     if not candidate.is_file():
         raise FileNotFoundError(
-            f"Unknown HSVC config '{name}'. Expected a path or one of: 48000_base, 48000_v4, 48000"
+            f"Unknown HSVC config '{name}'. Expected a path or one of: 48000_v4_spec, 48000_v4, 48000_base, 48000"
         )
     return str(candidate)
 
@@ -134,15 +153,15 @@ def download_file(url: str, dest: Path, sha256: Optional[str] = None, force: boo
 
 
 def download_pretrained(
-    variant: str = "v3",
+    variant: str = "v4.1",
     cache_dir: Optional[str] = None,
     force: bool = False,
 ) -> str:
     """Download and cache an official HSVC pretrained checkpoint.
 
     Args:
-        variant: ``"v3"`` (default FP32 generator, 81.5 MB), ``"v3-fp16"`` (FP16 generator, 40.8 MB),
-            ``"v3-disc"`` (DualDomainDiscriminator, 42.0 MB), or legacy ``"v2"`` / ``"v2-fp16"`` / ``"v2-disc"``.
+        variant: ``"v4.1"`` (default FP32 generator, 83.2 MiB), ``"v4.1-fp16"`` (FP16 generator, 41.7 MiB),
+            ``"v4.1-disc"`` (12-head MultiDomainSANDiscriminator, 19.4 MiB), or legacy ``"v3"`` / ``"v2"`` variants.
     """
     key = PRETRAINED_ALIASES.get(variant.lower(), variant.lower())
     if key not in PRETRAINED_MODELS:
