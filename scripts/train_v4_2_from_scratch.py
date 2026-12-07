@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""One-click from-scratch pretraining launcher for HSVC-Base-48k v4.1 (48000_v4_spec).
+"""One-click from-scratch pretraining launcher for HSVC-Base-48k v4.2 (48000_v4_spec).
 
 Designed for single-GPU consumer cards (tuned for NVIDIA RTX 4070 12 GB, BF16) on
-Linux or Windows. Run directly from inside the HSVC repository:
+Linux or Windows. For automatic environment setup on Linux, run the companion script:
 
-    python scripts/train_v4_1_from_scratch.py
+    bash scripts/train_v4_2_from_scratch.sh
+
+Or run directly in an existing CUDA PyTorch environment:
+
+    python scripts/train_v4_2_from_scratch.py
 
 What it does automatically (100% resumable if interrupted or rebooted):
   1. Verifies Python, CUDA GPU, and installs any missing lightweight runtime packages.
@@ -14,7 +18,7 @@ What it does automatically (100% resumable if interrupted or rebooted):
      (`IAHispano/hsvc-48k-flac-756h`) with zero duplicate .tar storage on disk.
   4. Downloads, SHA-256 verifies, and extracts all precomputed .npz features and
      manifest from `IAHispano/hsvc-48k-flac-756h-features` (566,463 clips, 597 speakers).
-  5. Launches full from-scratch training of HSVC-v4.1 (`48000_v4_spec`: Spec2D +
+  5. Launches full from-scratch training of HSVC-v4.2 (`48000_v4_spec`: Spec2D +
      soft_headroom_limit + 12-head MultiDomainSANDiscriminator + HarmonicPeakValley +
      swap_contrast + SubbandEnvelope + 45 Hz HPF + ContentVec anchor) with NO
      pretrained generator or discriminator weights, saving milestones every 10k steps
@@ -93,9 +97,8 @@ def ensure_dependencies(auto_install: bool = True, dry_run: bool = False) -> Non
     if importlib.util.find_spec("torch") is None:
         raise RuntimeError(
             "PyTorch is not installed in this Python environment.\n"
-            "Install CUDA PyTorch first (for RTX 4070 / CUDA 12.8):\n"
-            "  pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128\n"
-            "Then re-run: python scripts/train_v4_1_from_scratch.py"
+            "Run `bash scripts/train_v4_2_from_scratch.sh` to auto-install the full env, or install CUDA PyTorch:\n"
+            "  pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu128"
         )
 
     missing = [pip_spec for mod, pip_spec in REQUIRED_PACKAGES if importlib.util.find_spec(mod) is None]
@@ -105,7 +108,7 @@ def ensure_dependencies(auto_install: bool = True, dry_run: bool = False) -> Non
         log(f"[dry-run] Would auto-install missing packages on real run: {', '.join(missing)}")
         return
     if not auto_install:
-        raise RuntimeError(f"Missing required packages: {', '.join(missing)}. Install with pip and retry.")
+        raise RuntimeError(f"Missing required packages: {', '.join(missing)}. Install with pip/uv and retry.")
     log(f"Installing missing Python packages: {', '.join(missing)}")
     if importlib.util.find_spec("pip") is not None:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", *missing], check=True)
@@ -118,19 +121,30 @@ def ensure_dependencies(auto_install: bool = True, dry_run: bool = False) -> Non
 
 
 def detect_gpu_profile() -> Tuple[str, float, int, float, float, int]:
-    """Return (gpu_name, vram_gib, batch_size, lr_g, lr_d, num_workers)."""
-    import torch
+    """Return (gpu_name, vram_gib, batch_size, lr_g, lr_d, num_workers).
 
-    if not torch.cuda.is_available():
+    Probes CUDA inside a short-lived subprocess so the parent launcher process
+    never creates a CUDA context (saving ~400-600 MiB of VRAM for training).
+    """
+    probe_code = (
+        "import json, torch; "
+        "assert torch.cuda.is_available(), 'CUDA unavailable'; "
+        "p = torch.cuda.get_device_properties(0); "
+        "print(json.dumps({'name': p.name, 'vram_gib': p.total_memory / (1024**3), "
+        "'bf16': bool(torch.cuda.is_bf16_supported())}))"
+    )
+    try:
+        raw = subprocess.check_output([sys.executable, "-c", probe_code], text=True).strip()
+        info = json.loads(raw.splitlines()[-1])
+    except Exception as exc:
         raise RuntimeError(
             "CUDA GPU not detected by PyTorch (`torch.cuda.is_available() == False`).\n"
-            "Make sure NVIDIA drivers and CUDA-enabled PyTorch are installed."
-        )
+            f"Make sure NVIDIA drivers and CUDA-enabled PyTorch are installed. ({exc})"
+        ) from None
 
-    props = torch.cuda.get_device_properties(0)
-    gpu_name = props.name
-    vram_gib = props.total_memory / float(1024**3)
-    bf16_ok = torch.cuda.is_bf16_supported()
+    gpu_name = str(info["name"])
+    vram_gib = float(info["vram_gib"])
+    bf16_ok = bool(info["bf16"])
     log(f"Detected GPU: {gpu_name} ({vram_gib:.1f} GiB VRAM, BF16={'yes' if bf16_ok else 'no'})")
 
     # Safe peak VRAM targets for 48000_v4_spec (~2.2 GiB static + ~0.50 GiB/sample)
@@ -168,7 +182,6 @@ def resolve_hf_token(cli_token: str, cli_token_file: str, features_repo: str) ->
     if not token:
         token = (get_token() or "").strip()
 
-    # Check if the features repo is already accessible (public or with resolved token)
     try:
         HfApi(token=token or None).dataset_info(features_repo)
         return token or None
@@ -210,7 +223,7 @@ def stream_extract_audio_archive(
         return
     target = audio_v1 if name == "v1_wavs.tar" else audio_v2
     url = f"{CORPUS_BASE_URL}/{name}?download=true"
-    headers = {"User-Agent": "hsvc-v4.1-trainer/1.0"}
+    headers = {"User-Agent": "hsvc-v4.2-trainer/1.0"}
     if hf_token:
         headers["Authorization"] = f"Bearer {hf_token}"
 
@@ -254,7 +267,6 @@ def restore_corpus_and_features(
     free_gib = shutil.disk_usage(work_dir).free / float(1024**3)
     pending_archives = [a for a in ALL_ARCHIVES if not (markers / f"tar_{a}.done").exists()]
     if pending_archives and not skip_disk_check:
-        # Full extracted corpus (~148 GiB FLAC) + features (~48 GiB .npz) + checkpoints (~4 GiB)
         needed_gib = 205.0 if len(pending_archives) == len(ALL_ARCHIVES) else 60.0
         if free_gib < needed_gib:
             raise RuntimeError(
@@ -412,7 +424,7 @@ def upload_milestones_to_hf(
                 repo_id=repo_id,
                 repo_type="model",
                 operations=ops,
-                commit_message=f"HSVC-v4.1 from-scratch sync ({step_label})",
+                commit_message=f"HSVC-v4.2 from-scratch sync ({step_label})",
             )
             uploaded_cache.update(sigs)
             log(f"Backed up {len(ops)} file(s) to HF {repo_id} ({step_label}).")
@@ -424,12 +436,12 @@ def upload_milestones_to_hf(
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="One-click from-scratch pretraining for HSVC-Base-48k v4.1 (48000_v4_spec)."
+        description="One-click from-scratch pretraining for HSVC-Base-48k v4.2 (48000_v4_spec)."
     )
     p.add_argument(
         "--work-dir",
         type=Path,
-        default=REPO_ROOT / "runs" / "v4_1_from_scratch",
+        default=REPO_ROOT / "runs" / "v4_2_from_scratch",
         help="SSD directory for corpus audio, extracted features, and checkpoints (~210 GiB required).",
     )
     p.add_argument("--steps", type=int, default=200000, help="Total training steps from scratch (default: 200,000).")
@@ -441,12 +453,12 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--adv-warmup", type=int, default=4000, help="Steps before 12-head SAN adversarial ramp (default: 4,000).")
     p.add_argument("--swap-start", type=int, default=12000, help="Steps before cross-speaker swaps start (default: 12,000).")
     p.add_argument("--save-every", type=int, default=10000, help="Milestone export + resume checkpoint interval (default: 10,000).")
-    p.add_argument("--export-prefix", type=str, default="hsvc_base_48k_v4_1", help="Exported .pth filename prefix.")
+    p.add_argument("--export-prefix", type=str, default="hsvc_base_48k_v4_2", help="Exported .pth filename prefix.")
     p.add_argument("--download-workers", type=int, default=4, help="Parallel streams for dataset download/extraction.")
     p.add_argument("--hf-token", type=str, default="", help="Hugging Face token (or set HF_TOKEN / `hf auth login`).")
     p.add_argument("--hf-token-file", type=str, default="", help="Path to a file containing a Hugging Face token.")
     p.add_argument("--hf-upload-repo", type=str, default="", help="Optional private HF model repo to back up every milestone.")
-    p.add_argument("--no-auto-install", action="store_true", help="Do not pip-install missing helper packages automatically.")
+    p.add_argument("--no-auto-install", action="store_true", help="Do not pip/uv-install missing helper packages automatically.")
     p.add_argument("--skip-disk-check", action="store_true", help="Skip the 205 GiB free-space safety check.")
     p.add_argument("--dry-run", action="store_true", help="Print detected GPU profile and exact training command, then exit.")
     return p.parse_args()
@@ -471,7 +483,7 @@ def main() -> None:
     epochs_equiv = total_crops / 566463.0
 
     log("=" * 72)
-    log("HSVC-Base-48k v4.1 (48000_v4_spec) — FULL FROM-SCRATCH PRETRAINING")
+    log("HSVC-Base-48k v4.2 (48000_v4_spec) — FULL FROM-SCRATCH PRETRAINING")
     log(f"  GPU          : {gpu_name} ({vram_gib:.1f} GiB)")
     log(f"  Mode         : 100% FROM SCRATCH (no pretrained G or D weights)")
     log(f"  Config       : 48000_v4_spec (Spec2D + soft_headroom_limit + 12-head SAN)")
@@ -541,7 +553,7 @@ def main() -> None:
         env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
     cmd = build_train_cmd(manifest_path, feat_dir)
-    log("Launching HSVC-v4.1 from-scratch training...")
+    log("Launching HSVC-v4.2 from-scratch training...")
     log("$ " + " ".join(cmd))
 
     train_log_path = out_dir / "train.log"
