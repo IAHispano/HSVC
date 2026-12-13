@@ -234,12 +234,22 @@ class HSVCPipeline:
         """Blend 50 Hz ContentVec frames with top-k inverse-distance weighted FAISS neighbors."""
         if self.faiss_index is None or self.faiss_feats is None or index_rate <= 0.0:
             return c50
+        k = min(k, self.faiss_index.ntotal)
+        if k <= 0:
+            return c50
+
         npy = np.ascontiguousarray(c50.astype(np.float32))
-        score, ix = self.faiss_index.search(npy, k=min(k, self.faiss_index.ntotal))
-        weight = np.square(1.0 / np.maximum(score, 1e-6))
-        weight /= np.sum(weight, axis=1, keepdims=True)
-        retrieved = np.sum(self.faiss_feats[ix] * np.expand_dims(weight, axis=2), axis=1)
-        return (index_rate * retrieved + (1.0 - index_rate) * npy).astype(np.float32)
+        score, ix = self.faiss_index.search(npy, k=k)
+        # Sparse IVF cells can return padding for some or all neighbors.
+        # Exclude those IDs from the lookup and preserve unmatched frames.
+        valid = (ix >= 0) & (ix < len(self.faiss_feats)) & np.isfinite(score)
+        weight = np.square(1.0 / np.maximum(np.where(valid, score, np.inf), 1e-6))
+        total = weight.sum(axis=1, keepdims=True)
+        weight /= np.where(total > 0, total, 1.0)
+        retrieved = np.sum(self.faiss_feats[np.where(valid, ix, 0)] * weight[:, :, None], axis=1)
+        result = (index_rate * retrieved + (1.0 - index_rate) * npy).astype(np.float32)
+        np.copyto(result, npy, where=total == 0)
+        return result
 
     @torch.inference_mode()
     def extract_features(
