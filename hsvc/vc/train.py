@@ -488,7 +488,9 @@ class CachedHSVCDataset(Dataset):
 @torch.no_grad()
 def update_ema(ema_model: torch.nn.Module, model: torch.nn.Module, decay: float = 0.995) -> None:
     for ep, p in zip(ema_model.parameters(), model.parameters()):
-        ep.data.mul_(decay).add_(p.data, alpha=1.0 - decay)
+        # Interpolate the difference so frozen layers stay bit-identical.
+        # Scaling and adding two equal weights separately introduces drift.
+        ep.lerp_(p, 1.0 - decay)
 
 
 def _resolve_optional_checkpoint(spec: str, cache_dir: Optional[str] = None) -> str:
