@@ -19,10 +19,14 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{array}
-\usepackage{xcolor}
+\usepackage[table]{xcolor}
 \usepackage{float}
 \usepackage{placeins}
 \usepackage{enumitem}
+
+% Subtle horizontal row dividers for tables (clean visual separation per row)
+\newcommand{\rowdiv}{\arrayrulecolor{black!22}\specialrule{0.35pt}{1.4pt}{1.4pt}\arrayrulecolor{black}}
+\newcommand{\rowdivc}[1]{\arrayrulecolor{black!22}\cmidrule{#1}\arrayrulecolor{black}}
 
 % --- Citations & Hyperlinks ---
 \usepackage[numbers,sort&compress]{natbib}
@@ -140,16 +144,27 @@ Modern neural voice conversion spans seven major paradigms. \emph{Transposed-con
 \textbf{System / Family} & \textbf{Paradigm} & \textbf{Synthesis Domain} & \textbf{Explicit $f_0$} & \textbf{Streaming / Decoder Size} & \textbf{Native Rate} \\
 \midrule
 RVC v2~\citep{rvc,wang2019nsf} & Source-filter GAN & ConvTranspose1d ($\tanh$) & Yes (RMVPE) & Offline / chunked (55.2\,M) & Fixed 48\,kHz \\
+\rowdiv
 FreeVC-24~\citep{li2023freevc} / FreeSVC~\citep{ferreira2025freesvc} & VITS + WavLM / SPIN & ConvTranspose1d ($\tanh$) & FreeSVC only & Offline ($\sim$39--40\,M + SSL) & Fixed 24\,kHz \\
+\rowdiv
 OpenVoice v2~\citep{qin2023openvoice} & Normalizing Flow & ConvTranspose1d ($\tanh$) & No & Offline (32.8\,M) & Fixed 22.05\,kHz \\
+\rowdiv
 HierSpeech++~\citep{lee2025hierspeechpp} & Hierarchical VAE + SR & 16\,kHz VAE + 0.13\,M SR & Yes (YAAPT) & Offline (97.2\,M + MMS) & 16$\to$48\,kHz SR \\
+\rowdiv
 kNN-VC~\citep{baas2023knnvc} / LinearVC~\citep{kamper2025linearvc} & Non-param.\ / Linear SSL & HiFi-GAN ($\tanh$) & No & Offline (16.5\,M + WavLM) & Fixed 16\,kHz \\
+\rowdiv
 vec2wav 2.0~\citep{guo2025vec2wav2} & Prompted Discrete Voc. & Conformer + BigVGAN & No & Offline 1-pass (40.3\,M) & Fixed 24\,kHz \\
+\rowdiv
 FACodec v2~\citep{ju2024naturalspeech3} & Factorized Codec (6 VQ) & Conv Codec Decoder & Prosody VQ & Offline 1-pass (105.5\,M) & Fixed 16\,kHz \\
+\rowdiv
 Chatterbox~\citep{chatterbox2025} & S3Tokens + CFM & 10-step CFM + HiFT & No & Chunked CFM (133.4\,M) & Fixed 24\,kHz \\
+\rowdiv
 Seed-VC~\citep{liu2024seedvc} / YingMusic-SVC~\citep{chen2025yingmusicsvc} & Flow DiT (+Flow-GRPO) & 25-step DiT + BigVGAN & Singing var. & Offline (215--319\,M) & 22.05 / 44.1\,kHz \\
+\rowdiv
 ShiroRVC~\citep{shirorvc2026} & Rectified Flow & 8-step Flow + iSTFT/GAN & Yes (RMVPE) & Offline (68.9--86.9\,M) & Fixed 44.1\,kHz \\
+\rowdiv
 MeanVC2~\citep{ma2026meanvc2} & 1-NFE Causal MeanFlow & 1--3 step DiT + Vocos & No & Causal 40+40\,ms (26.0\,M) & Fixed 16\,kHz \\
+\midrule
 \textbf{HSVC (Proposed)} & \textbf{Causal Spec2D+SAN} & \textbf{200\,Hz Causal iSTFT} & \textbf{Yes (Hybrid)} & \textbf{Bounded 30\,ms (21.8\,M)} & \textbf{Native 16--48\,kHz} \\
 \bottomrule
 \end{tabular}
@@ -228,9 +243,13 @@ Controlled multi-speaker benchmarking (\Cref{sec:vc-bench-results}) yielded a cl
 \textbf{System} & \textbf{Generator} & \textbf{Discriminator} & \textbf{Total G+D} & \textbf{Offline Speed} & \textbf{80\,ms Stream} & \textbf{Offline / Stream VRAM} \\
 \midrule
 RVC v2 (HiFi-GAN)~\citep{rvc} & 37.64\,M (55.2\,M deploy) & 71.41\,M & 109.05\,M & $10.3\times$\,RT & N/A & 1,838\,MB / N/A \\
+\rowdiv
 ShiroRVC (Flow + Nagi2)~\citep{shirorvc2026} & 86.90\,M (65.3+21.6) & --- & --- & $26.7\times$\,RT & N/A & 1,956\,MB / N/A \\
+\rowdiv
 ShiroRVC (Flow + ChouwaGAN) & 68.89\,M (65.3+3.6) & --- & --- & $34.8\times$\,RT & N/A & 1,903\,MB / N/A \\
+\rowdiv
 HSVC-FIR (Time-Domain alternative) & 19.51\,M & 5.06\,M & 24.57\,M & $57.5\times$\,RT & 13.6\,ms & 3,308\,MB / 970\,MB \\
+\midrule
 \textbf{HSVC (Proposed \texttt{Spec2D}+SAN)} & \textbf{21.80\,M} & \textbf{5.06\,M} & \textbf{26.86\,M} & $\mathbf{81.8\times}$\textbf{\,RT} & \textbf{10.1\,ms} & \textbf{1,631\,MB / 979\,MB} \\
 \bottomrule
 \end{tabular}%
@@ -300,10 +319,13 @@ All local evaluations and single-speaker fine-tuning run on a single NVIDIA GeFo
 \textbf{Architectural Variant} & \textbf{VC $\uparrow$ (95\% CI)} & \textbf{W--L} & \textbf{Clean} & \textbf{Noise15} & \textbf{Reverb} & \textbf{Pitch F1 $\uparrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{SV Tgt / Shift $\uparrow$} & \textbf{HF 8--20k} & \textbf{80ms / VRAM} \\
 \midrule
 HSVC-Legacy (LS-GAN + $\tanh$, 597 spk) & 69.5 $\pm$ 1.0 & 12--3 & 78.4 & 66.1 & 52.6 & 0.786 & \textbf{0.908} & \textbf{0.818 / +0.083} & $-25.0$ & \textbf{9.8\,ms} / 1693\,MB \\
+\rowdiv
 HSVC-FIR (Time-Domain + SAN, 30k) & 67.3 $\pm$ 1.1 & 3--16 & 76.6 & 62.1 & 49.5 & 0.757 & 0.848 & 0.807 / +0.041 & $-20.7$ & 13.4\,ms / 3331\,MB \\
+\rowdiv
 HSVC-FIR (Time-Domain + SAN, 40k) & 66.7 $\pm$ 1.0 & 2--17 & 76.1 & 61.0 & 49.0 & 0.743 & 0.850 & 0.809 / +0.050 & $-20.9$ & 13.6\,ms / 3308\,MB \\
 \midrule
 \textbf{HSVC (Proposed \texttt{Spec2D}+SAN)} & \textbf{69.9} $\pm$ 1.0 & \textbf{15--1} & \textbf{78.8} & \textbf{66.6} & \textbf{52.6} & 0.790 & 0.907 & 0.815 / +0.072 & $-19.9$ & 10.2\,ms / \textbf{1631\,MB} \\
+\rowdiv
 \textbf{HSVC (Proposed, 80\,ms Stream)} & 69.2 $\pm$ 1.1 & 9--7 & 78.5 & 66.2 & 50.3 & \textbf{0.796} & 0.906 & 0.811 / +0.064 & $\mathbf{-18.3}$ & 10.2\,ms / \textbf{979\,MB} \\
 \bottomrule
 \end{tabular}%
@@ -333,15 +355,21 @@ To benchmark HSVC directly against Applio's incumbent 48\,kHz RVC v2 (HiFi-GAN, 
 \textbf{Cohort} & \textbf{System} & \textbf{WER $\downarrow$} & \textbf{CER $\downarrow$} & \textbf{WavLM $\uparrow$} & \textbf{WeSpk $\uparrow$} & \textbf{Pitch F1 $\uparrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{LUFS (mean $\pm$ sd)} & \textbf{Miss Int.\ $\downarrow$} \\
 \midrule
 \multirow{3}{*}{\textbf{EN (384)}} & RVC v2 (200e, 44\,m) & 9.70\% & 3.48\% & \textbf{0.920} & \textbf{0.731} & 0.779 & \textbf{0.931} & $-21.3 \pm \mathbf{1.0}$ & 1.18\% \\
+\rowdivc{2-10}
  & HSVC Anchored FT (200e) & \textbf{8.77\%} & \textbf{3.23\%} & 0.888 & 0.579 & 0.818 & 0.924 & $-20.4 \pm 2.6$ & \textbf{0.70\%} \\
+\rowdivc{2-10}
  & \textbf{HSVC Domain-Inv.\ FT (100e, 13\,m)} & 9.16\% & 3.63\% & 0.901 & 0.669 & \textbf{0.838} & 0.916 & $-17.9 \pm 1.4$ & 0.79\% \\
 \midrule
 \multirow{3}{*}{\textbf{ES (348)}} & RVC v2 (200e, 44\,m) & 21.22\% & 8.49\% & \textbf{0.853} & \textbf{0.715} & 0.817 & 0.868 & $-21.4 \pm \mathbf{0.7}$ & 2.18\% \\
+\rowdivc{2-10}
  & HSVC Anchored FT (200e) & 18.41\% & 7.50\% & 0.777 & 0.468 & 0.769 & \textbf{0.971} & $-20.7 \pm 2.4$ & \textbf{0.66\%} \\
+\rowdivc{2-10}
  & \textbf{HSVC Domain-Inv.\ FT (100e, 13\,m)} & \textbf{17.85\%} & \textbf{7.29\%} & 0.805 & 0.632 & \textbf{0.835} & 0.967 & $-18.5 \pm 1.4$ & 1.00\% \\
 \midrule
 \multirow{3}{*}{\textbf{Sing (72)}} & RVC v2 (200e, 44\,m) & --- & --- & \textbf{0.834} & \textbf{0.633} & 0.908 & 0.933 & $-20.9 \pm 1.3$ & 0.62\% \\
+\rowdivc{2-10}
  & HSVC Anchored FT (200e) & --- & --- & 0.806 & 0.318 & 0.931 & \textbf{0.975} & $-18.8 \pm 3.7$ & \textbf{0.17\%} \\
+\rowdivc{2-10}
  & \textbf{HSVC Domain-Inv.\ FT (100e, 13\,m)} & --- & --- & 0.813 & 0.540 & \textbf{0.943} & 0.965 & $-16.5 \pm \mathbf{1.0}$ & 0.32\% \\
 \bottomrule
 \end{tabular}%
@@ -373,9 +401,11 @@ To compare against a modern external flow-matching + iSTFT/GAN architecture unde
 \textbf{System (Params / Offline Speed)} & \textbf{EN WER $\downarrow$} & \textbf{ES WER $\downarrow$} & \textbf{EN WL $\uparrow$} & \textbf{ES WL $\uparrow$} & \textbf{Sing WL $\uparrow$} & \textbf{EN We $\uparrow$} & \textbf{ES We $\uparrow$} & \textbf{EN F1 $\uparrow$} & \textbf{Sing F1 $\uparrow$} & \textbf{LUFS sd (EN/ES/Sg) $\downarrow$} \\
 \midrule
 HSVC (21.8\,M, 81.8$\times$\,RT) & 7.27\% & \textbf{17.75\%} & \textbf{0.906} & 0.812 & \textbf{0.820} & \textbf{0.666} & 0.630 & \textbf{0.843} & 0.951 & 1.36 / 1.47 / 0.81 \\
+\rowdiv
 \textbf{HSVC + Look-Ahead Limiter (21.8\,M)} & 7.27\% & 17.84\% & \textbf{0.906} & 0.812 & \textbf{0.820} & \textbf{0.666} & 0.630 & 0.842 & 0.951 & \textbf{0.35 / 0.10 / 0.03} \\
 \midrule
 ShiroRVC Nagi2 (86.9\,M, 26.7$\times$\,RT) & \textbf{6.69\%} & 18.36\% & 0.896 & \textbf{0.815} & 0.780 & 0.655 & 0.639 & 0.796 & 0.953 & 1.73 / 1.40 / 1.91 \\
+\rowdiv
 ShiroRVC ChouwaGAN (68.9\,M, 34.8$\times$\,RT) & 7.56\% & 18.54\% & 0.880 & 0.799 & 0.762 & 0.650 & \textbf{0.651} & 0.817 & \textbf{0.955} & 1.92 / 1.50 / 1.97 \\
 \bottomrule
 \end{tabular}%
@@ -448,11 +478,17 @@ For any log-magnitude spectrum $\bm{\ell}_{\mathrm{lin}} = \bm{\ell}\bm{W}_{\mat
 \textbf{Hyperparameter} & \textbf{HSVC (Causal \texttt{spin-v2}, v4.2)} & \textbf{HSVC (Released ContentVec, v4.1)} \\
 \midrule
 Content Embedder / Phonetic Anchor Hinge & \texttt{spin-v2} (94.6\,M) / 0.84 ($w=12.0$) & ContentVec (94.6\,M) / 0.88 ($w=12.0$) \\
+\rowdiv
 Backbone / Timbre Bank & 8$\times$ 100\,Hz ConvNeXt-FiLM (384-d) / 16 protos & 8$\times$ 100\,Hz ConvNeXt-FiLM (384-d) / 16 protos \\
+\rowdiv
 Vocoder / 2D Spectral Norm & 200\,Hz \texttt{Spec2D} (256 Mel) / \texttt{CausalFreqGroupNorm} & 200\,Hz \texttt{Spec2D} (256 Mel) / 2D \texttt{GroupNorm} \\
+\rowdiv
 Generator Lookahead / Limiter / Silence & Strictly bounded 30\,ms / Linear $\le\!\pm 0.85$ / $-240$\,dBFS & Full chunk (2D GN) / Linear $\le\!\pm 0.85$ / $-240$\,dBFS \\
+\rowdiv
 Discriminator / Disc Crop & 5.06\,M 12-head SAN / 480\,ms & 5.06\,M 12-head SAN / 600\,ms \\
+\rowdiv
 Reconstruction Losses & Mel 25, Mag 6, SC 3, $\Delta$ 5, RMS 3.5, Sil 35, PkVl 5, SwapHNR 10, Env 1 & Same \\
+\rowdiv
 Pretrain / Fine-Tune Augmentations & HF drop 0.15 / FT: $\pm 12$\,st $f_0$, \texttt{src\_mag}, HF drop ($p=0.5$) & FT: $\pm 12$\,st $f_0$, \texttt{src\_mag}, HF drop ($p=0.5$) \\
 \bottomrule
 \end{tabular}%
@@ -468,20 +504,27 @@ Pretrain / Fine-Tune Augmentations & HF drop 0.15 / FT: $\pm 12$\,st $f_0$, \tex
 \label{tab:corpus}
 \scriptsize
 \setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}lllrrrr@{\hspace{10pt}}lllrrrr@{}}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lllrr@{\hspace{14pt}}lllrr@{}}
 \toprule
-\textbf{Dataset} & \textbf{Lang} & \textbf{Mode} & \textbf{Train (h)} & \textbf{Spk} & & \textbf{Dataset} & \textbf{Lang} & \textbf{Mode} & \textbf{Train (h)} & \textbf{Spk} \\
+\textbf{Dataset} & \textbf{Lang} & \textbf{Mode} & \textbf{Train (h)} & \textbf{Spk} & \textbf{Dataset} & \textbf{Lang} & \textbf{Mode} & \textbf{Train (h)} & \textbf{Spk} \\
 \midrule
-EARS~\citep{richter2024ears} & EN & Speech & 135.72 & 92 & & OpenSLR Spanish~\citep{guevara2020openslr_es} & ES & Speech & 54.02 & 126 \\
-Hi-Fi TTS~\citep{bakhturina2021hifitts} & EN & Speech & 145.65 & 10 & & RUSLAN~\citep{gabdrakhmanov2019ruslan} & RU & Speech & 27.60 & 1 \\
-VCTK~\citep{yamagishi2019vctk} & EN & Speech & 42.90 & 97 & & ClArTTS~\citep{kulkarni2023clartts} & AR & Speech & 10.69 & 1 \\
-Expresso~\citep{nguyen2023expresso} & EN & Speech & 41.36 & 4 & & HI / TA / TR / VI / PT & 5 lang & Speech & 144.33 & 85 \\
-OpenSLR UK/IE~\citep{demirsahin2020openslr_uk} & EN & Speech & 21.14 & 69 & & GTSinger~\citep{zhang2024gtsinger} & 9 lang & Singing & 73.17 & 35 \\
-RAVDESS~\citep{livingstone2018ravdess} & EN & Sp./Sg. & 2.53 & 24 & & M4Singer~\citep{zhang2022m4singer} + Opencpop~\citep{wang2022opencpop} + VocalSet~\citep{wilkins2018vocalset} & ZH/EN & Singing & 30.69 & 53 \\
+EARS~\citep{richter2024ears} & EN & Speech & 135.72 & 92 & OpenSLR Spanish~\citep{guevara2020openslr_es} & ES & Speech & 54.02 & 126 \\
+\arrayrulecolor{black!22}\cmidrule(r{10pt}){1-5}\cmidrule{6-10}\arrayrulecolor{black}
+Hi-Fi TTS~\citep{bakhturina2021hifitts} & EN & Speech & 145.65 & 10 & RUSLAN~\citep{gabdrakhmanov2019ruslan} & RU & Speech & 27.60 & 1 \\
+\arrayrulecolor{black!22}\cmidrule(r{10pt}){1-5}\cmidrule{6-10}\arrayrulecolor{black}
+VCTK~\citep{yamagishi2019vctk} & EN & Speech & 42.90 & 97 & ClArTTS~\citep{kulkarni2023clartts} & AR & Speech & 10.69 & 1 \\
+\arrayrulecolor{black!22}\cmidrule(r{10pt}){1-5}\cmidrule{6-10}\arrayrulecolor{black}
+Expresso~\citep{nguyen2023expresso} & EN & Speech & 41.36 & 4 & HI / TA / TR / VI / PT & 5 lang & Speech & 144.33 & 85 \\
+\arrayrulecolor{black!22}\cmidrule(r{10pt}){1-5}\cmidrule{6-10}\arrayrulecolor{black}
+OpenSLR UK/IE~\citep{demirsahin2020openslr_uk} & EN & Speech & 21.14 & 69 & GTSinger~\citep{zhang2024gtsinger} & 9 lang & Singing & 73.17 & 35 \\
+\arrayrulecolor{black!22}\cmidrule(r{10pt}){1-5}\cmidrule{6-10}\arrayrulecolor{black}
+RAVDESS~\citep{livingstone2018ravdess} & EN & Sp./Sg. & 2.53 & 24 & M4Singer~\citep{zhang2022m4singer} + Opencpop~\citep{wang2022opencpop} + VocalSet~\citep{wilkins2018vocalset} & ZH/EN & Singing & 30.69 & 53 \\
 \midrule
-\multicolumn{11}{c}{\textbf{Total:} 729.80\,h Train \quad|\quad 4.37\,h Seen Val \quad|\quad 21.80\,h Disjoint Source Holdout \quad|\quad 597 Unique Speakers (15 Languages)} \\
+\multicolumn{10}{c}{\textbf{Total:} 729.80\,h Train \quad|\quad 4.37\,h Seen Val \quad|\quad 21.80\,h Disjoint Source Holdout \quad|\quad 597 Unique Speakers (15 Languages)} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
 \begin{table}[H]
@@ -495,9 +538,13 @@ RAVDESS~\citep{livingstone2018ravdess} & EN & Sp./Sg. & 2.53 & 24 & & M4Singer~\
 \textbf{Pitch Frontend} & \textbf{Pitch F1 [95\% CI] ($\uparrow$)} & \textbf{Voicing F1} & \textbf{Clean} & \textbf{$<$10c (\%)} & \textbf{$<$50c (\%)} & \textbf{Oct.\ Up ($\downarrow$)} & \textbf{Oct.\ Dn ($\downarrow$)} & \textbf{Chirp (ms)} & \textbf{W--L} \\
 \midrule
 \texttt{HSVC\_Hybrid\_Soft} & \textbf{0.792} [0.778, 0.805] & \textbf{0.850} & \textbf{0.955} & \textbf{70.2} & \textbf{92.0} & \textbf{0.29} & \textbf{0.24} & 0.47 & \textbf{4--0} \\
+\rowdiv
 \texttt{HSVC\_SwiftF0} & 0.781 [0.768, 0.795] & 0.844 & 0.949 & 67.7 & 91.5 & 0.40 & 0.35 & 0.92 & 0--1 \\
+\rowdiv
 \texttt{HSVC\_Hybrid (min)} & 0.775 [0.761, 0.789] & 0.846 & 0.944 & 69.3 & 90.8 & 0.39 & 0.27 & 0.33 & 0--1 \\
+\rowdiv
 \texttt{HSVC\_RMVPE\_High} & 0.771 [0.756, 0.786] & 0.842 & 0.947 & 68.7 & 90.1 & 0.78 & 0.48 & \textbf{0.24} & 0--1 \\
+\rowdiv
 \texttt{HSVC\_RMVPE} & 0.771 [0.755, 0.786] & 0.841 & 0.946 & 68.7 & 89.9 & 0.78 & 0.57 & 0.30 & 0--1 \\
 \bottomrule
 \end{tabular}%
@@ -517,9 +564,13 @@ All HSVC code (84/84 unit tests passing, 1 optional CUDA skip) is released at \u
 \textbf{Released Artifact} & \textbf{Size} & \textbf{SHA-256 Digest} \\
 \midrule
 \texttt{HSVC-Base-48k\_v4.1\_21M.pth} (v4.1 FP32 G) & 87.3\,MB & \texttt{55c4b44d165310a2530fea68bc18a07c6c7cb82db2f709afb9a12405b0c3cc94} \\
+\rowdiv
 \texttt{HSVC-Base-48k\_v4.1\_21M\_fp16.pth} (v4.1 FP16 G) & 43.7\,MB & \texttt{acc437c8e4cb065f546d1428e0174ab270f2122f28c4239ce188ce503b81c9ce} \\
+\rowdiv
 \texttt{HSVC-Base-48k\_v4.1\_21M\_d.pth} (12-head SAN D) & 20.4\,MB & \texttt{ce702d965d3885d99aa2acfe27c0d5ae7261af18ee792b69f7367d360fe559d1} \\
+\rowdiv
 \texttt{HSVC-Base-48k\_v3\_21M.pth} (v3 legacy G) & 85.4\,MB & \texttt{e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327} \\
+\rowdiv
 \texttt{spin-v2/pytorch\_model.bin} (\texttt{IAHispano/Applio}) & 361.0\,MB & \texttt{9a9ac0be326057b17607a988be497793817f8274e987cf691a1b61192510f823} \\
 \bottomrule
 \end{tabular}
