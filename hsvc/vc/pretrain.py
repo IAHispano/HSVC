@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import copy
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -50,6 +51,7 @@ from hsvc.vocoder.losses import (
     compute_sub_f0_noise_loss,
     discriminator_loss,
     feature_loss,
+    five_band_log_energy_from_power,
     generator_loss,
     relative_feature_loss,
 )
@@ -68,6 +70,21 @@ def load_content_50hz(npz_data) -> np.ndarray:
 def linear_upsample_content(c50: np.ndarray, n_frames: int) -> np.ndarray:
     t = torch.from_numpy(c50).T.unsqueeze(0)
     return F.interpolate(t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
+
+
+def linear_upsample_content_slice(c50: np.ndarray, n_frames: int, start: int, end: int) -> np.ndarray:
+    """Exact align_corners=False linear upsampling of 50 Hz content strictly over ``[start, end)``."""
+    L = int(c50.shape[0])
+    if L == 0 or end <= start:
+        return np.zeros((max(0, end - start), c50.shape[1]), dtype=np.float32)
+    if L == 1:
+        return np.repeat(c50, end - start, axis=0).astype(np.float32)
+    idx = (np.arange(start, end, dtype=np.float32) + 0.5) * (float(L) / float(n_frames)) - 0.5
+    idx = np.clip(idx, 0.0, float(L - 1))
+    i0 = np.floor(idx).astype(np.int64)
+    i1 = np.minimum(i0 + 1, L - 1)
+    w = (idx - i0)[:, None]
+    return (c50[i0] * (1.0 - w) + c50[i1] * w).astype(np.float32)
 
 
 class PretrainHSVCDataset(Dataset):
@@ -116,7 +133,6 @@ class PretrainHSVCDataset(Dataset):
     def _read_crop_audio(
         self, path: str, start_frame: int, num_frames: int, gain_db: float = 0.0
     ) -> np.ndarray:
-        info = sf.info(path)
         target_samples = num_frames * self.hop_in
         margin_frames = 5 if self._hp_sos is not None else 0
         read_start_f = max(0, start_frame - margin_frames)
@@ -124,16 +140,28 @@ class PretrainHSVCDataset(Dataset):
         read_frames = left_lead_f + num_frames + margin_frames
         read_samples = read_frames * self.hop_in
 
-        if info.samplerate == self.sample_rate:
-            wav, _ = sf.read(path, start=read_start_f * self.hop_in, frames=read_samples, dtype="float32")
-        else:
-            src_hop = info.samplerate / 100.0
-            s0 = int(round(read_start_f * src_hop))
-            n_src = int(round(read_frames * src_hop)) + 16
-            wav, sr = sf.read(path, start=s0, frames=n_src, dtype="float32")
-            if wav.ndim > 1:
-                wav = wav.mean(axis=1)
-            wav = soxr.resample(wav, sr, self.sample_rate, quality="HQ").astype(np.float32)
+        with sf.SoundFile(path) as f:
+            sr = f.samplerate
+            if sr == self.sample_rate:
+                s0 = read_start_f * self.hop_in
+                if s0 < len(f):
+                    f.seek(s0)
+                    wav = f.read(read_samples, dtype="float32")
+                else:
+                    wav = np.zeros(0, dtype=np.float32)
+            else:
+                src_hop = sr / 100.0
+                s0 = int(round(read_start_f * src_hop))
+                n_src = int(round(read_frames * src_hop)) + 16
+                if s0 < len(f):
+                    f.seek(s0)
+                    wav = f.read(n_src, dtype="float32")
+                else:
+                    wav = np.zeros(0, dtype=np.float32)
+                if wav.ndim > 1:
+                    wav = wav.mean(axis=1)
+                if wav.size > 0:
+                    wav = soxr.resample(wav, sr, self.sample_rate, quality="HQ").astype(np.float32)
         if wav.ndim > 1:
             wav = wav.mean(axis=1)
         if self._hp_sos is not None and wav.size >= 32:
@@ -174,14 +202,14 @@ class PretrainHSVCDataset(Dataset):
             start = np.random.randint(0, n_frames - C + 1)
             end = start + C
             wav = self._read_crop_audio(it["path"], start, C, gain_db=item_gain_db)
-            content = linear_upsample_content(c50, n_frames)[start:end]
+            content = linear_upsample_content_slice(c50, n_frames, start, end)
             f0 = f0_all[start:end]
             vuv_conf = vuv_all[start:end]
             energy_db = energy_all[start:end]
             hf_energy_db = hf_energy_all[start:end]
         else:
             wav = self._read_crop_audio(it["path"], 0, n_frames, gain_db=item_gain_db)
-            content = linear_upsample_content(c50, n_frames)
+            content = linear_upsample_content_slice(c50, n_frames, 0, n_frames)
             f0 = f0_all[:n_frames]
             vuv_conf = vuv_all[:n_frames]
             energy_db = energy_all[:n_frames]
@@ -428,6 +456,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--highpass-hz", type=float, default=0.0, help="Optional on-the-fly zero-phase Butterworth high-pass cutoff in Hz (0 = auto from manifest).")
     parser.add_argument("--sub-f0-weight", type=float, default=1.5, help="Sub-fundamental noise penalty weight on voiced singing frames (f0 > 220 Hz).")
     parser.add_argument("--no-keep-milestones", action="store_true", help="Do not keep per-milestone <prefix>_<step>k.pth snapshots.")
+    parser.add_argument("--compile", action="store_true", help="Use torch.compile on the discriminator when Triton is available.")
     args = parser.parse_args(argv)
 
     torch.set_float32_matmul_precision("high")
@@ -448,18 +477,33 @@ def main(argv: Optional[List[str]] = None) -> None:
         tcfg["batch_size"] = int(args.batch_size)
     mcfg = HSVCConfig.from_dict(cfg_json["model"])
     mcfg.use_spec_res = False
+    mcfg.embedder_model = str(args.embedder or mcfg.embedder_model or "contentvec").strip()
     mcfg.num_speakers = max(mcfg.num_speakers, int(manifest["num_speakers"]) + 64)
 
     torch.manual_seed(tcfg["seed"])
     np.random.seed(tcfg["seed"])
 
     net_g = HSVCGenerator(mcfg).to(device)
+    net_g._ft_hf_drop_prob = float(tcfg.get("pretrain_hf_drop_prob", 0.0))
+    net_g._ft_src_mag_drop_prob = float(tcfg.get("pretrain_src_mag_drop_prob", 0.0))
     use_v4_disc = bool(tcfg.get("use_v4_disc", mcfg.use_v4_vocoder))
     net_d = (
         MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(device)
         if use_v4_disc
         else DualDomainDiscriminator().to(device)
     )
+    net_d_pair = net_d
+    net_d_single = net_d.forward_single
+    if args.compile and device == "cuda":
+        if importlib.util.find_spec("triton") is not None:
+            try:
+                net_d_pair = torch.compile(net_d, mode="default")
+                net_d_single = torch.compile(net_d.forward_single, mode="default")
+                print("[HSVC-Pretrain] Enabled torch.compile on discriminator (Triton detected).", flush=True)
+            except Exception as exc:
+                print(f"[HSVC-Pretrain] torch.compile unavailable ({exc}); continuing in eager mode.", flush=True)
+        else:
+            print("[HSVC-Pretrain] Triton not installed; skipping --compile and running eager mode.", flush=True)
     ckpt_path = os.path.join(args.out_dir, "latest_ckpt.pt")
     resume_ck = (
         torch.load(ckpt_path, map_location="cpu", weights_only=False)
@@ -753,10 +797,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                     optim_sc.zero_grad(set_to_none=True)
                     loss_sc.backward()
                     optim_sc.step()
-                    with torch.no_grad():
-                        spk_critic.eval()
-                        _, clean_emb = spk_critic(wave, active_mask, apply_specaug=False)
-                        spk_critic.update_centroids(clean_emb, sid)
+                    if (step % 2 == 0) or (int(spk_critic.centroid_init.sum().item()) < int(0.95 * len(valid_sids_t))):
+                        with torch.no_grad():
+                            spk_critic.eval()
+                            _, clean_emb = spk_critic(wave, active_mask, apply_specaug=False)
+                            spk_critic.update_centroids(clean_emb, sid)
                     last_sc_acc = (sc_logits_real.argmax(-1) == sid).float().mean().item()
                     last_swap_tb["speaker_critic_acc"] = float(last_sc_acc)
 
@@ -813,10 +858,10 @@ def main(argv: Optional[List[str]] = None) -> None:
                 if step >= adv_warmup:
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
                         if use_v4_disc:
-                            y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach(), san_training=True)
+                            y_d_r, y_d_g, _, _ = net_d_pair(wave_d, yhat_d.detach(), san_training=True)
                             loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
                         else:
-                            y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach())
+                            y_d_r, y_d_g, _, _ = net_d_pair(wave_d, yhat_d.detach())
                             loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
                     if torch.isfinite(loss_d):
                         optim_d.zero_grad(set_to_none=True)
@@ -887,7 +932,9 @@ def main(argv: Optional[List[str]] = None) -> None:
                 if adv_weight > 0.0:
                     net_d.requires_grad_(False)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        _, y_d_g, fmap_r, fmap_g = net_d(wave_d, yhat_d)
+                        with torch.no_grad():
+                            _, fmap_r = net_d_single(wave_d, san_training=False, return_fmaps=True)
+                        y_d_g, fmap_g = net_d_single(yhat_d, san_training=False, return_fmaps=True)
                     if use_v4_disc:
                         l_gen, _ = bigvsan_generator_loss(y_d_g)
                         l_fm = relative_feature_loss(fmap_r, fmap_g)
@@ -947,12 +994,12 @@ def main(argv: Optional[List[str]] = None) -> None:
                     if float(args.swap_disc_weight) > 0.0 and adv_weight > 0.0:
                         with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
                             if use_v4_disc:
-                                y_d_r2, y_d_s2, _, _ = net_d(
+                                y_d_r2, y_d_s2, _, _ = net_d_pair(
                                     wave_d, y_swap[..., d_start : d_start + disc_samples].detach(), san_training=True
                                 )
                                 loss_d_sw, _, _ = bigvsan_discriminator_loss(y_d_r2, y_d_s2)
                             else:
-                                y_d_r2, y_d_s2, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples].detach())
+                                y_d_r2, y_d_s2, _, _ = net_d_pair(wave_d, y_swap[..., d_start : d_start + disc_samples].detach())
                                 loss_d_sw, _, _ = discriminator_loss(y_d_r2, y_d_s2)
                         optim_d.zero_grad(set_to_none=True)
                         scaler_d.scale(float(args.swap_disc_weight) * adv_weight * loss_d_sw).backward()
@@ -1011,9 +1058,13 @@ def main(argv: Optional[List[str]] = None) -> None:
                     if use_unshifted:
                         loss_f0_fund = compute_f0_fundamental_loss(pwr_s, pwr_w, freqs, f0, energy_db, margin_db=3.0)
                         voiced_mask = ((f0 > 50.0) & (energy_db > -45.0)).float()
-                        ev_sub_s, ev_low_s, _, _, _, _, _ = compute_five_band_log_energy(y_swap, sr=mcfg.sample_rate, frame_mask_bt=voiced_mask)
+                        ev_sub_s, ev_low_s, _, _, _ = five_band_log_energy_from_power(
+                            pwr_s, freqs, sr=mcfg.sample_rate, frame_mask_bt=voiced_mask
+                        )
                         with torch.no_grad():
-                            ev_sub_w, ev_low_w, _, _, _, _, _ = compute_five_band_log_energy(wave, sr=mcfg.sample_rate, frame_mask_bt=voiced_mask)
+                            ev_sub_w, ev_low_w, _, _, _ = five_band_log_energy_from_power(
+                                pwr_w, freqs, sr=mcfg.sample_rate, frame_mask_bt=voiced_mask
+                            )
                         f0_has_sub = ((f0 > 50.0) & (f0 < 165.0) & (energy_db > -45.0)).float().mean(dim=1) > 0.12
                         f0_has_low = voiced_mask.mean(dim=1) > 0.15
                         loss_sub = (F.relu((ev_sub_w - ev_sub_s) - 5.0) * f0_has_sub.float()).sum() / f0_has_sub.float().sum().clamp_min(1.0)
@@ -1025,7 +1076,11 @@ def main(argv: Optional[List[str]] = None) -> None:
 
                     net_d.requires_grad_(False)
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        _, y_d_s, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples])
+                        y_d_s, _ = net_d_single(
+                            y_swap[..., d_start : d_start + disc_samples],
+                            san_training=False,
+                            return_fmaps=False,
+                        )
                     loss_swap_adv = (
                         4.0 * bigvsan_generator_loss(y_d_s)[0]
                         if use_v4_disc
@@ -1168,17 +1223,24 @@ def main(argv: Optional[List[str]] = None) -> None:
                     )
 
                 if step % args.save_every == 0 or step == args.steps:
-                    ema_g.export_package(os.path.join(args.out_dir, f"{args.export_prefix}.pth"), speaker_map=manifest["speaker_to_id"])
+                    export_meta = {"embedder_model": mcfg.embedder_model, "step": step}
+                    ema_g.export_package(
+                        os.path.join(args.out_dir, f"{args.export_prefix}.pth"),
+                        speaker_map=manifest["speaker_to_id"],
+                        metadata=export_meta,
+                    )
                     if not args.no_keep_milestones:
                         tag = f"{step // 1000}k" if step % 1000 == 0 else str(step)
                         ema_g.export_package(
                             os.path.join(args.out_dir, f"{args.export_prefix}_{tag}.pth"),
                             speaker_map=manifest["speaker_to_id"],
+                            metadata=export_meta,
                         )
                     ema_g.export_package(
                         os.path.join(args.out_dir, f"{args.export_prefix}_fp16.pth"),
                         speaker_map=manifest["speaker_to_id"],
                         fp16=True,
+                        metadata=export_meta,
                     )
                     torch.save(
                         {"architecture": "hsvc_disc", "step": step, "model": net_d.state_dict()},

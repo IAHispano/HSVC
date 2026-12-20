@@ -35,7 +35,7 @@ class HSVCPipeline:
         self,
         model_path: str = "v4.1",
         device: Optional[str] = None,
-        embedder_name: str = "contentvec",
+        embedder_name: str = "auto",
         rmvpe_path: Optional[str] = None,
         index_path: Optional[str] = None,
         target_sr: Optional[int] = None,
@@ -60,7 +60,13 @@ class HSVCPipeline:
             else download_rmvpe(cache_dir=cache_dir)
         )
         self.rmvpe = RMVPE0Predictor(resolved_rmvpe, device=self.device)
-        self.contentvec = load_embedder(embedder_name, cache_dir=cache_dir).to(self.device).eval()
+        resolved_embedder = (
+            str(getattr(self.model.config, "embedder_model", "contentvec") or "contentvec")
+            if (not embedder_name or str(embedder_name).strip().lower() == "auto")
+            else str(embedder_name)
+        )
+        self.embedder_name = resolved_embedder
+        self.contentvec = load_embedder(resolved_embedder, cache_dir=cache_dir).to(self.device).eval()
 
         self.ref_encoder: Optional[HSVCReferenceEncoder] = None
         self._cached_ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None
@@ -78,7 +84,7 @@ class HSVCPipeline:
         variant: str = "v4.1",
         device: Optional[str] = None,
         target_sr: Optional[int] = None,
-        embedder_name: str = "contentvec",
+        embedder_name: str = "auto",
         cache_dir: Optional[str] = None,
     ) -> "HSVCPipeline":
         """Create an ``HSVCPipeline`` backed by an official pretrained HSVC checkpoint."""

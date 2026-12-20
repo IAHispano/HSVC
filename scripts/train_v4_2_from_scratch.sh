@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-click environment installer + from-scratch trainer for HSVC-Base-48k v4.2 (48000_v4_spec).
+# One-click environment installer + from-scratch trainer for HSVC-Base-48k v4.2 (48000_v4_2_spin, spin-v2).
 # Uses the same uv + Python 3.12 + CUDA 12.8 PyTorch workflow as Applio, then launches
 # scripts/train_v4_2_from_scratch.py automatically (forwarding any extra CLI arguments).
 #

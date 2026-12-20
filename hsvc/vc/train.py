@@ -1354,7 +1354,9 @@ def train_hsvc(
                     if step >= adv_warmup and adv_weight > 0.0:
                         net_d.requires_grad_(False)
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                            _, y_d_g, fmap_r, fmap_g = net_d(wave_d, yhat_d)
+                            with torch.no_grad():
+                                _, fmap_r = net_d.forward_single(wave_d, san_training=False, return_fmaps=True)
+                            y_d_g, fmap_g = net_d.forward_single(yhat_d, san_training=False, return_fmaps=True)
                         if use_v4_disc:
                             l_gen = bigvsan_generator_loss(y_d_g)[0]
                             l_fm = relative_feature_loss(fmap_r, fmap_g)
@@ -1436,7 +1438,11 @@ def train_hsvc(
                             loss_swap_low = torch.tensor(0.0, device=resolved_dev)
                         net_d.requires_grad_(False)
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                            _, y_d_s, _, _ = net_d(wave_d, y_swap[..., d_start : d_start + disc_samples])
+                            y_d_s, _ = net_d.forward_single(
+                                y_swap[..., d_start : d_start + disc_samples],
+                                san_training=False,
+                                return_fmaps=False,
+                            )
                         loss_swap_adv = (
                             4.0 * bigvsan_generator_loss(y_d_s)[0]
                             if use_v4_disc

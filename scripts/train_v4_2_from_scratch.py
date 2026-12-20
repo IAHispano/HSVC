@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""One-click from-scratch pretraining launcher for HSVC-Base-48k v4.2 (48000_v4_spec).
+"""One-click from-scratch pretraining launcher for HSVC-Base-48k v4.2 (48000_v4_2_spin).
 
-Designed for single-GPU consumer cards (tuned for NVIDIA RTX 4070 12 GB, BF16) on
-Windows or Linux. For automatic environment setup, run the companion script:
+Designed for single-GPU consumer cards (tuned for RTX 3060 Ti 8 GB & RTX 4070 12 GB, BF16)
+on Linux or Windows. For automatic environment setup, run the companion script:
 
-    Windows : scripts\train_v4_2_from_scratch.bat   (or double-click it)
     Linux   : bash scripts/train_v4_2_from_scratch.sh
+    Windows : scripts\train_v4_2_from_scratch.bat   (or double-click it)
 
 Or run directly in an existing CUDA PyTorch environment:
 
@@ -14,16 +14,18 @@ Or run directly in an existing CUDA PyTorch environment:
 What it does automatically (100% resumable if interrupted or rebooted):
   1. Verifies Python, CUDA GPU, and installs any missing lightweight runtime packages.
   2. Auto-selects safe batch size / LR / DataLoader workers for the detected GPU VRAM
-     (RTX 4070 12 GB -> batch_size=12, ~8.2 GB peak VRAM, 200,000 steps = 2.40M crops).
+     (RTX 3060 Ti 8 GB -> bs=12, ~5.3 GB VRAM; RTX 4070 12 GB -> bs=16, ~6.5 GB VRAM).
   3. Streams and extracts the 756 h 48 kHz FLAC corpus directly from Hugging Face
      (`IAHispano/hsvc-48k-flac-756h`) with zero duplicate .tar storage on disk.
   4. Downloads, SHA-256 verifies, and extracts all precomputed .npz features and
      manifest from `IAHispano/hsvc-48k-flac-756h-features` (566,463 clips, 597 speakers).
-  5. Launches full from-scratch training of HSVC-v4.2 (`48000_v4_spec`: Spec2D +
-     soft_headroom_limit + 12-head MultiDomainSANDiscriminator + HarmonicPeakValley +
-     swap_contrast + SubbandEnvelope + 45 Hz HPF + ContentVec anchor) with NO
-     pretrained generator or discriminator weights, saving milestones every 10k steps
-     and auto-resuming from `latest_ckpt.pt` on restart.
+  5. Converts cached .npz content features in-place to `spin-v2` via tight length-bucketed
+     BF16 batching (~20-35 min, 0 GiB extra disk, 16 resumable shards; skipped if already done).
+  6. Launches full from-scratch training of HSVC-v4.2 (`48000_v4_2_spin`: spin-v2 +
+     causal per-frame Spec2D + soft_headroom_limit + 12-head MultiDomainSANDiscriminator +
+     HarmonicPeakValley + swap_contrast + SubbandEnvelope + 45 Hz HPF + spin-v2 anchor +
+     pretrain HF bandwidth-extension dropout + cached real discriminator fmaps + torch.compile)
+     with NO pretrained weights, saving milestones every 10k steps and auto-resuming.
 
 Disk requirement: ~210 GiB free SSD space (pass `--work-dir /path/to/ssd` if needed).
 """
@@ -155,15 +157,16 @@ def detect_gpu_profile() -> Tuple[str, float, int, float, float, int]:
     bf16_ok = bool(info["bf16"])
     log(f"Detected GPU: {gpu_name} ({vram_gib:.1f} GiB VRAM, BF16={'yes' if bf16_ok else 'no'})")
 
-    # Safe peak VRAM targets for 48000_v4_spec (~2.2 GiB static + ~0.50 GiB/sample)
+    # Safe peak VRAM targets for 48000_v4_2_spin (disc_frames=48 + cached fmap_r)
     if vram_gib >= 36.0:
         bs, lr_g, lr_d = 48, 2.5e-4, 1.8e-4
     elif vram_gib >= 22.0:
         bs, lr_g, lr_d = 24, 2.2e-4, 1.6e-4
-    elif vram_gib >= 15.0:
-        bs, lr_g, lr_d = 16, 2.0e-4, 1.5e-4
     elif vram_gib >= 10.5:
-        # RTX 4070 / 4070 Super (12 GiB): bs=12 uses ~8.2 GiB VRAM, safe on both Linux & Windows WDDM
+        # RTX 4070 / 4070 Super (12 GiB) & 16 GiB cards: bs=16 uses ~6.5 GiB VRAM
+        bs, lr_g, lr_d = 16, 2.2e-4, 1.6e-4
+    elif vram_gib >= 7.5:
+        # RTX 3060 Ti / 3070 / 4060 (8 GiB): bs=12 uses ~5.3 GiB VRAM with cached fmap_r + disc_frames=48
         bs, lr_g, lr_d = 12, 2.0e-4, 1.5e-4
     else:
         bs, lr_g, lr_d = 8, 1.6e-4, 1.2e-4
@@ -444,7 +447,7 @@ def upload_milestones_to_hf(
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="One-click from-scratch pretraining for HSVC-Base-48k v4.2 (48000_v4_spec)."
+        description="One-click from-scratch pretraining for HSVC-Base-48k v4.2 (48000_v4_2_spin)."
     )
     p.add_argument(
         "--work-dir",
@@ -452,20 +455,24 @@ def parse_args() -> argparse.Namespace:
         default=REPO_ROOT / "runs" / "v4_2_from_scratch",
         help="SSD directory for corpus audio, extracted features, and checkpoints (~210 GiB required).",
     )
-    p.add_argument("--steps", type=int, default=200000, help="Total training steps from scratch (default: 200,000).")
-    p.add_argument("--batch-size", type=int, default=0, help="Override auto-selected batch size (0 = auto; 12 on RTX 4070 12 GB).")
+    p.add_argument("--config", type=str, default="48000_v4_2_spin", help="Bundled config name or JSON path (default: 48000_v4_2_spin).")
+    p.add_argument("--embedder", type=str, default="spin-v2", help="Content embedder to pretrain with (default: spin-v2).")
+    p.add_argument("--steps", type=int, default=150000, help="Total training steps from scratch (default: 150,000).")
+    p.add_argument("--batch-size", type=int, default=0, help="Override auto-selected batch size (0 = auto; 12 on 8 GB / 16 on 12 GB).")
     p.add_argument("--num-workers", type=int, default=-1, help="Override DataLoader workers (-1 = auto).")
-    p.add_argument("--lr-g", type=float, default=0.0, help="Override generator peak LR (0 = auto: 2.0e-4 on RTX 4070).")
-    p.add_argument("--lr-d", type=float, default=0.0, help="Override discriminator peak LR (0 = auto: 1.5e-4 on RTX 4070).")
+    p.add_argument("--lr-g", type=float, default=0.0, help="Override generator peak LR (0 = auto).")
+    p.add_argument("--lr-d", type=float, default=0.0, help="Override discriminator peak LR (0 = auto).")
     p.add_argument("--warmup-steps", type=int, default=2000, help="Linear LR warmup steps (default: 2,000).")
     p.add_argument("--adv-warmup", type=int, default=4000, help="Steps before 12-head SAN adversarial ramp (default: 4,000).")
     p.add_argument("--swap-start", type=int, default=12000, help="Steps before cross-speaker swaps start (default: 12,000).")
+    p.add_argument("--swap-every", type=int, default=3, help="Cross-speaker swap cadence in steps (default: 3).")
     p.add_argument("--save-every", type=int, default=10000, help="Milestone export + resume checkpoint interval (default: 10,000).")
-    p.add_argument("--export-prefix", type=str, default="hsvc_base_48k_v4_2", help="Exported .pth filename prefix.")
+    p.add_argument("--export-prefix", type=str, default="hsvc_base_48k_v4_2_spin", help="Exported .pth filename prefix.")
     p.add_argument("--download-workers", type=int, default=4, help="Parallel streams for dataset download/extraction.")
     p.add_argument("--hf-token", type=str, default="", help="Hugging Face token (or set HF_TOKEN / `hf auth login`).")
     p.add_argument("--hf-token-file", type=str, default="", help="Path to a file containing a Hugging Face token.")
     p.add_argument("--hf-upload-repo", type=str, default="", help="Optional private HF model repo to back up every milestone.")
+    p.add_argument("--no-compile", action="store_true", help="Disable torch.compile on the discriminator even when Triton is available.")
     p.add_argument("--no-auto-install", action="store_true", help="Do not pip/uv-install missing helper packages automatically.")
     p.add_argument("--skip-disk-check", action="store_true", help="Skip the 205 GiB free-space safety check.")
     p.add_argument("--dry-run", action="store_true", help="Print detected GPU profile and exact training command, then exit.")
@@ -501,20 +508,23 @@ def main() -> None:
 
     total_crops = args.steps * batch_size
     epochs_equiv = total_crops / 566463.0
+    anchor_hinge = 0.84 if args.embedder.strip().lower() == "spin-v2" else 0.88
+    use_compile = (not args.no_compile) and (importlib.util.find_spec("triton") is not None)
 
     log("=" * 72)
-    log("HSVC-Base-48k v4.2 (48000_v4_spec) — FULL FROM-SCRATCH PRETRAINING")
+    log(f"HSVC-Base-48k v4.2 ({args.config}, embedder={args.embedder}) — FROM-SCRATCH PRETRAINING")
     log(f"  GPU          : {gpu_name} ({vram_gib:.1f} GiB)")
     log(f"  Mode         : 100% FROM SCRATCH (no pretrained G or D weights)")
-    log(f"  Config       : 48000_v4_spec (Spec2D + soft_headroom_limit + 12-head SAN)")
+    log(f"  Config       : {args.config} (causal Spec2D + soft_headroom_limit + 12-head SAN + {args.embedder})")
     log(f"  Schedule     : {args.steps:,} steps @ bs={batch_size} ({total_crops/1e6:.2f}M crops ≈ {epochs_equiv:.2f} epochs)")
-    log(f"  LR / Warmups : lr_g={lr_g:.1e}, lr_d={lr_d:.1e}, warmup={args.warmup_steps:,}, adv={args.adv_warmup:,}, swap={args.swap_start:,}")
+    log(f"  LR / Warmups : lr_g={lr_g:.1e}, lr_d={lr_d:.1e}, warmup={args.warmup_steps:,}, adv={args.adv_warmup:,}, swap={args.swap_start:,} (every {args.swap_every})")
+    log(f"  Speedups     : zero-grad real D + fake-only swap D + disc_frames=48 + torch.compile={'on' if use_compile else 'off (no Triton)'}")
     log(f"  Work Dir     : {work_dir}")
     log(f"  Checkpoints  : {out_dir} (every {args.save_every:,} steps, auto-resume enabled)")
     log("=" * 72)
 
     def build_train_cmd(manifest_p: Path, feat_p: Path) -> List[str]:
-        return [
+        cmd = [
             sys.executable,
             "-u",
             "-m",
@@ -523,7 +533,8 @@ def main() -> None:
             "--feat-dir", str(feat_p),
             "--out-dir", str(out_dir),
             "--export-prefix", args.export_prefix,
-            "--config", "48000_v4_spec",
+            "--config", args.config,
+            "--embedder", args.embedder,
             "--steps", str(args.steps),
             "--batch-size", str(batch_size),
             "--num-workers", str(num_workers),
@@ -532,10 +543,10 @@ def main() -> None:
             "--warmup-steps", str(args.warmup_steps),
             "--adv-warmup", str(args.adv_warmup),
             "--swap-start", str(args.swap_start),
-            "--swap-every", "2",
+            "--swap-every", str(args.swap_every),
             "--swap-disc-weight", "0.30",
             "--content-anchor-weight", "12.0",
-            "--content-anchor-hinge", "0.88",
+            "--content-anchor-hinge", f"{anchor_hinge:.2f}",
             "--highpass-hz", "45.0",
             "--sub-f0-weight", "1.5",
             "--sampling-alpha", "0.5",
@@ -546,9 +557,14 @@ def main() -> None:
             "--tb-media-every", "5000",
             "--resume",
         ]
+        if use_compile:
+            cmd.append("--compile")
+        return cmd
 
     if args.dry_run:
         cmd = build_train_cmd(manifest_preview, feat_preview)
+        if args.embedder.strip().lower() != "contentvec":
+            log(f"[dry-run] Would first convert .npz features in-place -> {args.embedder} via `python -m hsvc.vc.reextract_embedder`")
         log("Dry run command:")
         print("  " + " ".join(cmd))
         return
@@ -574,6 +590,22 @@ def main() -> None:
     env.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
     if platform.system() == "Linux":
         env.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
+    if args.embedder.strip().lower() != "contentvec":
+        log(f"Ensuring cached .npz features use '{args.embedder}' (subprocess, 0 extra disk, 16 resumable shards)...")
+        reextract_cmd = [
+            sys.executable,
+            "-u",
+            "-m",
+            "hsvc.vc.reextract_embedder",
+            "--manifest", str(manifest_path),
+            "--feat-dir", str(feat_dir),
+            "--embedder", args.embedder,
+            "--markers-dir", str(work_dir / ".markers"),
+            "--readers", str(max(2, min(6, num_workers))),
+            "--writers", str(max(2, min(6, num_workers))),
+        ]
+        subprocess.run(reextract_cmd, cwd=str(REPO_ROOT), env=env, check=True)
 
     cmd = build_train_cmd(manifest_path, feat_dir)
     log("Launching HSVC-v4.2 from-scratch training...")

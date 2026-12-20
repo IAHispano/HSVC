@@ -89,6 +89,8 @@ class HSVCConfig:
     nyquist_ratio: float = 0.99
     use_spec_res: bool = False
     use_soft_limiter: bool = False
+    spec_2d_causal_norm: bool = False
+    embedder_model: str = "contentvec"
     # HSVC-v4 Linear Block-FIR Vocoder extensions (disabled by default for v1-v3 compatibility)
     use_v4_vocoder: bool = False
     v4_silence_zero_db: float = -82.0
@@ -252,7 +254,12 @@ class HSVCGenerator(nn.Module):
         self.spec_2d_blocks = nn.ModuleList(
             [
                 FreqCoordSpectralBlock(
-                    c.spec_2d_channels, c.spk_dim, k_freq=7, k_time=3, lookahead=(1 if i == 0 else 0)
+                    c.spec_2d_channels,
+                    c.spk_dim,
+                    k_freq=7,
+                    k_time=3,
+                    lookahead=(1 if i == 0 else 0),
+                    causal_norm=c.spec_2d_causal_norm,
                 )
                 for i in range(c.n_spec_2d_layers)
             ]
@@ -724,7 +731,7 @@ class HSVCGenerator(nn.Module):
             "f0": 1,
             "sr": sr_label,
             "vocoder": "HSVC",
-            "embedder_model": "contentvec",
+            "embedder_model": self.config.embedder_model,
             "speakers_id": len(speaker_map) if speaker_map else self.config.num_speakers,
             "config": self.config.to_dict(),
             "speaker_map": speaker_map or {},
@@ -752,6 +759,8 @@ class HSVCGenerator(nn.Module):
             Tuple[HSVCGenerator, dict]: Loaded model in eval mode and its ``speaker_map``.
         """
         cfg = HSVCConfig.from_dict(pkg["config"])
+        if "embedder_model" not in pkg["config"] and pkg.get("embedder_model"):
+            cfg.embedder_model = str(pkg["embedder_model"])
         model = cls(cfg)
         state = {k: v.float() if v.is_floating_point() else v for k, v in pkg["weight"].items()}
         model.load_state_dict(state, strict=True)

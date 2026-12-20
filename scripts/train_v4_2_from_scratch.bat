@@ -3,7 +3,7 @@ setlocal
 chcp 65001 >nul 2>&1
 title HSVC-Base-48k v4.2 From-Scratch Trainer
 
-REM One-click Windows environment installer + from-scratch trainer for HSVC-Base-48k v4.2 (48000_v4_spec).
+REM One-click Windows environment installer + from-scratch trainer for HSVC-Base-48k v4.2 (48000_v4_2_spin, spin-v2).
 REM Uses uv + Python 3.12 + CUDA 12.8 PyTorch (no admin rights or Conda needed), then launches
 REM scripts\train_v4_2_from_scratch.py automatically (forwarding any extra CLI arguments).
 REM
@@ -31,7 +31,7 @@ if not defined UV_HTTP_TIMEOUT set "UV_HTTP_TIMEOUT=300"
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%PATH%"
 
 echo ========================================================================
-echo  HSVC-Base-48k v4.2 (48000_v4_spec) - Windows One-Click Setup ^& Trainer
+echo  HSVC-Base-48k v4.2 (48000_v4_2_spin) - Windows One-Click Setup ^& Trainer
 echo ========================================================================
 echo.
 

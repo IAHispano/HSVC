@@ -463,3 +463,106 @@ def cleanup_audio(
     if sample_rate != rate:
         cleaned = resample_poly(cleaned, int(sample_rate) // common, rate // common, axis=0)
     return cleaned[: len(data)].astype(np.float32)
+
+
+def _k_weighting_sos(sample_rate: int) -> np.ndarray:
+    """ITU-R BS.1770-4 K-weighting two-stage biquad filterbank (48 kHz exact or bilinear-scaled)."""
+    from scipy.signal import bilinear, butter
+
+    sr = float(sample_rate)
+    # Stage 1: pre-filter high shelf (+4 dB above ~1.68 kHz)
+    f0 = 1681.974450955533
+    G = 3.999843853973347
+    Q = 0.7071752369554196
+    K = math.tan(math.pi * f0 / sr)
+    Vh = 10.0 ** (G / 20.0)
+    Vb = Vh ** 0.4996667741545416
+    a0 = 1.0 + K / Q + K * K
+    b_shelf = np.array(
+        [(Vh + Vb * K / Q + K * K) / a0, 2.0 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0],
+        dtype=np.float64,
+    )
+    a_shelf = np.array([1.0, 2.0 * (K * K - 1.0) / a0, (1.0 - K / Q + K * K) / a0], dtype=np.float64)
+    # Stage 2: 2nd-order RLB high-pass (~38.135 Hz)
+    sos_hp = butter(2, min(38.13547087602444, sr * 0.45), btype="high", fs=sr, output="sos")
+    sos_shelf = np.array([[b_shelf[0], b_shelf[1], b_shelf[2], 1.0, a_shelf[1], a_shelf[2]]], dtype=np.float64)
+    return np.vstack([sos_shelf, sos_hp])
+
+
+def limit_loudness_lookahead(
+    audio: np.ndarray,
+    sample_rate: int,
+    target_lufs: float = -18.0,
+    ceiling_db: float = -1.0,
+    hold_ms: float = 50.0,
+    ramp_ms: float = 20.0,
+    max_boost_db: float = 18.0,
+) -> np.ndarray:
+    """ITU-R BS.1770 integrated loudness normalization + smooth look-ahead peak limiter.
+
+    Stabilizes utterance loudness around ``target_lufs`` without per-cycle waveform clipping
+    distortion: peaks above ``ceiling_db`` are reduced using a ``hold_ms`` symmetric peak
+    hold window convolved with a ``ramp_ms`` raised-cosine smoothing kernel, while digital
+    silence remains bit-exact zero.
+    """
+    from scipy.ndimage import maximum_filter1d
+    from scipy.signal import fftconvolve, sosfilt
+
+    x = np.asarray(audio, dtype=np.float32)
+    if x.size == 0 or float(np.max(np.abs(x))) < 1e-8:
+        return x.copy()
+
+    mono = x.mean(axis=1) if x.ndim > 1 else x
+    sr = int(sample_rate)
+    sos = _k_weighting_sos(sr)
+    kw = sosfilt(sos, mono.astype(np.float64))
+
+    block = max(1, int(round(0.400 * sr)))
+    hop = max(1, int(round(0.100 * sr)))
+    if len(kw) < block:
+        mean_sq = float(np.mean(kw * kw))
+        lufs = -0.691 + 10.0 * math.log10(max(mean_sq, 1e-12))
+    else:
+        n_blocks = 1 + (len(kw) - block) // hop
+        cs = np.concatenate([[0.0], np.cumsum(kw * kw)])
+        starts = np.arange(n_blocks) * hop
+        energies = (cs[starts + block] - cs[starts]) / float(block)
+        loud = -0.691 + 10.0 * np.log10(np.maximum(energies, 1e-12))
+        abs_keep = loud > -70.0
+        if not np.any(abs_keep):
+            return x.copy()
+        rel_thresh = -0.691 + 10.0 * math.log10(max(float(np.mean(energies[abs_keep])), 1e-12)) - 10.0
+        rel_keep = abs_keep & (loud > rel_thresh)
+        sel = energies[rel_keep] if np.any(rel_keep) else energies[abs_keep]
+        lufs = -0.691 + 10.0 * math.log10(max(float(np.mean(sel)), 1e-12))
+
+    gain_db = max(-24.0, min(float(max_boost_db), float(target_lufs) - lufs))
+    y = x * float(10.0 ** (gain_db / 20.0))
+
+    ceiling = float(10.0 ** (float(ceiling_db) / 20.0))
+    abs_y = np.max(np.abs(y), axis=1) if y.ndim > 1 else np.abs(y)
+    if float(np.max(abs_y)) <= ceiling:
+        return y.astype(np.float32)
+
+    hold_n = max(1, int(round(float(hold_ms) * 1e-3 * sr)))
+    if hold_n % 2 == 0:
+        hold_n += 1
+    peak_env = maximum_filter1d(abs_y.astype(np.float64), size=hold_n, mode="constant", cval=0.0)
+    raw_gain = np.minimum(1.0, ceiling / np.maximum(peak_env, 1e-12))
+
+    ramp_n = max(3, int(round(float(ramp_ms) * 1e-3 * sr)))
+    if ramp_n % 2 == 0:
+        ramp_n += 1
+    t = np.linspace(0.0, 1.0, ramp_n, dtype=np.float64)
+    win = 0.5 * (1.0 - np.cos(2.0 * np.pi * t))
+    win /= win.sum()
+    smooth_gain = 1.0 - fftconvolve(1.0 - raw_gain, win, mode="same")
+    smooth_gain = np.clip(smooth_gain, 0.0, 1.0)
+    # Guarantee strict ceiling even on single-sample transients
+    final_gain = np.minimum(smooth_gain, ceiling / np.maximum(abs_y.astype(np.float64), 1e-12)).astype(np.float32)
+    if y.ndim > 1:
+        final_gain = final_gain[:, None]
+    out = y * final_gain
+    # Preserve exact digital silence where input was bit-exact zero
+    out = np.where(x == 0.0, 0.0, out)
+    return out.astype(np.float32)

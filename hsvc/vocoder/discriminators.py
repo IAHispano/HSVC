@@ -134,6 +134,16 @@ class DualDomainDiscriminator(nn.Module):
             ]
         )
 
+    def forward_single(self, x: torch.Tensor, san_training: bool = False, return_fmaps: bool = True):
+        """Run all discriminators on a single waveform tensor without real/fake concatenation."""
+        outs, fmaps_all = [], []
+        for d in self.discs:
+            out, fm = d(x)
+            outs.append(out)
+            if return_fmaps:
+                fmaps_all.append(fm)
+        return outs, fmaps_all
+
     def forward(self, y: torch.Tensor, y_hat: torch.Tensor):
         """
         Discriminate real waveforms ``y`` against generated waveforms ``y_hat``.
@@ -609,6 +619,18 @@ class MultiDomainSANDiscriminator(nn.Module):
         for m in self.modules():
             if isinstance(m, SANConv2d):
                 m.normalize_weight()
+
+    def forward_single(
+        self, x: torch.Tensor, san_training: bool = False, return_fmaps: bool = True
+    ):
+        """Run all 12 SAN heads on a single batch (avoids autograd graph on real audio during G steps)."""
+        outs, fmaps_all = [], []
+        for d in self.discs:
+            out, fmaps = d(x, san_training=san_training)
+            outs.append(out)
+            if return_fmaps:
+                fmaps_all.append(fmaps)
+        return outs, fmaps_all
 
     def forward(self, y: torch.Tensor, y_hat: torch.Tensor, san_training: bool = False):
         """Discriminate real ``y`` against generated ``y_hat`` in a single batched pass per head.

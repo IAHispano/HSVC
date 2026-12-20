@@ -275,6 +275,30 @@ class StreamingConvNeXtFiLMBlock(nn.Module):
         return x + self.gamma * h
 
 
+class CausalFreqGroupNorm(nn.Module):
+    """Per-frame GroupNorm over ``(C // num_groups, F)`` with zero cross-time statistics.
+
+    Matches the parameter count and state-dict keys (``weight``, ``bias``) of
+    ``nn.GroupNorm(num_groups, num_channels)`` while eliminating full-window future
+    leakage in 2D spectral blocks so offline and low-latency streaming share identical
+    normalization statistics.
+    """
+
+    def __init__(self, num_groups: int, num_channels: int, eps: float = 1e-5):
+        super().__init__()
+        self.num_groups = int(num_groups)
+        self.num_channels = int(num_channels)
+        self.eps = float(eps)
+        self.weight = nn.Parameter(torch.ones(num_channels))
+        self.bias = nn.Parameter(torch.zeros(num_channels))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        B, C, F_bins, T = x.shape
+        y = x.permute(0, 3, 1, 2).reshape(B * T, C, F_bins)
+        y = F.group_norm(y, self.num_groups, self.weight, self.bias, self.eps)
+        return y.view(B, T, C, F_bins).permute(0, 2, 3, 1)
+
+
 class FreqCoordSpectralBlock(nn.Module):
     """
     2D Frequency-Time ConvNeXt-GLU block with Speaker FiLM conditioning.
@@ -288,17 +312,25 @@ class FreqCoordSpectralBlock(nn.Module):
         k_freq (int): Convolution kernel size along frequency axis.
         k_time (int): Convolution kernel size along time axis.
         lookahead (int): Future frame lookahead along time axis (0 = strictly causal).
+        causal_norm (bool): If True, use per-frame ``CausalFreqGroupNorm`` instead of
+            full-window ``nn.GroupNorm`` to eliminate cross-time future leakage.
     """
 
     def __init__(
-        self, channels: int, spk_dim: int, k_freq: int = 7, k_time: int = 3, lookahead: int = 0
+        self,
+        channels: int,
+        spk_dim: int,
+        k_freq: int = 7,
+        k_time: int = 3,
+        lookahead: int = 0,
+        causal_norm: bool = False,
     ):
         super().__init__()
         self.pad_f = k_freq // 2
         self.pad_t_right = min(lookahead, k_time - 1)
         self.pad_t_left = (k_time - 1) - self.pad_t_right
         self.dw = nn.Conv2d(channels, channels, (k_freq, k_time), groups=channels)
-        self.norm = nn.GroupNorm(8, channels)
+        self.norm = CausalFreqGroupNorm(8, channels) if causal_norm else nn.GroupNorm(8, channels)
         self.film = nn.Linear(spk_dim, channels * 2)
         nn.init.zeros_(self.film.weight)
         nn.init.zeros_(self.film.bias)

@@ -244,6 +244,38 @@ def compute_sub_f0_noise_loss(
     return (excess * sub_mask.float()).sum() / sub_mask.float().sum().clamp_min(1.0)
 
 
+def five_band_log_energy_from_power(
+    pwr: torch.Tensor,
+    freqs: torch.Tensor,
+    sr: int = 48000,
+    frame_mask_bt: Optional[torch.Tensor] = None,
+):
+    """Aggregate precomputed STFT power ``[B, F, T]`` into 5 log-power bands (dB) under ``frame_mask_bt``."""
+    T_s = pwr.shape[2]
+    if frame_mask_bt is not None:
+        m = F.interpolate(frame_mask_bt.float().unsqueeze(1), size=T_s, mode="nearest")[:, 0]
+        denom = m.sum(dim=1).clamp_min(1.0)
+    else:
+        m = None
+        denom = None
+    scale = 10.0 / float(np.log(10.0))
+
+    def _band(lo: float, hi: float) -> torch.Tensor:
+        bmask = (freqs >= lo) & (freqs <= hi)
+        if not bmask.any():
+            return pwr.new_zeros((pwr.shape[0],))
+        bp = pwr[:, bmask, :].mean(dim=1)
+        avg_p = ((bp * m).sum(dim=1) / denom) if m is not None else bp.mean(dim=1)
+        return torch.log(avg_p + 1e-10) * scale
+
+    e_sub = _band(60.0, 150.0)
+    e_low = _band(150.0, 320.0)
+    e_mid = _band(320.0, min(4000.0, sr * 0.45))
+    e_hi48 = _band(4000.0, min(8000.0, sr * 0.48))
+    e_hf = _band(8000.0, min(20000.0, sr * 0.48)) if sr > 16000 else e_hi48
+    return e_sub, e_low, e_mid, e_hi48, e_hf
+
+
 def compute_five_band_log_energy(
     wav_b1t: torch.Tensor,
     sr: int = 48000,
@@ -256,29 +288,10 @@ def compute_five_band_log_energy(
     win = torch.hann_window(n_fft, device=x.device, dtype=x.dtype)
     S = torch.stft(x, n_fft=n_fft, hop_length=hop, win_length=n_fft, window=win, return_complex=True)
     pwr = S.real.pow(2) + S.imag.pow(2)
-    T_s = pwr.shape[2]
-    if frame_mask_bt is not None:
-        m = F.interpolate(frame_mask_bt.float().unsqueeze(1), size=T_s, mode="nearest")[:, 0]
-        denom = m.sum(dim=1).clamp_min(1.0)
-    else:
-        m = None
-        denom = None
     freqs = torch.linspace(0.0, sr * 0.5, pwr.shape[1], device=x.device)
-    scale = 10.0 / float(np.log(10.0))
-
-    def _band(lo: float, hi: float) -> torch.Tensor:
-        bmask = (freqs >= lo) & (freqs <= hi)
-        if not bmask.any():
-            return x.new_zeros((x.shape[0],))
-        bp = pwr[:, bmask, :].mean(dim=1)
-        avg_p = ((bp * m).sum(dim=1) / denom) if m is not None else bp.mean(dim=1)
-        return torch.log(avg_p + 1e-10) * scale
-
-    e_sub = _band(60.0, 150.0)
-    e_low = _band(150.0, 320.0)
-    e_mid = _band(320.0, min(4000.0, sr * 0.45))
-    e_hi48 = _band(4000.0, min(8000.0, sr * 0.48))
-    e_hf = _band(8000.0, min(20000.0, sr * 0.48)) if sr > 16000 else e_hi48
+    e_sub, e_low, e_mid, e_hi48, e_hf = five_band_log_energy_from_power(
+        pwr, freqs, sr=sr, frame_mask_bt=frame_mask_bt
+    )
     return e_sub, e_low, e_mid, e_hi48, e_hf, pwr, freqs
 
 
