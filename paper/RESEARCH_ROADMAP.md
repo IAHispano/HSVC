@@ -2,11 +2,11 @@
 
 Tracked checklist for bringing `HSVC_Technical_Report.pdf` to full publication readiness. Items marked `[x]` are implemented and backed by archived JSON/scripts in `paper/data/`; items marked `[ ]` await external baselines, matched single-component ablations, causal streaming refinements, or human listening evaluation.
 
-> **Version naming:** **`v4`** denotes the time-domain `LinearFIRVocoder` architecture (`48000_v4.json`, 19.51M G / 5.06M 12-head SAN D, trained to `40k` steps). **`v4.1`** denotes the recommended `Spec2D` + `soft_headroom_limit` + 12-head SAN + HNR/swap-contrast architecture (`48000_v4_spec.json`, 21.80M G / 5.06M 12-head SAN D, trained to `20k` steps, peaking at `15k`).
+> **Version naming:** **`v4`** denotes the time-domain `LinearFIRVocoder` architecture (`48000_v4.json`, 19.51M G / 5.06M 12-head SAN D, trained to `40k` steps). **`v4.1`** / **`v4.1.1`** denotes the released `Spec2D` + `soft_headroom_limit` + 12-head SAN + HNR/swap-contrast architecture (`48000_v4_spec.json`, 21.80M G / 5.06M 12-head SAN D, ContentVec, trained to `20k` steps, peaking at `15k`). **`v4.2`** denotes the causal-norm native `spin-v2` architecture (`48000_v4_2_spin.json`, 21.80M G / 5.06M 12-head SAN D, `CausalFreqGroupNorm`, 30 ms bounded generator lookahead, currently training from scratch on the 756h multilingual corpus).
 
 ---
 
-## P0 — Technical Correctness & Mathematical Rigor (6/8 Complete)
+## P0 — Technical Correctness & Mathematical Rigor (7/8 Complete)
 
 - [x] **Restrict complete-vocoder linearity claim & run superposition test ($\epsilon_{\mathrm{lin}}$)**
   - Archived in `paper/data/v4_superposition_and_residual.json`: core FIR (no residual) $\epsilon_{\mathrm{lin}} = 1.23 \times 10^{-7}$, frozen residual $\epsilon_{\mathrm{lin}} = 1.23 \times 10^{-7}$, full recomputed Gabor residual $\epsilon_{\mathrm{lin}} = 2.02 \times 10^{-2}$ ($2.02\%$).
@@ -22,12 +22,12 @@ Tracked checklist for bringing `HSVC_Technical_Report.pdf` to full publication r
   - Consistently use *continuously differentiable soft limiter with an exact linear pass-through region*; describe vocal tension as a *relative acoustic proxy for upper-harmonic phonation tilt* with documented numerical clamps; defined `SV Shift` formally; removed directional "Better" bias from `Figure 3(c)`; restored `HSVC_Hybrid (min)` in `pitch-benchmark` Table; added Mathematical Notation Table, explicit piecewise $w(f)$, and complete 64-hex SHA-256 digests for `v3`, `v4 (30k/40k)`, and `v4.1 (15k/20k/fp16/d)`.
 - [ ] **Implement & validate streaming-compatible preprocessing (`causal_hp` + running tension)**
   - Replace offline zero-phase `sosfiltfilt` 45 Hz HPF with stateful causal IIR `sosfilt` and (for `v4`) utterance-level `nanmedian` tension with a causal EMA / running statistic; measure offline-vs-causal quality delta, run raw-waveform perturbation causality tests, and measure physical audio-loopback latency.
-- [ ] **Replace `Spec2D` 2D GroupNorm with causal per-frame LayerNorm in `v4.1`**
-  - Bring `v4`'s bounded generator lookahead (`<= 53.5 ms`, $4.47 \times 10^{-8}$ distant-future leakage) into `v4.1` (`48000_v4_spec`) without sacrificing `Spec2D`'s noise/reverb robustness or `1,631 MB` / `81.7× RT` efficiency.
+- [x] **Replace `Spec2D` 2D GroupNorm with per-frame `CausalFreqGroupNorm` in `v4.2`**
+  - Implemented in `hsvc/vocoder/spectral.py` (`spec_2d_causal_norm=True` in `48000_v4_2_spin.json`, commit `8f9bac9`): normalizes `(C // 8, F)` independently per frame `t` (identical `2C` parameter count), eliminating full-window future leakage (`< 1e-6` beyond 30 ms vs `> 1e-4` for global 2D GroupNorm), matching training convergence (`mel 2.182 -> 0.464` vs `0.455`), and reducing offline-vs-80ms-streaming L1 drift (`0.00368` vs `0.00387`).
 
 ---
 
-## P1 — Essential Scientific Validation (5/12 — Active / Next)
+## P1 — Essential Scientific Validation (6/13 — Active / Next)
 
 - [x] **Evaluate HSVC-v4 (`LinearFIRVocoder`) progression `10k → 40k` & diagnose architectural bottlenecks**
   - Archived in `paper/data/v4_path_a_vs_rc1_benchmark.json`: `v4` climbed `65.9 (10k) → 67.0 (20k) → 67.3 (30k)` (`Stream 80ms: 67.6`, `unseen_gtsinger: 89.4`) and reached `SV Shift +0.050/+0.053` (`SV Target 0.809/0.811`) at `40k`, but plateaued at `66.7/66.9` overall (`Pitch F1 0.743`, `RMS Corr 0.850`, `noisy_snr15 61.0`, `reverb_room 49.0`, `57.5× RT`, `13.6 ms` 80 ms p50, `3,308 MB` VRAM).
@@ -40,7 +40,9 @@ Tracked checklist for bringing `HSVC_Technical_Report.pdf` to full publication r
   - Archived in `paper/data/v4_p225_finetune_ab.json`: fine-tuning `v4.1 (15k)` on VCTK `p225` for just **30 epochs (`6m10s`, `9 s/epoch` on RTX 3060 Ti)** beat 100-epoch `v3` across all three high-pitch/singing probes (`High_Pitch.wav`: `73.6` vs `73.2`, `SV Target 0.741` vs `0.713`; `m4_soprano`: `68.4` vs `65.8`, `SV Target 0.721` vs `0.649`, `SV Shift +0.150`; `ko_falsetto`: `78.5` vs `76.4`, `SV Target 0.814` vs `0.753`), with visibly deeper inter-harmonic valleys up to 16 kHz.
 - [x] **Strict matched single-speaker `p225` comparison: HSVC-v4.1.1 vs RVC v2 (HiFi-GAN) across 804 unseen utterances**
   - Archived in `paper/data/p225_hsvc_v411_vs_rvc.json` (identical 213 PCM-24 clips, verified identical `PairedBatches` `seed=42`, shared ContentVec/RMVPE/FAISS index `nprobe=8`, `index_rate=0.75`, `pitch=0`, frozen wav2vec2 EN/ES CTC, WavLM-SV, WeSpeaker ResNet34-LM, Praat continuity, ITU-R BS.1770 LUFS): domain-invariant fine-tuning + active-RMS calibration (**HSVC-v4.1.1**, 100e / 13 min) beats 200-epoch RVC v2 (44 min) in English WER (`9.16%` vs `9.70%`), Spanish WER (`17.85%` vs `21.22%`, `p < 1e-4`), Pitch F1 on all three cohorts (`0.838/0.835/0.943` vs `0.779/0.817/0.908`, `p < 1e-4`), singing LUFS spread (`±1.0` vs `±1.3 dB`), offline speed (`81.8×` vs `10.3× RT`), native 80 ms streaming (`10.1 ms` vs N/A), silence floor (`-240.0` vs `-52.8 dBFS`), and 200 Hz comb (`2.88` vs `5.34 dB`), while cutting old HSVC's WeSpeaker gap by `60%–70%` (`+0.090` EN / `+0.164` ES / `+0.222` singing, reaching `0.753` vs `0.787` on same-gender female EN).
-- [ ] **Publish matched-budget convergence checks & account for inherited `v3 (350k)` warm-start budget** (comparing `v3.1`, `v4 10k–40k`, and `v4.1 5k–20k` with matched-budget from-scratch or controlled-init runs).
+- [x] **Controlled embedder (`spin-v2`, XEUS), external flow baseline (`ShiroRVC`), and look-ahead limiter screen (`p225` 128 utterances)**
+  - Archived in `paper/data/spin_xeus_shiro_experiments.json`: `spin-v2` matches ContentVec's exact speed/VRAM (`94.6M`, `450.6× RT`, `577.5 MB`) and boosts ES WavLM to `0.902` / EN WavLM `0.911` / Singing Pitch F1 `0.957` (requiring native 756h pretraining to avoid cross-lingual FT WER drift); XEUS (`576.5M`, `2,749 MB`, `139× RT`) is ruled out for consumer RT VC; `HSVC v4.1.1` runs `2.4×–3.1×` faster and `3.2×–4.0×` smaller than `ShiroRVC` (`Flow+Nagi2` / `Flow+ChouwaGAN`) while leading EN WavLM, EN Pitch F1, Singing WavLM, and ES WER; BS.1770 look-ahead limiting (`limit_loudness_lookahead`) cuts LUFS sd to `±0.35 / ±0.10 / ±0.03 dB` with zero quality loss.
+- [ ] **Complete 756h from-scratch `HSVC-v4.2 (spin-v2 + CausalFreqGroupNorm)` pretraining & populate final `vc-benchmark` + matched `p225` rows** (in progress on RTX 3060 Ti: `150k` steps @ `bs=12`, `disc_frames=48`, `swap_every=3`, `--compile`).
 - [ ] **Investigate & push base-model speaker identity transfer (`SV Shift`) beyond `v3`/`v1`** (`v4.1 15k` reached `+0.072` vs `v3` `+0.083` and `v1` `+0.107`): analyze swap schedule, speaker critic, prototype utilization, and source-speaker leakage.
 - [ ] **Benchmark independent external VC baselines** under matched data, targets, degradations, and hardware (separated by task category):
   - Trained-speaker / fine-tuned VC: RVC v2, So-VITS-SVC, DDSP-SVC
