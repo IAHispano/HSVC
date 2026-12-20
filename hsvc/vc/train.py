@@ -712,6 +712,7 @@ def train_hsvc(
             want_v4 = bool(cfg_json["model"].get("use_v4_vocoder", False))
             base_pkg_meta = torch.load(resolved_base, map_location="cpu", weights_only=True)
             base_is_v4 = bool(base_pkg_meta.get("config", {}).get("use_v4_vocoder", False))
+            base_embedder = str(base_pkg_meta.get("embedder_model") or "contentvec").strip().lower()
             del base_pkg_meta
             if want_v4 and not base_is_v4:
                 net_g, spk_map, new_keys = HSVCGenerator.upgrade_from_package(
@@ -738,9 +739,23 @@ def train_hsvc(
             with torch.no_grad():
                 net_g.timbre_bank.global_emb.weight[0] = net_g.timbre_bank.global_emb.weight[:n_trained].mean(dim=0)
                 net_g.timbre_bank.proto_values.weight[0] = net_g.timbre_bank.proto_values.weight[:n_trained].mean(dim=0)
-            for mod in (net_g.content_norm, net_g.content_down):
-                for p in mod.parameters():
-                    p.requires_grad_(False)
+            cur_embedder = str(embedder or "contentvec").strip().lower()
+            ft_content_lr = float(tcfg.get("finetune_content_lr", 0.0))
+            if cur_embedder == base_embedder and ft_content_lr <= 0.0:
+                for mod in (net_g.content_norm, net_g.content_down):
+                    for p in mod.parameters():
+                        p.requires_grad_(False)
+            elif cur_embedder != base_embedder:
+                print(
+                    f"[HSVC] Warning: fine-tuning embedder '{cur_embedder}' differs from base checkpoint "
+                    f"embedder '{base_embedder}'; keeping content_norm/content_down trainable for adaptation.",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[HSVC] Lightly adapting content_norm/content_down at lr={ft_content_lr:.1e} for target-speaker projection.",
+                    flush=True,
+                )
             print(f"[HSVC] Fine-tuning from base package: {resolved_base}", flush=True)
         else:
             net_g = HSVCGenerator(mcfg).to(resolved_dev)
@@ -903,6 +918,37 @@ def train_hsvc(
                 else []
             )
             v4_vocoder_names = {n for n, _ in v4_vocoder_named_params}
+            _dec_prefixes = (
+                "dec_1d_blocks.",
+                "latent_to_2d.",
+                "src_to_2d.",
+                "spec_2d_blocks.",
+                "head_1d.",
+                "head_2d.",
+            )
+            decoder_named_params = (
+                [
+                    (n, p)
+                    for n, p in net_g.named_parameters()
+                    if p.requires_grad
+                    and n.startswith(_dec_prefixes)
+                    and n not in upgraded_v4_keys
+                    and n not in v4_vocoder_names
+                ]
+                if "finetune_decoder_lr" in tcfg
+                else []
+            )
+            decoder_names = {n for n, _ in decoder_named_params}
+            content_named_params = (
+                [
+                    (n, p)
+                    for n, p in net_g.named_parameters()
+                    if p.requires_grad and n.startswith(("content_norm.", "content_down."))
+                ]
+                if float(tcfg.get("finetune_content_lr", 0.0)) > 0.0
+                else []
+            )
+            content_names = {n for n, _ in content_named_params}
             backbone_named_params = [
                 (n, p)
                 for n, p in net_g.named_parameters()
@@ -910,8 +956,14 @@ def train_hsvc(
                 and not n.startswith("timbre_bank.")
                 and n not in upgraded_v4_keys
                 and n not in v4_vocoder_names
+                and n not in decoder_names
+                and n not in content_names
             ]
             backbone_init = {n: p.detach().clone() for n, p in backbone_named_params}
+            content_init = {n: p.detach().clone() for n, p in content_named_params}
+            content_l2_weight = float(tcfg.get("finetune_content_l2_sp_weight", 2e-4))
+            decoder_init = {n: p.detach().clone() for n, p in decoder_named_params}
+            decoder_l2_scale = float(tcfg.get("finetune_decoder_l2_sp_scale", 0.0))
             v4_vocoder_init = {n: p.detach().clone() for n, p in v4_vocoder_named_params}
             v4_vocoder_l2_scale = float(tcfg.get("finetune_v4_vocoder_l2_sp_scale", 5.0))
             param_groups = [
@@ -921,6 +973,34 @@ def train_hsvc(
                     "lr": tcfg["finetune_backbone_lr"],
                 },
             ]
+            if content_named_params:
+                param_groups.append(
+                    {"params": [p for _, p in content_named_params], "lr": float(tcfg["finetune_content_lr"])}
+                )
+            if decoder_named_params:
+                dec_lr = float(tcfg["finetune_decoder_lr"])
+                param_groups.append({"params": [p for _, p in decoder_named_params], "lr": dec_lr})
+                print(
+                    f"[HSVC] Fine-tuning spectral decoder ({sum(p.numel() for _, p in decoder_named_params):,} params) "
+                    f"at lr={dec_lr:.1e}, l2_sp_scale={decoder_l2_scale:.2f}x",
+                    flush=True,
+                )
+            if not use_swap:
+                net_g._ft_f0_jitter_prob = float(tcfg.get("finetune_prosody_f0_jitter_prob", 0.0))
+                net_g._ft_f0_jitter_semitones = float(tcfg.get("finetune_prosody_f0_jitter_semitones", 12.0))
+                net_g._ft_src_mag_drop_prob = float(tcfg.get("finetune_src_mag_drop_prob", 0.0))
+                net_g._ft_hf_drop_prob = float(tcfg.get("finetune_hf_drop_prob", 0.0))
+                if (
+                    net_g._ft_f0_jitter_prob > 0.0
+                    or net_g._ft_src_mag_drop_prob > 0.0
+                    or net_g._ft_hf_drop_prob > 0.0
+                ):
+                    print(
+                        f"[HSVC] Domain-invariant FT aug enabled (prosody F0 jitter p={net_g._ft_f0_jitter_prob:.2f} "
+                        f"±{net_g._ft_f0_jitter_semitones:.1f} st, src_mag drop p={net_g._ft_src_mag_drop_prob:.2f}, "
+                        f"hf_db drop p={net_g._ft_hf_drop_prob:.2f}).",
+                        flush=True,
+                    )
             if v4_vocoder_named_params:
                 v4_voc_lr = float(tcfg.get("finetune_v4_vocoder_lr", 1.2e-5))
                 param_groups.append({"params": [p for _, p in v4_vocoder_named_params], "lr": v4_voc_lr})
@@ -946,8 +1026,21 @@ def train_hsvc(
         if use_swap:
             backbone_named_params = []
             backbone_init = None
+            content_named_params = []
+            content_init = None
+            content_l2_weight = 0.0
+            decoder_named_params = []
+            decoder_init = None
+            decoder_l2_scale = 0.0
             v4_vocoder_named_params = []
             v4_vocoder_init = None
+        elif not finetune_mode:
+            content_named_params = []
+            content_init = None
+            content_l2_weight = 0.0
+            decoder_named_params = []
+            decoder_init = None
+            decoder_l2_scale = 0.0
 
         l2_sp_weight = float(tcfg.get("finetune_l2_sp_weight", 5e-4)) if finetune_mode else 0.0
         ft_adv_max = float(tcfg.get("finetune_adv_weight", 0.35))
@@ -986,6 +1079,14 @@ def train_hsvc(
                             pg["fused"] = use_fused
                 step = int(ck.get("step", 0))
                 epoch_idx = int(ck.get("epoch", 0))
+                if "sched_g" in ck:
+                    sched_g.load_state_dict(ck["sched_g"])
+                elif step > 0:
+                    sched_g.last_epoch = step
+                if "sched_d" in ck:
+                    sched_d.load_state_dict(ck["sched_d"])
+                elif step > 0:
+                    sched_d.last_epoch = step
                 if isinstance(ck.get("lowest_value"), dict):
                     lowest_value.update(ck["lowest_value"])
                 print(f"[HSVC] Resumed training from epoch {epoch_idx}, step {step}.", flush=True)
@@ -1009,6 +1110,7 @@ def train_hsvc(
                 "step": st,
                 "creation_date": creation_date,
                 "dataset_length": dataset_length_str,
+                "embedder_model": embedder,
                 "author": "HSVC",
             }
 
@@ -1022,6 +1124,8 @@ def train_hsvc(
                 "net_d": net_d.state_dict(),
                 "optim_g": optim_g.state_dict(),
                 "optim_d": optim_d.state_dict(),
+                "sched_g": sched_g.state_dict(),
+                "sched_d": sched_d.state_dict(),
             }
             if use_swap and spk_adv is not None and spk_critic is not None and optim_sc is not None:
                 payload["spk_adv"] = spk_adv.state_dict()
@@ -1105,7 +1209,12 @@ def train_hsvc(
                             spk_critic.update_centroids(clean_emb, sid)
                         last_swap_tb["speaker_critic_acc"] = float((sc_logits_real.argmax(-1) == sid).float().mean().item())
 
-                    if (not finetune_mode) and np.random.rand() < 0.35:
+                    content_aug_p = (
+                        float(tcfg.get("finetune_content_aug_prob", 0.0))
+                        if finetune_mode
+                        else 0.35
+                    )
+                    if content_aug_p > 0.0 and np.random.rand() < content_aug_p:
                         c_scale = 1.0 + 0.05 * torch.randn(content.shape[0], 1, content.shape[-1], device=resolved_dev)
                         content_g = content * c_scale + 0.025 * torch.randn_like(content)
                     else:
@@ -1211,11 +1320,19 @@ def train_hsvc(
                         loss_g1 = loss_g1 + 2.5 * loss_sub_f0
                         if backbone_init is not None and l2_sp_weight > 0.0:
                             l2_sp = sum((p - backbone_init[n]).pow(2).sum() for n, p in backbone_named_params)
+                            if decoder_init is not None and decoder_named_params and decoder_l2_scale > 0.0:
+                                l2_sp = l2_sp + decoder_l2_scale * sum(
+                                    (p - decoder_init[n]).pow(2).sum() for n, p in decoder_named_params
+                                )
                             if v4_vocoder_init is not None and v4_vocoder_named_params:
                                 l2_sp = l2_sp + v4_vocoder_l2_scale * sum(
                                     (p - v4_vocoder_init[n]).pow(2).sum() for n, p in v4_vocoder_named_params
                                 )
                             loss_g1 = loss_g1 + l2_sp_weight * l2_sp
+                        if content_init is not None and content_named_params and content_l2_weight > 0.0:
+                            loss_g1 = loss_g1 + content_l2_weight * sum(
+                                (p - content_init[n]).pow(2).sum() for n, p in content_named_params
+                            )
                     if use_swap:
                         grl_ramp = min(1.0, step / 4000.0)
                         grl_lam = float(tcfg.get("grl_weight", 0.25)) * grl_ramp
@@ -1366,7 +1483,8 @@ def train_hsvc(
                     sched_g.step()
                     if step >= adv_warmup:
                         sched_d.step()
-                    update_ema(ema_g, net_g, decay=min(0.995 if finetune_mode else tcfg["ema_decay"], (1.0 + step) / (10.0 + step)))
+                    ema_target = float(tcfg.get("finetune_ema_decay", 0.995)) if finetune_mode else float(tcfg["ema_decay"])
+                    update_ema(ema_g, net_g, decay=min(ema_target, (1.0 + step) / (10.0 + step)))
                     step += 1
                     step_ms = (time.perf_counter() - step_t0) * 1000.0
                     last_loss_g_val = float(loss_g1.item())

@@ -137,6 +137,43 @@ def test_clean_hsvc_controls_quiet_calibration_preserves_room_noise_floor():
     hf_db = e_db - 10.0
 
     _, _, e_c, _, _ = clean_hsvc_controls(f0, vuv, e_db, hf_db, calibrate_quiet=True)
-    # Active quiet speech is lifted near -18 dBFS, while room noise stays near -50 dBFS (not lifted +16 dB!)
-    assert float(e_c[0, 20]) > -22.0
+    # Active quiet speech is lifted near -15.5 dBFS, while room noise stays near -50 dBFS (not lifted +18 dB!)
+    assert float(e_c[0, 20]) > -20.0
     assert float(e_c[0, 2]) < -46.0
+
+
+def test_clean_hsvc_controls_active_level_stabilizes_quiet_loud_and_ignores_noise():
+    T = 60
+    # 1. Moderately quiet speech (-24 dBFS) and hot speech (-9 dBFS) both converge near -17.5 dBFS active RMS
+    f0 = torch.zeros((2, T))
+    vuv = torch.zeros((2, T))
+    e_db = torch.full((2, T), -80.0)
+    e_db[0, 10:45] = -24.0
+    e_db[1, 10:45] = -9.0
+    f0[:, 10:45] = 200.0
+    vuv[:, 10:45] = 0.85
+    hf_db = e_db - 12.0
+    _, _, e_c, _, _ = clean_hsvc_controls(f0, vuv, e_db, hf_db, calibrate_quiet=True)
+    assert abs(float(e_c[0, 25]) - (-17.5)) < 1.0
+    assert abs(float(e_c[1, 25]) - (-17.5)) < 1.0
+
+    # 2. Pure unvoiced flat noise must remain completely untouched
+    f0_n = torch.zeros((1, T))
+    vuv_n = torch.zeros((1, T))
+    e_n = torch.full((1, T), -32.0)
+    _, _, e_nc, _, _ = clean_hsvc_controls(f0_n, vuv_n, e_n, e_n - 8.0, calibrate_quiet=True)
+    torch.testing.assert_close(e_nc, e_n)
+
+    # 3. Continuous voiced singing with narrow dynamic range gets calibrated cleanly
+    f0_s = torch.full((1, T), 330.0)
+    vuv_s = torch.full((1, T), 0.9)
+    e_s = torch.full((1, T), -25.0)
+    _, _, e_sc, _, _ = clean_hsvc_controls(f0_s, vuv_s, e_s, e_s - 10.0, calibrate_quiet=True)
+    assert abs(float(e_sc[0, 30]) - (-17.5)) < 0.5
+
+    # 4. Dynamic peaky utterance respects p98 <= -10.5 dBFS headroom cap
+    e_dyn = torch.full((1, T), -80.0)
+    e_dyn[0, 10:45] = -24.0
+    e_dyn[0, 20:22] = -12.0  # brief +12 dB peak above active body
+    _, _, e_dc, _, _ = clean_hsvc_controls(f0[:1], vuv[:1], e_dyn, e_dyn - 12.0, calibrate_quiet=True)
+    assert float(torch.quantile(e_dc, 0.98)) <= -10.4

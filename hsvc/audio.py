@@ -189,13 +189,27 @@ def clean_hsvc_controls(
     if calibrate_quiet and T >= 16:
         p98 = torch.quantile(e_db, 0.98, dim=-1, keepdim=True)
         p10 = torch.quantile(e_db, 0.10, dim=-1, keepdim=True)
-        quiet_voice = (p98 < -26.0) & (p98 > -68.0) & ((p98 - p10) > 12.0)
-        gain_db = torch.where(quiet_voice, (-18.0 - p98).clamp(0.0, 42.0), torch.zeros_like(p98))
-        has_room_noise = p10 > -70.0
+        voiced_frac = ((f0 > 1.0) & (vuv >= 0.30)).float().mean(dim=-1, keepdim=True)
+        dynamic_voice = (p98 > -68.0) & ((p98 - p10) > 12.0)
+        sustained_voice = (p98 > -58.0) & (voiced_frac > 0.20)
+        active_voice = dynamic_voice | sustained_voice
+        # Calibrate active-speech RMS smoothly toward HSVC's trained operating point
+        # (~-17.5 dBFS active RMS, capped at p98 <= -10.5 dBFS for headroom) so quiet,
+        # dynamic, and loud recordings render with consistent loudness while silence
+        # and flat noise stay untouched.
+        act_mask = (e_db >= (p98 - 22.0)) & (e_db > -68.0)
+        lin_p = torch.where(act_mask, torch.pow(10.0, e_db / 10.0), torch.zeros_like(e_db))
+        act_count = act_mask.float().sum(dim=-1, keepdim=True).clamp_min(1.0)
+        act_rms_db = 10.0 * torch.log10((lin_p.sum(dim=-1, keepdim=True) / act_count).clamp_min(1e-12))
+        raw_gain_db = (-17.5 - act_rms_db).clamp(-10.0, 42.0)
+        headroom_cap_db = (-10.5 - p98).clamp(-10.0, 42.0)
+        raw_gain_db = torch.minimum(raw_gain_db, headroom_cap_db)
+        gain_db = torch.where(active_voice, raw_gain_db, torch.zeros_like(p98))
+        has_room_noise = dynamic_voice & (p10 > -70.0) & (gain_db > 0.0)
         above_floor = torch.sigmoid((e_db - (p10 + 6.0)) / 3.5)
         frame_gain = torch.where(has_room_noise, gain_db * above_floor, gain_db)
-        e_db = e_db + frame_gain
-        hf_db = hf_db + frame_gain
+        e_db = (e_db + frame_gain).clamp(-100.0, 0.0)
+        hf_db = (hf_db + frame_gain).clamp(-100.0, 0.0)
 
     if active_peak_db is not None:
         active_peak = torch.full((B, 1), float(active_peak_db), device=e_db.device, dtype=e_db.dtype)

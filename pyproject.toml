@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hsvc"
-version = "4.1.0"
+version = "4.1.1"
 description = "HSVC — Unified 48 kHz Harmonic-Spectral Voice Suite (Voice-to-Voice, One-Shot Real-Time, and Multilingual HSVC-TTS)"
 readme = "README.md"
 license = "MIT"

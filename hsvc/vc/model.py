@@ -298,7 +298,15 @@ class HSVCGenerator(nn.Module):
             Tuple[torch.Tensor, torch.Tensor]: (prosody_feats [B, T, 19], g_sil [B, T]).
         """
         voiced = (f0_100hz > 1.0).float()
-        log_f0 = ((torch.log2(f0_100hz.clamp_min(30.0)) - math.log2(200.0)) / 2.0) * voiced
+        f0_for_prosody = f0_100hz
+        jitter_prob = float(getattr(self, "_ft_f0_jitter_prob", 0.0))
+        if self.training and jitter_prob > 0.0:
+            max_st = float(getattr(self, "_ft_f0_jitter_semitones", 12.0))
+            do_shift = torch.rand(f0_100hz.shape[0], 1, device=f0_100hz.device) < jitter_prob
+            semitones = (torch.rand(f0_100hz.shape[0], 1, device=f0_100hz.device) * 2.0 - 1.0) * max_st
+            ratio = torch.where(do_shift, torch.pow(2.0, semitones / 12.0), torch.ones_like(semitones))
+            f0_for_prosody = torch.where(f0_100hz > 1.0, (f0_100hz * ratio).clamp(50.0, 1200.0), f0_100hz)
+        log_f0 = ((torch.log2(f0_for_prosody.clamp_min(30.0)) - math.log2(200.0)) / 2.0) * voiced
         d_log_f0 = F.pad(log_f0[:, 1:] - log_f0[:, :-1], (1, 0)) * voiced
 
         fourier = []
@@ -310,7 +318,13 @@ class HSVCGenerator(nn.Module):
         energy_norm = ((energy_db + 80.0) / 80.0).clamp(0.0, 1.0)
         d_energy = F.pad(energy_norm[:, 1:] - energy_norm[:, :-1], (1, 0))
         g_sil = self.compute_silence_gate(energy_db)
-        unv_hf_cue = (1.0 - voiced) * ((hf_energy_db - energy_db + 30.0) / 30.0).clamp(0.0, 1.0) * g_sil
+        hf_for_cue = hf_energy_db
+        hf_drop_p = float(getattr(self, "_ft_hf_drop_prob", 0.0))
+        if self.training and hf_drop_p > 0.0:
+            do_drop = torch.rand(hf_energy_db.shape[0], 1, device=hf_energy_db.device) < hf_drop_p
+            drop_db = 12.0 + 28.0 * torch.rand(hf_energy_db.shape[0], 1, device=hf_energy_db.device)
+            hf_for_cue = torch.where(do_drop, (hf_energy_db - drop_db).clamp_min(-100.0), hf_energy_db)
+        unv_hf_cue = (1.0 - voiced) * ((hf_for_cue - energy_db + 30.0) / 30.0).clamp(0.0, 1.0) * g_sil
 
         feats = torch.stack(
             [log_f0, d_log_f0, voiced, vuv_conf.clamp(0.0, 1.0), *fourier, energy_norm, d_energy, unv_hf_cue],
@@ -485,7 +499,17 @@ class HSVCGenerator(nn.Module):
         # 2D frequency-coordinate spectral refinement
         coords = self.freq_coords.expand(B, -1, -1, T_stft).to(h2.dtype)
         f2d = self.latent_to_2d(h2).view(B, -1, c.erb_2d_bins, T_stft)
-        f2d = f2d + self.src_to_2d(torch.cat([src_mag_ds.to(h2.dtype), coords], dim=1))
+        src_in = src_mag_ds
+        src_drop_p = float(getattr(self, "_ft_src_mag_drop_prob", 0.0))
+        if self.training and src_drop_p > 0.0:
+            # During single-speaker fine-tuning, mask or frequency-blur harmonic stripes in src_mag_ds
+            # on a subset of batch items so Spec2D cannot infer source gender from input F0 spacing.
+            drop_mask = (torch.rand(B, 1, 1, 1, device=src_in.device) < src_drop_p)
+            harm_ch = src_in[:, :2]
+            harm_mean = harm_ch.mean(dim=2, keepdim=True).expand_as(harm_ch)
+            harm_clean = torch.where(drop_mask, harm_mean, harm_ch)
+            src_in = torch.cat([harm_clean, src_in[:, 2:]], dim=1)
+        f2d = f2d + self.src_to_2d(torch.cat([src_in.to(h2.dtype), coords], dim=1))
         for blk2d in self.spec_2d_blocks:
             f2d = blk2d(f2d, spk)
 
