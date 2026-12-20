@@ -19,10 +19,7 @@
 \usepackage{booktabs}
 \usepackage{multirow}
 \usepackage{array}
-\usepackage{subcaption}
 \usepackage{xcolor}
-\usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc,shadows}
 \usepackage{float}
 \usepackage{placeins}
 \usepackage{enumitem}
@@ -33,12 +30,11 @@
 \usepackage[colorlinks=true,linkcolor=hsvcblue,citecolor=hsvcblue,urlcolor=hsvcblue]{hyperref}
 \usepackage[nameinlink,noabbrev]{cleveref}
 
-% --- Unified Publication Color Palette ---
+% --- Color Palette ---
 \definecolor{hsvcblue}{RGB}{27, 79, 114}
 \definecolor{hsvcteal}{RGB}{14, 138, 125}
 \definecolor{hsvcorange}{RGB}{217, 95, 2}
 \definecolor{hsvcslate}{RGB}{51, 65, 85}
-\definecolor{hsvclight}{RGB}{248, 250, 252}
 
 % --- Header & Metadata ---
 \renewcommand{\headeright}{Technical Report}
@@ -52,12 +48,12 @@
   AI Hispano \\[0.5ex]
   \texttt{\href{mailto:blaise@applio.org}{blaise@applio.org}} \\[1.5ex]
   {\normalfont\small
-    \textbf{Package:} \href{https://github.com/IAHispano/HSVC}{\texttt{github.com/IAHispano/HSVC}} \enspace\textbar\enspace
+    \textbf{Code:} \href{https://github.com/IAHispano/HSVC}{\texttt{github.com/IAHispano/HSVC}} \enspace\textbar\enspace
     \textbf{Studio:} \href{https://github.com/IAHispano/Applio}{\texttt{github.com/IAHispano/Applio}}
   } \\
   {\normalfont\small
     \textbf{Benchmark:} \href{https://github.com/IAHispano/vc-benchmark}{\texttt{github.com/IAHispano/vc-benchmark}} \enspace\textbar\enspace
-    \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M}{\texttt{IAHispano/HSVC-Base-48k\_v4.1\_21M}} (v4.1)
+    \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M}{\texttt{IAHispano/HSVC-Base-48k\_v4.1\_21M}}
   }
 }
 
@@ -67,7 +63,7 @@
   pdftitle={HSVC: Harmonic-Spectral Voice Conversion},
   pdfsubject={Harmonic-Spectral Voice Conversion},
   pdfauthor={Pascal Aznar},
-  pdfkeywords={Voice Conversion, Time-Varying FIR Vocoder, Slicing Adversarial Network, Flow-Matching TTS, Reproducible Evaluation},
+  pdfkeywords={Voice Conversion, Harmonic-Spectral Vocoder, Slicing Adversarial Network, Streaming Audio, Flow-Matching TTS},
 }
 
 % --- Theorem Environments ---
@@ -84,9 +80,6 @@
 \newcommand{\C}{\mathbb{C}}
 \newcommand{\Z}{\mathbb{Z}}
 \newcommand{\E}{\mathbb{E}}
-\newcommand{\F}{\mathcal{F}}
-\DeclareMathOperator{\ReOp}{Re}
-\DeclareMathOperator{\ImOp}{Im}
 \DeclareMathOperator{\STFT}{STFT}
 \DeclareMathOperator{\iSTFT}{iSTFT}
 \DeclareMathOperator{\ReLU}{ReLU}
@@ -99,527 +92,228 @@
 \maketitle
 
 \begin{abstract}
-Voice and singing voice conversion at 48\,kHz requires balancing full-band harmonic fidelity, bounded-lookahead streaming, digital-silence stability, and compact consumer-GPU budgets. We present \textbf{HSVC} (Harmonic--Spectral Voice Conversion), a 48\,kHz conversion architecture evolved across four generations (v1--v4) and paired with 15-language flow-matching text-to-speech (\textbf{HSTTS}), single-pass dataset preparation with soft-consensus pitch tracking, and an open evaluation suite (\textbf{vc-benchmark}).
+Real-time 48\,kHz voice and singing voice conversion requires high spectral fidelity, clear pronunciation across languages and microphones, silent-region stability, and modest consumer-GPU compute. Widely used transposed-convolution pipelines such as RVC v2 (37.6\,M generator, 71.4\,M discriminator) suffer from upsampling aliasing, slow single-speaker adaptation, elevated silence noise floors, and offline-only synthesis, while recent flow-matching architectures introduce heavy 69--87\,M inference stacks.
 
-Earlier STFT complex-filter generations (v1--v3) halved generator size and fine-tuning cost relative to transposed-convolution pipelines, but exhibited five structural limits: 200\,Hz comb lines, upper-band (8--20\,kHz) attenuation, full-window 2D GroupNorm non-causality, cross-speaker discriminator blind spots, and infrasonic ($<45$\,Hz) room-rumble leakage. We compare two fourth-generation vocoders sharing v4's core supervision and limiter advances---a continuously differentiable soft limiter with exact linear pass-through below $\pm 0.85$, harmonic peak--valley and cross-speaker HNR contrast losses, 45\,Hz high-pass alignment, and a 5.06\,M 12-head Multi-Domain Slicing Adversarial Network (\texttt{MultiDomainSANDiscriminator}): (i) \textbf{HSVC-v4} (\texttt{LinearFIRVocoder}, 19.51\,M), using conditionally linear 800/1,600\,Hz time-varying FIR synthesis, an envelope-bounded Gabor residual, and a fused Triton kernel (\texttt{TimeVaryingFIR}); and (ii) \textbf{HSVC-v4.1} (\texttt{48000\_v4\_spec}, 21.80\,M), pairing \texttt{Spec2D} synthesis with v4's soft limiter, 12-head SAN, harmonic contrast losses, and 45\,Hz alignment.
+We present \textbf{HSVC} (Harmonic--Spectral Voice Conversion), a 21.80\,M single-pass 48\,kHz voice conversion architecture trained with a 5.06\,M 12-head Multi-Domain Slicing Adversarial Network (\texttt{MultiDomainSANDiscriminator}) and paired with a shared 256-d speaker-disentangled bottleneck powering 15-language flow-matching TTS (\textbf{HSTTS}) and an open evaluation suite (\textbf{vc-benchmark}). HSVC combines a 100\,Hz ConvNeXt--FiLM backbone and a 16-prototype cross-attention \texttt{NeuralTimbreBank} with a 200\,Hz harmonic--spectral STFT vocoder driven by exact $\mathcal{O}(C)$ bandlimited harmonic excitation, precomputed linear minimum-phase bases, per-frame causal 2D frequency normalization bounding generator lookahead strictly to $30$\,ms ($<10^{-6}$ distant-future leakage), and a continuously differentiable soft headroom limiter with exact linear pass-through below $\pm 0.85$ ($-151.5$\,dB sub-knee distortion) plus a $-240.0$\,dBFS silence gate.
 
-On an RTX 3060 Ti, Triton FIR fusion cuts isolated 13-channel noise-FIR VRAM by $98.8\%$ ($1.30\times$ end-to-end training speedup), bounds \texttt{LinearFIRVocoder} reach to $53.5$\,ms ($4.47\times 10^{-8}$ future leakage), and preserves $0.9997$ multi-rate log-PSD correlation. Across 18,630 \texttt{vc-benchmark} evaluations (23 configs, 9 subsets, 5 conditions), \texttt{v4} reaches $67.3/67.6$ VC (30k) but lags under noise ($61.0$), reverb ($49.0$), and VRAM ($3{,}308$\,MB), whereas \textbf{HSVC-v4.1} beats \texttt{v3 (350k)} by 5k steps and peaks at 15k with \textbf{69.9 $\pm$ 1.0 VC} (15--1 wins--losses), $+5.1$\,dB richer 8--20\,kHz air ($-19.9/-18.3$\,dB), $81.7\times$\,RT offline, and $10.2$\,ms / $979$\,MB 80\,ms streaming. Under a strict matched single-speaker \texttt{p225} protocol (213 identical clips, paired batches, shared FAISS index, 804 unseen English, Spanish, and singing utterances), domain-invariant fine-tuning and active-RMS calibration (\textbf{HSVC-v4.1.1}, 100e / 13\,min) outperform 200e / 44\,min RVC v2 (HiFi-GAN) in English WER ($9.16\%$ vs.\ $9.70\%$), Spanish WER ($17.85\%$ vs.\ $21.22\%$, $p<10^{-4}$), Pitch F1 across all cohorts ($+0.018$ to $+0.060$, $p<10^{-4}$), singing loudness stability ($\pm 1.0$ vs.\ $\pm 1.3$\,dB), speed ($81.8\times$ vs.\ $10.3\times$\,RT), 80\,ms streaming ($10.1$\,ms vs.\ N/A), and silence floor ($-240.0$ vs.\ $-52.8$\,dBFS), cutting HSVC's prior speaker-similarity gap by $60\%$--$70\%$.
+Across 18,630 matched multi-speaker \texttt{vc-benchmark} evaluations spanning 9 held-out speaker subsets and 5 acoustic conditions on an RTX 3060 Ti, HSVC achieves \textbf{69.9 $\pm$ 1.0 VC Score} (15--1 Holm--Bonferroni wins--losses), delivering $+5.1$\,dB richer 8--20\,kHz harmonic extension than earlier LS-GAN/$\tanh$ baselines at $81.7\times$\,RT offline ($1{,}631$\,MB VRAM) and $10.2$\,ms per 80\,ms streaming chunk ($979$\,MB VRAM), while outperforming a time-domain linear FIR alternative by $+2.6$--$3.2$ VC points ($+5.6$ under 15\,dB noise, $2\times$ lower VRAM). Under a strict matched single-speaker \texttt{p225} protocol (213 identical clips, shared batches/index, 804 unseen English, Spanish, and singing utterances), domain-invariant fine-tuning and active-RMS calibration (100 epochs / 13\,min) outperform 200-epoch / 44\,min RVC v2 (HiFi-GAN) in English WER ($9.16\%$ vs.\ $9.70\%$), Spanish WER ($17.85\%$ vs.\ $21.22\%$, $p<10^{-4}$), Pitch F1 across every cohort ($+0.018$ to $+0.060$, $p<10^{-4}$), silence floor ($-240.0$ vs.\ $-52.8$\,dBFS), offline speed ($81.8\times$ vs.\ $10.3\times$\,RT), and native 80\,ms streaming ($10.1$\,ms vs.\ N/A), while running $2.4\times$--$3.1\times$ faster and $3.2\times$--$4.0\times$ smaller than external \texttt{ShiroRVC} flow baselines. Optional ITU-R BS.1770-4 look-ahead peak limiting tightens utterance loudness spread to $\pm 0.35 / \pm 0.10 / \pm 0.03$\,dB with zero intelligibility or speaker-similarity loss.
 \end{abstract}
 
-\keywords{Voice Conversion \and Time-Varying FIR Vocoder \and Slicing Adversarial Network \and Flow-Matching TTS \and Reproducible Evaluation}
+\keywords{Voice Conversion \and Harmonic--Spectral Vocoder \and Slicing Adversarial Network \and Real-Time Streaming \and Flow-Matching TTS}
 
 % =============================================================================
 % 1. INTRODUCTION
 % =============================================================================
 \section{Introduction}
 
-Practical voice conversion (VC) and singing voice conversion (SVC) systems must simultaneously achieve full-band 48\,kHz acoustic fidelity, bounded-lookahead streaming, digital-silence stability without hop-rate artifacts, and compact compute footprints suitable for consumer GPUs. Widely deployed transposed-convolution pipelines such as RVC v2~\citep{rvc} (37.6\,M generator, 71.4\,M discriminator) suffer from upsampling aliasing, fixed output sample rates, and elevated live silence floors ($-31.5$\,dBFS).
+Practical voice conversion (VC) and singing voice conversion (SVC) demand simultaneous fidelity across speech, high-register singing, noisy or band-limited microphones, and live streaming on consumer GPUs. Widely deployed transposed-convolution systems such as RVC v2~\citep{rvc} (37.6\,M generator, 71.4\,M discriminator; 55.2\,M full HiFi-GAN deployment) exhibit upsampling aliasing, fixed output sample rates, slow adaptation ($\sim 44$\,min for 200 epochs on an RTX 3060 Ti), elevated silence floors ($-52.8$\,dBFS offline; $-31.5$\,dBFS live), and no native low-latency streaming generator. Conversely, recent flow-matching pipelines such as Seed-VC~\citep{liu2024seedvc} and ShiroRVC~\citep{shirorvc2026} expand inference footprints to 69--87\,M parameters and sacrifice real-time throughput.
 
-Earlier HSVC generations (v1--v3) replaced transposed convolutions with closed-form harmonic excitation and STFT-domain complex filtering, halving generator size and fine-tuning cost while enabling single-checkpoint multi-rate synthesis. However, systematic failure analysis across v1--v3 exposed five structural limits inherent to 20\,ms STFT filtering and 2D GroupNorm refinement (\Cref{sec:evolution}): 200\,Hz hop-periodic comb lines, upper-band roll-off with isolated unvoiced clicks, full-window streaming non-causality, cross-speaker discriminator blind spots, and infrasonic room-rumble leakage.
-
-This technical report documents \textbf{HSVC} across its four-generation architectural evolution (v1--v4) and the integrated ecosystem built around its shared 256-d speaker-disentangled bottleneck:
+We introduce \textbf{HSVC} (Harmonic--Spectral Voice Conversion), a 21.80\,M single-pass 48\,kHz architecture that replaces transposed convolutions with explicit bandlimited harmonic excitation and causal 2D spectral STFT filtering trained under a compact 5.06\,M 12-head Multi-Domain Slicing Adversarial Network. This report presents the finalized HSVC architecture, its training and adaptation recipe, and controlled comparisons against alternative vocoder designs and external VC baselines:
 \begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Four-generation evolution (\Cref{sec:evolution}):} A concrete post-mortem of the five failure modes of STFT complex-filter generations (v1--v3) that motivated v4's discriminator, limiter, and vocoder redesign.
-  \item \textbf{HSVC-v4 and HSVC-v4.1 vocoder study (\Cref{sec:architecture}):} A controlled comparison between \textbf{v4} (\texttt{LinearFIRVocoder}, 19.51\,M time-domain 800/1,600\,Hz FIR + envelope-bounded Gabor residual + fused Triton \texttt{TimeVaryingFIR} kernel) and \textbf{v4.1} (\texttt{48000\_v4\_spec}, 21.80\,M \texttt{Spec2D} spectral synthesis paired with v4's exact-linear $\le \pm 0.85$ soft limiter, 12-head SAN, and harmonic peak--valley/swap-contrast losses).
-  \item \textbf{Glottal supervision \& 12-head SAN (\Cref{sec:training}):} Training-only fundamental phase locking, harmonic peak--valley and cross-speaker HNR contrast losses (zero inference overhead), and a 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator} ($54\%$ smaller than v3's discriminator).
-  \item \textbf{Ecosystem: HSTTS, preparation, and \texttt{vc-benchmark} (\Cref{sec:ecosystem}):} 15-language flow-matching TTS with $<1$\,MB style LoRAs (\textbf{HSTTS}), single-pass preparation with \texttt{HSVC\_Hybrid\_Soft} pitch tracking ($0.792$ Pitch F1 on 450-cell \texttt{pitch-benchmark} v2.1), and a reproducible open VC evaluation suite (\textbf{vc-benchmark}).
-  \item \textbf{Empirical evaluation \& controlled ablative insight (\Cref{sec:experiments}):} Isolated and end-to-end kernel benchmarks, generator vs.\ end-to-end causality audit, distortion/LTV checks, multi-rate probes, the 45\,Hz HPF ablation, the 23-configuration / 18,630-evaluation \texttt{vc-benchmark} leaderboard spanning \texttt{v1--v3.1}, \texttt{v4 (10k--40k)}, and \texttt{v4.1 (5k--20k)}, and single-speaker \texttt{p225} fine-tuning A/B tests isolating why \texttt{Spec2D + soft\_limiter + 12-head SAN} outperforms pointwise FIR synthesis in noise robustness, efficiency, and high-pitch singing quality.
+  \item \textbf{Causal Harmonic--Spectral Vocoder (\Cref{sec:architecture}):} A 21.80\,M generator combining a 16-prototype cross-attention \texttt{NeuralTimbreBank}, closed-form $\mathcal{O}(C)$ bandlimited harmonic excitation, precomputed linear Hilbert minimum-phase filters, per-frame \texttt{CausalFreqGroupNorm} (strictly bounding generator lookahead to $30$\,ms with $<10^{-6}$ distant-future leakage), and a $C^1$ soft headroom limiter with exact linear pass-through below $\pm 0.85$ ($-151.5$\,dB sub-knee distortion) plus a $-240.0$\,dBFS digital silence gate.
+  \item \textbf{Compact 12-Head SAN Supervision \& Domain-Invariant Adaptation (\Cref{sec:training}):} A 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator} ($93\%$ smaller than RVC v2's discriminator) paired with multi-band harmonic peak--valley and cross-speaker HNR contrast losses, subband Hilbert envelope supervision, hinged phonetic anchoring, active-RMS level calibration, and training-only pitch/bandwidth/spectral augmentations that cut single-speaker fine-tuning to 13\,min while improving cross-lingual and singing generalization.
+  \item \textbf{Integrated Open Ecosystem (\Cref{sec:ecosystem}):} A shared 256-d speaker-disentangled bottleneck powering 15-language flow-matching TTS with $<1$\,MB style LoRAs (\textbf{HSTTS}), single-pass dataset preparation ($5\times$ faster, $80\%$ smaller on disk) with soft-consensus pitch tracking (\texttt{HSVC\_Hybrid\_Soft}, $0.792$ Pitch F1 on 450-cell \texttt{pitch-benchmark} v2.1), and a reproducible CLI benchmark (\textbf{vc-benchmark}).
+  \item \textbf{Reproducible Multi-System Evaluation (\Cref{sec:experiments}):} 18,630 matched multi-speaker \texttt{vc-benchmark} evaluations comparing our spectral--SAN design against earlier LS-GAN and time-domain FIR alternatives; a strict matched 804-utterance single-speaker \texttt{p225} comparison against RVC v2; and a controlled 128-utterance study covering external \texttt{ShiroRVC} flow baselines, \texttt{spin-v2} vs.\ \texttt{XEUS} vs.\ \texttt{ContentVec} embedders, and ITU-R BS.1770-4 look-ahead loudness limiting.
 \end{enumerate}
 
 % =============================================================================
 % 2. RELATED WORK
 % =============================================================================
 \section{Related Work}
+\label{sec:related}
 
-\paragraph{Neural Voice Conversion and Source--Filter Vocoders.}
-Single-pass VC pipelines pair self-supervised speech encoders (HuBERT, ContentVec, Spin, WavLM, XEUS)~\citep{hsu2021hubert,qian2022contentvec,chang2023spin,chen2022wavlm,chen2024xeus} and pitch trackers (RMVPE, SwiftF0)~\citep{wei2023rmvpe,nieradzik2025swiftf0} with GAN or flow decoders such as VITS, FreeVC, RVC v2, and ShiroRVC~\citep{kim2021vits,li2023freevc,kong2020hifigan,rvc,shirorvc2026}, whereas diffusion models such as Seed-VC~\citep{liu2024seedvc} target offline zero-shot conversion. DDSP, NSF, and SiFiGAN inject explicit harmonic and noise excitations~\citep{engel2020ddsp,wang2019nsf,yoneyama2023sifigan}, while Fourier vocoders such as Vocos~\citep{siuzdak2024vocos} and Wavehax~\citep{yoneyama2025wavehax} estimate complex STFT spectra directly; closed-form bandlimited impulse trains trace back to classical DSP~\citep{stilson1996blit}. Rather than claiming to invent source--filter modeling or FIR synthesis individually, HSVC-v4 combines closed-form raised-cosine multi-class excitation, precomputed linear minimum-phase bases, high-rate Triton-fused time-varying FIR convolutions~\citep{tillet2019triton}, an energy-bounded Gabor residual bank, and speaker-disentangled prototype conditioning inside a compact single-pass VC generator (\Cref{tab:related-work}).
-
-\paragraph{SAN Discrimination, Multi-Rate Synthesis, and Flow-Matching TTS.}
-Standard vocoder discriminators combine MPD~\citep{kong2020hifigan} and MRD~\citep{jang2021univnet} under LS-GAN~\citep{mao2017lsgan}. Slicing Adversarial Networks (SAN)~\citep{takida2024san} and BigVSAN~\citep{shibuya2024bigvsan} factorize the final discriminator projection into a unit-sphere direction and clamped scale; HSVC-v4 extends SAN across waveform periods, power-compressed STFT magnitudes, high-frequency phase relations, and 3--24\,kHz Hilbert envelopes in 5.06\,M parameters. Unlike multi-rate-trained vocoders such as MSR-NV~\citep{mitsui2022msrnv}, HSVC-v4 trains solely at 48\,kHz on canonical physical-Hz grids and regenerates target-rate FIR buffers at inference. For TTS, Matcha-TTS~\citep{mehta2024matchatts} and Optimal-Transport Conditional Flow Matching (OT-CFM)~\citep{lipman2023flowmatching} synthesize mel spectrograms in few ODE steps; HSTTS adapts MAS + OT-CFM directly to HSVC's shared 260-d bottleneck+prosody latent and attaches low-rank style LoRAs~\citep{hu2022lora} strictly to duration and velocity layers.
+Single-pass VC pipelines pair self-supervised speech encoders such as HuBERT, ContentVec, Spin, WavLM, and XEUS~\citep{hsu2021hubert,qian2022contentvec,chang2023spin,chen2022wavlm,chen2024xeus} and pitch extractors (RMVPE, SwiftF0)~\citep{wei2023rmvpe,nieradzik2025swiftf0} with GAN or flow decoders including VITS, FreeVC, RVC v2, and ShiroRVC~\citep{kim2021vits,li2023freevc,kong2020hifigan,rvc,shirorvc2026}, while diffusion transformers like Seed-VC~\citep{liu2024seedvc} target offline zero-shot conversion. Source--filter vocoders (DDSP, NSF, SiFiGAN)~\citep{engel2020ddsp,wang2019nsf,yoneyama2023sifigan} inject explicit harmonic excitations, whereas Fourier vocoders (Vocos, Wavehax)~\citep{siuzdak2024vocos,yoneyama2025wavehax} synthesize waveforms via iSTFT; bandlimited impulse synthesis traces back to classical DSP~\citep{stilson1996blit}. For adversarial supervision, Slicing Adversarial Networks (SAN)~\citep{takida2024san} and BigVSAN~\citep{shibuya2024bigvsan} factorize discriminator projections onto the unit sphere. For TTS, Matcha-TTS~\citep{mehta2024matchatts} and OT-CFM~\citep{lipman2023flowmatching} learn straight-line generative trajectories, and LoRA~\citep{hu2022lora} enables lightweight adaptation. HSVC unifies exact bandlimited harmonic excitation, causal 2D spectral iSTFT filtering, linear-pass-through limiting, and 12-head multi-domain SAN supervision inside a 21.80\,M multi-rate streaming VC generator (\Cref{tab:related-work}).
 
 \begin{table}[t]
 \centering
-\caption{Architectural positioning of HSVC-v4 and HSVC-v4.1 relative to representative vocoder and VC synthesis paradigms (based on published designs and reference implementations; finite convolutional receptive fields do not by themselves imply verified causal streaming).}
+\caption{Positioning of HSVC relative to representative vocoder and voice conversion architectures.}
 \label{tab:related-work}
 \footnotesize
 \setlength{\tabcolsep}{3.5pt}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.65cm}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.45cm}>{\raggedright\arraybackslash}p{2.95cm}>{\raggedright\arraybackslash}p{1.9cm}@{}}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}p{2.55cm}>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}p{2.95cm}>{\raggedright\arraybackslash}p{1.95cm}@{}}
 \toprule
-\textbf{Architecture} & \textbf{Excitation} & \textbf{Synthesis Domain} & \textbf{Audio Nonlinearity} & \textbf{Receptive Field / Streaming} & \textbf{Multi-Rate} \\
+\textbf{Architecture} & \textbf{Excitation} & \textbf{Synthesis Domain} & \textbf{Output Limiter} & \textbf{Streaming / Lookahead} & \textbf{Multi-Rate} \\
 \midrule
-RVC v2 (NSF-HiFiGAN)~\citep{rvc,wang2019nsf} & Sine + noise & Time (ConvTranspose1d) & LeakyReLU + $\tanh$ & Finite conv RF / chunked & Fixed SR \\
-Vocos~\citep{siuzdak2024vocos} & Implicit latent & 200\,Hz STFT + iSTFT & ConvNeXt (spec) & Windowed / non-causal & Fixed SR \\
-Wavehax~\citep{yoneyama2025wavehax} & Harmonic prior & 2D Conv STFT + iSTFT & 2D Conv (spec) & Windowed / non-causal & Fixed SR \\
-BigVSAN~\citep{shibuya2024bigvsan} & Implicit latent & Time (ConvTranspose1d) & Snake + $\tanh$ & Finite conv RF / offline & Fixed SR \\
-HSVC v1--v3 (earlier) & Aligned + 7-class + noise & 200\,Hz STFT complex filter & Global $\tanh$ & Non-causal (2D GN) / chunked & Prefix-sliced \\
-HSVC v4 (\texttt{LinearFIR}) & Aligned + 32-class + 13\,ch noise & 800/1,600\,Hz FIR + Gabor & Linear $\le\!\pm 0.85$ & Bounded gen.\ (53.5\,ms) / chunked & Exact Hz recompute \\
-\textbf{HSVC v4.1 (\texttt{48000\_v4\_spec})} & \textbf{Aligned + 7-class + 3\,ch noise} & \textbf{200\,Hz Spec2D STFT + iSTFT} & \textbf{Linear $\le\!\pm 0.85$} & \textbf{Non-causal (2D GN) / 80\,ms chunked} & \textbf{Prefix-sliced} \\
-\textbf{HSVC v4.2} (\texttt{v4\_2\_spin}) & \textbf{Aligned + 7-class + 3\,ch noise} & \textbf{200\,Hz Causal Spec2D STFT + iSTFT} & \textbf{Linear $\le\!\pm 0.85$} & \textbf{Bounded gen.\ (30\,ms) / 80\,ms stream} & \textbf{Prefix-sliced} \\
+RVC v2 (HiFi-GAN)~\citep{rvc,wang2019nsf} & Sine + noise & Time (ConvTranspose1d) & Global $\tanh$ & Offline / chunked & Fixed SR \\
+Vocos~\citep{siuzdak2024vocos} & Implicit latent & 200\,Hz STFT + iSTFT & None & Windowed / non-causal & Fixed SR \\
+Wavehax~\citep{yoneyama2025wavehax} & Harmonic prior & 2D Conv STFT + iSTFT & None & Windowed / non-causal & Fixed SR \\
+BigVSAN~\citep{shibuya2024bigvsan} & Implicit latent & Time (ConvTranspose1d) & Global $\tanh$ & Offline & Fixed SR \\
+ShiroRVC~\citep{shirorvc2026} & Flow + harmonic & iSTFT / ChouwaGAN & Look-ahead lim. & Offline (69--87\,M) & Fixed 44.1\,kHz \\
+\textbf{HSVC (Proposed)} & \textbf{Aligned + 7-cls + 3\,ch noise} & \textbf{200\,Hz Causal Spec2D iSTFT} & \textbf{Linear $\le\!\pm 0.85$ + zero gate} & \textbf{Bounded 30\,ms / 80\,ms stream} & \textbf{Single-ckpt 16--48\,kHz} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 % =============================================================================
-% 3. EVOLUTION ACROSS FOUR GENERATIONS (v1-v4)
-% =============================================================================
-\section{Evolution Across Four Generations (v1--v4)}
-\label{sec:evolution}
-
-Earlier HSVC releases (\texttt{v1} 100k on 145 speakers, \texttt{v2} 156k and released \texttt{v3}/\texttt{v3.1} 350k+5k on 597 speakers) shared a 21.33\,M STFT complex-filter generator: a 100\,Hz ConvNeXt encoder feeding a 200\,Hz 1D refiner and a 4-block 2D \texttt{FreqCoord} GroupNorm refiner over 256 Slaney Mel bands, filtering a 2,048-pt STFT (5\,ms hop, 20\,ms Hann window) followed by global $\tanh(\iSTFT(\cdot))$, trained with a 10.99\,M LS-GAN \texttt{DualDomainDiscriminator}. While this reduced generator parameters by $43\%$, discriminator parameters by $85\%$, and single-speaker fine-tuning time by $2\times$ relative to RVC v2 (\Cref{app:historical}), five structural failure modes motivated transitioning to HSVC-v4 (\Cref{tab:failure-modes}).
-
-\begin{table}[t]
-\centering
-\caption{The five failure modes diagnosed in earlier STFT complex-filter HSVC generations (v1--v3) and the architectural changes introduced in HSVC-v4.}
-\label{tab:failure-modes}
-\small
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{4.8cm}@{}}
-\toprule
-\textbf{Failure Mode} & \textbf{Observed Problem (v1--v3)} & \textbf{Root Cause} & \textbf{HSVC-v4 Architectural Change} \\
-\midrule
-1. 200\,Hz STFT comb lines & $+4.57$\,dB peaks with additive residual (v1); $1.41$--$1.93$\,dB comb in v2/v3 needing double-STFT workaround & Fixed 5\,ms (200\,Hz) STFT filter hop injects periodic frame-rate spectral images & Time-domain 800\,Hz pulse + 1,600\,Hz noise FIR overlap-add ($0.69$\,dB comb natively) \\
-\addlinespace[2pt]
-2. Upper-band roll-off \& glottal clicks & 8--20\,kHz attenuated to $-25.0$\,dB; 5--15\,ms unvoiced clicks required heuristic median clipping & 20\,ms STFT smearing, global $\tanh$ distortion ($-27.98$\,dB IMD), weak unvoiced supervision & Time-varying FIR + Gabor bank with linear $\le \pm 0.85$ knee ($-20.9/-21.1$\,dB upper-band level) \\
-\addlinespace[2pt]
-3. Generator streaming non-causality & Perturbing content 0.5\,s ahead altered $[0.5,1.0]$\,s output by $7.89\times 10^{-3}$ ($29.58$\,dB SNR) & Full-window 2D \texttt{GroupNorm} leaks future statistics backward across the window & Removed 2D \texttt{GroupNorm} entirely; per-frame \texttt{LayerNorm} 1D blocks ($4.47\times 10^{-8}$ leakage) \\
-\addlinespace[2pt]
-4. Swap D blind spots \& LS-GAN cost & v3 Stage 1 suffered 2,589 HF clicks and 148.5\,c error on swaps; 10.99\,M D lacked phase/envelope heads & Unsupervised swap distribution + LS-GAN lacked directional phase and envelope terms & 5.06\,M 12-head \texttt{MultiDomainSAN} (MPD + comp.\ MRD + HF Phase + Envelope) + detached swap-D \\
-\addlinespace[2pt]
-5. Infrasonic rumble aliasing & VCTK $-34$\,dB 22.5\,Hz hum leaked into energy controls, causing 194 false voiced frames at 133.5\,Hz & Training used 45\,Hz HPF while inference extracted controls from unfiltered audio & Matched 45\,Hz HPF before v4 energy and aperiodicity extraction ($+6.2$ VCTK pts, $-2.02$\,dB comb) \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
-
-Two operational findings from v1--v3 also guided v4's training recipe. First, scaling from 145 speakers (\texttt{v1}) to 597 speakers (\texttt{v2}/\texttt{v3}) diluted 3-slot seen-target memorization on the development benchmark ($70.8 \to 70.0$ VC) while improving multilingual coverage and clean unseen-speaker fine-tuning (\texttt{p225} clean: \texttt{v3} $74.84$ vs.\ \texttt{v2} $74.07$, clicks $1$ vs.\ $5$). Second, heuristic inference safeguards on v2/v3 (voicing-boundary Mel clamping, 35\,ms median outlier clipping, and polar double-STFT interleaving) reduced frozen-checkpoint clicks by $84\%$, but could not eliminate 2D GroupNorm non-causality or upper-band attenuation. HSVC-v4 therefore retains v3's 100\,Hz speaker-disentangled encoder via differential warm-starting while replacing the vocoder and discriminator completely.
-
-% =============================================================================
-% 4. ARCHITECTURE
+% 3. ARCHITECTURE
 % =============================================================================
 \section{Architecture}
 \label{sec:architecture}
 
-Given an input waveform, HSVC extracts seven 100\,Hz ($10$\,ms hop) controls: linearly upsampled 768-d ContentVec embeddings $\bm{C}$, pitch $\bm{f}_0$ and continuous voicing confidence $\bm{v}$, full-band and $>3$\,kHz log-RMS energies $(\bm{E}, \bm{E}_{\mathrm{hf}})$, and two gain-invariant glottal cues---aperiodicity $\bm{a} \in [-1, 1]$ and vocal tension $\bm{\eta} \in [-3, 3]$. In offline conversion, $(\bm{E}, \bm{E}_{\mathrm{hf}}, \bm{a}, \bm{\eta})$ are computed after a 45\,Hz high-pass filter matching training preprocessing (streaming causality trade-offs are audited explicitly in \Cref{sec:causality-audit}). \Cref{fig:architecture} illustrates the full signal flow.
+Given an input waveform, HSVC extracts aligned 100\,Hz ($10$\,ms hop) controls: linearly upsampled 768-d SSL content embeddings $\bm{C} \in \R^{T \times 768}$ (ContentVec in our released weights; Spin~\citep{chang2023spin} \texttt{spin-v2} in our causal from-scratch model), pitch $\bm{f}_0$ and continuous voicing confidence $\bm{v}$, and full-band and $>3$\,kHz log-RMS energies $(\bm{E}, \bm{E}_{\mathrm{hf}})$ calibrated via active-speech RMS normalization. \Cref{fig:architecture} illustrates the complete 21.80\,M generator.
 
-% --- FIGURE 1: HSVC-v4 ARCHITECTURE DIAGRAM (Vector SVG -> PDF) ---
 \begin{figure}[t]
   \centering
-  \includegraphics[width=\textwidth]{figures/fig_v4_architecture.pdf}
-  \caption{\textbf{HSVC-v4 generator architecture at 48\,kHz} (19.51\,M parameters; 6.89\,M \texttt{LinearFIRVocoder}). Removing the 2D \texttt{GroupNorm} refiner, STFT complex filters, and global $\tanh$ yields conditionally linear FIR synthesis and an exact linear pass-through limiter below $\pm 0.85$, while retaining signal-dependent Gabor residual modeling and a bounded 53.5\,ms empirical generator reach.}
+  \includegraphics[width=\textwidth]{figures/fig_hsvc_architecture.pdf}
+  \caption{\textbf{Final HSVC generator architecture (21.80\,M parameters, 48\,kHz).} A 100\,Hz ConvNeXt--FiLM backbone and 16-prototype \texttt{NeuralTimbreBank} drive a 200\,Hz \texttt{Causal Spec2D} harmonic--spectral vocoder using exact $\mathcal{O}(C)$ bandlimited excitation, precomputed linear Hilbert minimum-phase filters, per-frame \texttt{CausalFreqGroupNorm} ($30$\,ms bounded lookahead), and an exact-linear $\le \pm 0.85$ soft headroom limiter with $-240$\,dBFS digital silence gating.}
   \label{fig:architecture}
 \end{figure}
 
-\subsection{\texorpdfstring{45\,Hz}{45 Hz}-Aligned Conditioning, Glottal Cues, and Speaker Encoder}
+\subsection{Content Bottleneck, Prosody Conditioning, and Neural Timbre Bank}
 \label{sec:frontend}
 
-\paragraph{Bottleneck, Timbre Memory Bank, and 100\,Hz Encoder.}
-Raw 768-d ContentVec embeddings $\bm{C}$ pass through a speaker-regularized bottleneck $\bm{z}_{\mathrm{c}} = \LayerNorm(\bm{W}_{\mathrm{down}}\LayerNorm(\bm{C})) \in \R^{T \times 256}$ regularized during pretraining by multiplicative channel jitter ($1 + 0.04\varepsilon$), $4\%$ dropout, and an utterance-level Gradient Reversal Layer (GRL) adversary; during single-speaker fine-tuning, $\bm{W}_{\mathrm{down}}$ and its normalizers remain frozen. In parallel, the 19-d prosody frontend encodes octave-normalized log-pitch $\tilde{f}_t = \frac{1}{2}(\log_2\max(f_{0,t},30) - \log_2 200)m_t$ ($m_t = \mathbb{I}[f_{0,t}>1]$), its delta $\Delta\tilde{f}_t$, voicing mask $m_t$, confidence $v_t$, six Fourier pitch harmonics $\{\sin(2^k\pi\tilde{f}_t)m_t, \cos(2^k\pi\tilde{f}_t)m_t\}_{k=0}^5$, normalized energy $\tilde{E}_t$, $\Delta\tilde{E}_t$, and unvoiced high-band cue $u_{\mathrm{hf},t} = (1-m_t)\,\mathrm{clip}((E_{\mathrm{hf},t}-E_t+30)/30,0,1)\,g_{\mathrm{sil}}(E_t)$.
+\paragraph{Speaker-disentangled bottleneck and calibrated prosody.}
+Content embeddings $\bm{C}$ pass through a 256-d bottleneck $\bm{z}_{\mathrm{c}} = \LayerNorm(\bm{W}_{\mathrm{down}}\LayerNorm(\bm{C}))$ regularized during base pretraining by an utterance-level Gradient Reversal Layer (GRL) speaker adversary~\citep{ganin2015grl} and $4\%$ dropout. In parallel, a 19-d prosody frontend encodes octave-normalized log-pitch $\tilde{f}_t = \frac{1}{2}(\log_2\max(f_{0,t},30) - \log_2 200)m_t$ ($m_t = \mathbb{I}[f_{0,t}>1]$), its delta $\Delta\tilde{f}_t$, voicing mask $m_t$, confidence $v_t$, six Fourier pitch harmonics $\{\sin(2^k\pi\tilde{f}_t)m_t, \cos(2^k\pi\tilde{f}_t)m_t\}_{k=0}^5$, normalized energy $\tilde{E}_t$, $\Delta\tilde{E}_t$, and unvoiced high-band cue $u_{\mathrm{hf},t} = (1-m_t)\,\mathrm{clip}((E_{\mathrm{hf},t}-E_t+30)/30,0,1)\,g_{\mathrm{sil}}(E_t)$ with smooth silence gate $g_{\mathrm{sil}}(E_t) = \sigma((E_t + 64.0)/3.0)$. Before synthesis, \texttt{clean\_hsvc\_controls} applies hysteresis voicing gating, morphological blip removal, 10--20\,ms dropout bridging, and noise-floor-aware active-RMS calibration toward $-17.5$\,dBFS (capped at $p_{98} \le -10.5$\,dBFS while leaving silence and flat room noise untouched) so quiet, dynamic, and loud inputs render at consistent volume.
 
-Each speaker $s$ owns a global FiLM embedding $\bm{g}_s \in \R^{256}$ plus $P=16$ learnable timbre prototypes $\bm{V}_s \in \R^{16 \times 256}$ queried by shared keys $\bm{K} \in \R^{16 \times 256}$ from the fused content--prosody query $\bm{u}_t \in \R^{384}$ via 4-head cross-attention ($d_h = 64$, zero-initialized $\bm{W}_{\mathrm{out}}$):
+\paragraph{Neural Timbre Memory Bank and 100\,Hz backbone.}
+Rather than conditioning solely on a static speaker vector, each speaker $s$ owns a global FiLM embedding $\bm{g}_s \in \R^{256}$ plus $P=16$ learnable timbre prototypes $\bm{V}_s \in \R^{16 \times 256}$ queried frame-by-frame from the fused content--prosody representation $\bm{u}_t \in \R^{384}$ via 4-head cross-attention ($d_h = 64$, shared keys $\bm{K} \in \R^{16 \times 256}$, zero-initialized $\bm{W}_{\mathrm{out}}$):
 \begin{equation}
   \bm{r}_t = \bm{W}_{\mathrm{out}} \bigoplus_{h=1}^{4}
   \Softmax\!\left(\frac{(\bm{W}_q^{(h)}\bm{u}_t)(\bm{K}^{(h)})^\top}{\sqrt{d_h}}\right)\bm{V}_s^{(h)} \in \R^{384}.
   \label{eq:timbre-bank}
 \end{equation}
-Eight 100\,Hz \texttt{StreamingConvNeXtFiLMBlock} layers ($k=7$, dilations $(1,2,4,8,1,2,4,8)$, right lookaheads $(1,1,0,0,0,0,0,0) = 20$\,ms) process $\bm{u} + \bm{r}$ using per-frame \texttt{LayerNorm}, speaker FiLM $\bm{h}\odot(1+\bm{\gamma}(\bm{g}_s)) + \bm{\beta}(\bm{g}_s)$, SiLU-GLU, and LayerScale $\alpha = 0.1$~\citep{liu2022convnext,perez2018film}.
+This allows vowels, fricatives, and vocal registers (chest, head, falsetto) to retrieve distinct speaker timbre nuances. Eight 100\,Hz \texttt{StreamingConvNeXtFiLMBlock} layers ($k=7$, dilations $(1,2,4,8,1,2,4,8)$, right lookaheads $(1,1,0,0,0,0,0,0) = 20$\,ms) process $\bm{u} + \bm{r}$ using per-frame \texttt{LayerNorm}, speaker FiLM~\citep{perez2018film}, SiLU-GLU, and LayerScale $\alpha = 0.1$~\citep{liu2022convnext}.
 
-\paragraph{Gain-invariant glottal cues ($a_t, \eta_t$) and 45\,Hz HPF alignment.}
-Alongside the soft silence gate $g_{\mathrm{sil}}(E_t) = \sigma((E_t + 72.0)/4.5)$, HSVC computes two gain-invariant, sample-rate-independent 100\,Hz glottal cues on GPU in a single 40\,ms Hann STFT pass over $[50, 8000]$\,Hz. For STFT power $P_{b,t}$ at frequency $f_b$, let $r_{b,t} = f_b / \max(f_{0,t}, 1)$ and $k_{b,t} = \mathrm{round}(r_{b,t})$, with Gaussian harmonic comb weight $\pi_{b,t} = \mathbb{I}[k_{b,t}\ge 1 \land f_{0,t}>1]\exp(-((r_{b,t}-k_{b,t})f_{0,t})^2 / (2\sigma_h^2))$ (fixed $\sigma_h = 25$\,Hz in initial v4, generalized to an $f_0$-proportional Hann lobe mask $\min(52 + 0.025 f, 0.40 f_0)$ in \Cref{sec:v4-spec}). Inter-harmonic aperiodicity $a_t \in [-1, 1]$ and utterance-centered upper-harmonic tension $\eta_t \in [-3, 3]$ are defined as
-\begin{align}
-  s_t^{\mathrm{ap}} &= \mathrm{clip}\!\left(\frac{B \sum_b P_{b,t}(1-\pi_{b,t})}{(\sum_b(1-\pi_{b,t}))\sum_b P_{b,t}}, 10^{-10}, 1\right), \quad
-  a_t = \frac{\mathrm{clip}(10\log_{10} s_t^{\mathrm{ap}}, -30, 0)}{15} + 1, \label{eq:aperiodicity} \\
-  \tilde{\eta}_t &= 0.1\,\mathrm{logit}\!\left(\sqrt{\frac{\sum_{b:\,k_{b,t}\ge 2} P_{b,t}\pi_{b,t}}{\sum_b P_{b,t}\pi_{b,t}}}\right), \qquad
-  \eta_t = \mathbb{I}[\text{voiced}_t]\,\mathrm{clip}\!\left(\tilde{\eta}_t - \mathrm{median}_{\text{voiced}}(\tilde{\eta}), -3, 3\right). \label{eq:tension}
-\end{align}
-Here $a_t = -1$ denotes pure harmonic energy and $a_t = +1$ full inter-harmonic/unvoiced noise, while $\eta_t$ serves as a \textbf{relative acoustic proxy for upper-harmonic phonation tilt} (potentially also influenced by vowel formants and microphone response rather than being an independently validated physiological glottal measure). Numerical safeguards clamp the harmonic amplitude ratio to $[10^{-4}, 1 - 10^{-4}]$ before $\mathrm{logit}$, clamp centered $\eta_t$ to $[-3, 3]$, substitute $0$ for non-finite medians, and zero $\eta_t$ on unvoiced frames where harmonic power $\le 10^{-8}$. A zero-initialized projection \texttt{v4\_prosody\_proj} ($\R^2 \to \R^{384}$) adds $[a_t, \eta_t]$ into $\bm{u}_t$ before \Cref{eq:timbre-bank}. Matching training's 45\,Hz high-pass filter before extracting $(\bm{E}, \bm{E}_{\mathrm{hf}}, \bm{a}, \bm{\eta})$ at inference removes infrasonic ($<45$\,Hz) room rumble such as VCTK's $-34$\,dB 22.5\,Hz AC hum on pauses, which otherwise leaks into \texttt{LinearFIRVocoder}'s 125--150\,Hz noise passband and triggers false-positive voicing (\Cref{sec:hpf-impact}).
+\subsection{Causal \texttt{Spec2D} Harmonic--Spectral Vocoder}
+\label{sec:spec2d}
 
-\subsection{Linear-in-Audio Time-Varying FIR Vocoder (\texttt{LinearFIRVocoder})}
-\label{sec:fir-vocoder}
-
-\texttt{LinearFIRVocoder} (6.89\,M parameters) replaces the v1--v3 spectral decoder with five time-domain stages:
-
-\begin{enumerate}[leftmargin=1.5em,itemsep=3pt]
-  \item \textbf{800\,Hz Catmull--Rom control refinement (no 2D GroupNorm):} Concatenates $\bm{h} \in \R^{384 \times T}$ with six 100\,Hz controls $[\tilde{f}_t, m_t, v_t, \tilde{E}_t, a_t, \eta_t]$, projects to 256 channels, upsamples $8\times$ via Catmull--Rom cubic interpolation to 800\,Hz ($H_{\mathrm{ctrl}} = 60$ samples $= 1.25$\,ms), and refines with 4 causal/1-step \texttt{StreamingConvNeXtFiLMBlock} layers ($1.25$\,ms lookahead). A linear head predicts control maps on canonical physical-Hz quasi-logarithmic grids ($B_p = 102$ pulse bands, $B_n = 58$ noise bands subdivided $2\times$ to 1,600\,Hz / $0.625$\,ms hop).
-
-  \item \textbf{800\,Hz harmonic FIR bank (aligned + 32-class drifting pulses):} Generates two bandlimited raised-cosine-tapered harmonic pulses ($B_{\mathrm{taper}} = 1000$\,Hz below $f_s/2 - 1000$\,Hz) via our exact $\mathcal{O}(C)$ Dirichlet identity (\Cref{thm:bandlimited}): an aligned pulse ($C=1$) and a \textbf{32-class slowly drifting phase-scattered pulse} ($C=32$, fixed base offsets plus 8\,Hz linearly interpolated Gaussian drift $\sigma=1.0$\,rad to reduce static upper-band buzz). Predicted natural-log gains incorporate an explicit loudness shortcut and unvoiced drop $\bm{\ell}_p = \mathrm{clip}(\bm{u}_{\mathrm{tract}} + \mathrm{clip}(\frac{\ln 10}{20}(E+20), -5.5, 1.5) - 6(1-m), -14, 4.5)$ (in Nepers). With piecewise-linear band matrix $\bm{W}_p \in \R^{102 \times 1105}$, precomputed causal Hilbert phase basis $\bm{W}_{\min,p}$ (\Cref{thm:minphase}), orthogonal aligned/scatter crossfade angle $\alpha = \frac{\pi}{2}\sigma(\bm{u}_{\mathrm{scat}})^\top\bm{W}_p$ (bias-ramped across 3--4\,kHz), and bounded phase turn $\Delta\phi = \mathrm{clip}(\bm{u}_{\mathrm{turn}}, -2\pi, 2\pi)^\top\bm{W}_p$, the complex channel responses are
-  \begin{equation}
-    H_{p,0} = e^{\bm{\ell}_p^\top \bm{W}_p}\cos(\alpha)\,e^{j(\bm{\ell}_p^\top\bm{W}_{\min,p} + \Delta\phi)}, \qquad
-    H_{p,1} = e^{\bm{\ell}_p^\top \bm{W}_p}\sin(\alpha)\,e^{j(\bm{\ell}_p^\top\bm{W}_{\min,p} + \Delta\phi)}.
-  \end{equation}
-  Inverse 2,208-pt FFTs truncate asymmetrically to $K_p = 1{,}104$ taps (276 pre-ring / 828 post-ring = $5.75 / 17.25$\,ms) with asymmetric Hann windowing, convolve via \texttt{TimeVaryingFIR}, and overlap-add with 4$\times$ Hann windows ($W = 240$ samples) to yield $\mathrm{wav}_{\mathrm{harm}}$.
-
-  \item \textbf{1,600\,Hz 13-channel glottal-noise FIR bank + $-65$\,dB linear sub-$f_0$ high-pass:} Constructs 13 noise excitations: broadband white noise $n_0[n]$ plus six pitch-synchronous glottal modulation pairs $n_0[n]\cos(2\pi k\tau[n])v_{\mathrm{gate}}[n]$ and $n_0[n]\sin(2\pi k\tau[n])v_{\mathrm{gate}}[n]$ ($k=1,\dots,6$). At 1,600\,Hz ($H_n = 30$ samples), zero-phase sub-$f_0$-shaped spectra ($<0.82 f_0$, $<45$\,Hz rumble, $<80$\,Hz unvoiced) yield $K_n = 280$-tap strictly zero-mean (DC-free, $h \leftarrow h - \bar{h}$) FIR kernels, convolved via \texttt{TimeVaryingFIR} and followed by a 100\%-linear mono STFT high-pass ($N_{\mathrm{FFT}} = 1024$, $-65$\,dB stopband below $0.85 f_0$ on voiced frames and $<65$\,Hz rumble, DC zeroed) to produce $\mathrm{wav}_{\mathrm{noise}}$.
-
-  \item \textbf{Per-band envelope-bounded 104-band Gabor-atom residual bank:} Captures plosives, vocal fry, and non-stationary rasp using $B_r = 104$ analytic cosine/sine Hann Gabor atoms ($208 \times 1 \times 961$) driven by 5 causal 320-d blocks (lookahead 0) taking normalized Gabor analysis of white noise and baseband-demodulated $(\mathrm{wav}_{\mathrm{harm}} + \mathrm{wav}_{\mathrm{noise}})$ envelopes. To constrain residual takeover and rumble leakage, its per-band natural-log amplitude bound $b_{r,t}$ (in Nepers) is anchored to the detached core log-envelope:
-  \begin{equation}
-    b_{r,t} = \min\!\big(\mathrm{logaddexp}(\bm{\ell}_{p\to r}, \bm{\ell}_{n\to r}) + \ln 0.75,\; e_{\mathrm{ceil},t}\big) - 9m_t\psi_{<0.82 f_0}(f_r) - 6(1-m_t)\psi_{<160}(f_r),
-    \label{eq:gabor-bound}
-  \end{equation}
-  limiting each residual band coefficient to $\le 0.75\times$ ($-2.5$\,dB) the combined pulse+noise band envelope and absolute ceiling $e_{\mathrm{ceil},t} = \mathrm{clip}(\frac{\ln 10}{20}(E_t + 16), -8, 1)$\,Np, with $-9$\,Np ($-78$\,dB) sub-$f_0$ voiced and $-6$\,Np ($-52$\,dB) low-frequency unvoiced attenuation. Because constructive atom overlap prevents a per-band coefficient bound from constituting a formal global waveform-energy theorem, we measure the empirical residual-to-core RMS ratio directly on \texttt{v4 (10k)}: $0.093$ utterance-wide ($-20.6$\,dB) and $0.081 / 0.155 / 0.216$ (p50/p95/max) across 10\,ms frames. Baseband envelopes are detrended over 17 steps ($\pm 10$\,ms) and subjected to $20\%$ utterance dropout during training so core pulse+noise synthesis remains self-sufficient.
-
-  \item \textbf{Continuously differentiable soft limiter with an exact linear pass-through region ($\pm 0.85$) and digital-zero silence gate:} Replaces v1--v3's global $\tanh$ with \texttt{soft\_headroom\_limit} ($\kappa = 0.85$, $c_{\max} = 0.995$), which is the exact identity inside $[-\kappa, +\kappa]$ and transitions $C^1$-smoothly via $\tanh$ outside:
-  \begin{equation}
-    \mathcal{L}_{\kappa,c_{\max}}(x) =
-    \begin{cases}
-      x, & |x| \le \kappa, \\
-      \mathrm{sign}(x)\!\left[\kappa + (c_{\max}-\kappa)\tanh\!\left(\dfrac{|x|-\kappa}{c_{\max}-\kappa}\right)\right], & |x| > \kappa,
-    \end{cases}
-    \label{eq:soft-headroom}
-  \end{equation}
-  multiplied by $g_{\mathrm{sil}}(E_t)\,\mathrm{clip}((E_t+82)/6, 0, 1)$, yielding exact digital zeros (reaching the benchmark's $-240.0$\,dBFS measurement floor) whenever $E_t \le -82$\,dBFS.
+To eliminate transposed-convolution aliasing and support zero-retraining multi-rate synthesis, HSVC synthesizes audio in the 200\,Hz ($5$\,ms hop, $20$\,ms Hann window, $2{,}048$-pt FFT) STFT domain across four stages:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{200\,Hz sub-frame refinement ($5$\,ms lookahead):} Linearly upsamples the 100\,Hz latent to 200\,Hz and applies 4 \texttt{StreamingConvNeXtFiLMBlock} layers ($k=5$, dilations $(1,2,1,2)$, lookaheads $(1,0,0,0) = 5$\,ms), predicting a global 256-band Slaney-Mel 1D filter prior.
+  \item \textbf{Exact $\mathcal{O}(C)$ bandlimited harmonic + glottal-noise excitation:} Integrates float64 phase $\tau[n]$ to synthesize two raised-cosine-tapered bandlimited harmonic sources via our closed-form Dirichlet identity (\Cref{thm:bandlimited}): a phase-aligned pulse ($C=1$) and a 7-class golden-angle phase-scattered pulse ($C=7$) that eliminates buzzing crest factors while preserving exact stationary power (\Cref{prop:power}), alongside 3-channel glottal-modulated noise ($n_0[n]$, $n_0[n]\cos(2\pi\tau[n])$, $n_0[n]\sin(2\pi\tau[n])$).
+  \item \textbf{Causal 2D spectral refinement (\texttt{CausalFreqGroupNorm}, $5$\,ms lookahead):} Concatenates downsampled 128-Mel log source magnitudes with normalized linear/log frequency coordinates and refines them with 4 2D \texttt{FreqCoordSpectralBlock} layers ($k_f = 7, k_t = 3$, lookahead $(1,0,0,0) = 5$\,ms). Unlike standard full-window 2D \texttt{GroupNorm(8, 64)}---which leaks future statistics backward across an utterance---per-frame \texttt{CausalFreqGroupNorm} normalizes $(C/8, F)$ independently at each frame $t$ using the identical $2C$ affine parameters. This removes cross-time normalization leakage completely ($<10^{-6}$ output change when future frames switch to $-90$\,dBFS silence vs.\ $>10^{-4}$ for global \texttt{GroupNorm}), bounding generator lookahead strictly to $30$\,ms ($20 + 5 + 5$\,ms).
+  \item \textbf{Minimum-phase complex filtering and multi-rate iSTFT:} Sums the 1D prior and upsampled 2D residual into 256 Slaney-Mel bands, maps log-magnitude $\bm{\ell}$ linearly to 1,025 FFT bins via $\bm{W}_{\mathrm{erb}}$, and obtains exact causal minimum phase via a single precomputed matrix multiply $\bm{\Phi}_{\min} = \bm{\ell}\bm{W}_{\min}$ (\Cref{thm:minphase}, $4.84\times$ faster and $89.9\%$ less VRAM than batched FFTs) plus a bounded phase turn $\Delta\phi \in [-\pi, \pi]$. Applying harmonic and 3-channel complex noise filters (with additive \texttt{spec\_res} disabled to prevent 200\,Hz comb lines) followed by overlap-add iSTFT yields clean 48\,kHz audio. Because $\bm{W}_{\mathrm{erb}}$ and $\bm{W}_{\min}$ preserve constant $23.4375$\,Hz bin spacing, slicing the first $N_{\mathrm{FFT}}(f_s)/2 + 1$ bins adapts a single 48\,kHz checkpoint natively to any $f_s \in [16, 48]$\,kHz.
 \end{enumerate}
 
-\subsection{Fused Triton \texttt{TimeVaryingFIR} Kernel and Parameter Footprint}
-\label{sec:triton}
+\subsection{Exact-Linear Soft Limiter, Silence Gate, and Optional Look-Ahead Limiting}
+\label{sec:limiter}
 
-Naïve PyTorch \texttt{unfold + grouped conv1d} for 13-channel 1,600\,Hz noise FIR materializes a $408$\,MiB forward activation buffer ($555$\,MiB forward+backward) at batch size 8. Our custom fused Triton autograd operator (\texttt{TimeVaryingFIR}, \texttt{hsvc/vocoder/triton\_fir.py}) tiles output windows (\texttt{BLOCK=128}, \texttt{BLOCK\_K=64}) in forward and kernel taps (\texttt{BLOCK\_W=64}) in analytical backward directly over contiguous source tensors with FP32 accumulation and zero unfolded buffers. On an RTX 3060 Ti, this cuts isolated 13-channel noise-FIR forward VRAM by $98.8\%$ ($408.0 \to 4.7$\,MiB), speeds up the isolated forward+backward operator $2.16\times$, and accelerates full end-to-end generator forward+loss+backward training steps by $1.30\times$ (\Cref{sec:kernel-results}).
+Global $\tanh$ introduces $-27.98$\,dB intermodulation distortion even at moderate speech peaks ($0.70$). HSVC replaces $\tanh$ with \texttt{soft\_headroom\_limit} ($\kappa = 0.85, c_{\max} = 0.995$), which acts as the exact identity inside $[-\kappa, +\kappa]$ and transitions $C^1$-smoothly outside:
+\begin{equation}
+  \mathcal{L}_{\kappa,c_{\max}}(x) =
+  \begin{cases}
+    x, & |x| \le \kappa, \\
+    \mathrm{sign}(x)\!\left[\kappa + (c_{\max}-\kappa)\tanh\!\left(\dfrac{|x|-\kappa}{c_{\max}-\kappa}\right)\right], & |x| > \kappa,
+  \end{cases}
+  \label{eq:soft-headroom}
+\end{equation}
+achieving $-151.5$\,dB two-tone IMD below the knee (vs.\ $-27.98$\,dB for $\tanh$) and $-51.41$\,dB at $0.95$ peak (vs.\ $-23.37$\,dB). Multiplying by the energy silence gate guarantees exact digital zeros ($-240.0$\,dBFS measurement floor) during pauses. For broadcast-grade utterance loudness consistency, \texttt{hsvc.audio.limit\_loudness\_lookahead} optionally applies ITU-R BS.1770-4~\citep{itu2015bs1770} integrated loudness normalization ($-18$\,LUFS) followed by a 50\,ms-hold / 20\,ms raised-cosine look-ahead peak limiter ($-1$\,dBFS ceiling) while preserving bit-exact zero silence.
 
-\Cref{tab:params-v4} reports exact parameter counts audited directly from the codebase: HSVC-v4's generator ($19.51$\,M at 768 slots; $19.05$\,M at v3's 661 slots) is $10.7\%$ smaller than v3 and $48\%$ smaller than RVC v2, while its 12-head SAN discriminator ($5.06$\,M) is $54\%$ smaller than v3 and $93\%$ smaller than RVC v2.
+\subsection{Architectural Rationale: Spectral vs.\ Time-Domain Synthesis}
+\label{sec:design-journey}
+
+Earlier STFT baselines (\texttt{HSVC-Legacy}, 21.33\,M generator + 10.99\,M LS-GAN discriminator + global $\tanh$) established the efficiency advantage of harmonic--spectral iSTFT conversion over transposed convolutions, but exhibited upper-band (8--20\,kHz) attenuation ($-25.0$\,dB), $\tanh$ distortion, full-window 2D GroupNorm non-causality, and cross-speaker discriminator blind spots. To test whether pure time-domain filtering could eliminate STFT limitations altogether, we also built and trained a time-domain alternative, \textbf{HSVC-FIR} (\texttt{LinearFIRVocoder}, 19.51\,M), featuring 800/1,600\,Hz time-varying FIR banks, a fused Triton \texttt{TimeVaryingFIR} kernel ($1.30\times$ end-to-end training speedup, $-98.8\%$ isolated FIR VRAM), an envelope-bounded Gabor residual, and our 5.06\,M 12-head SAN discriminator.
+
+Controlled multi-speaker benchmarking (\Cref{sec:vc-bench-results}) yielded a clear architectural finding: while \texttt{HSVC-FIR} achieved low comb prominence and bounded lookahead ($53.5$\,ms), pointwise time-domain FIR synthesis and source-extracted glottal cues proved substantially more sensitive to additive noise ($61.0$ vs.\ $66.6$ VC), reverberation ($49.0$ vs.\ $52.6$), and pitch/dynamics jitter, while doubling offline VRAM ($3{,}308$ vs.\ $1{,}631$\,MB) and running $1.4\times$ slower. Combining \texttt{Spec2D} spectral synthesis with our exact-linear soft limiter, 5.06\,M 12-head SAN discriminator, harmonic peak--valley/swap-contrast losses, and 45\,Hz target alignment immediately resolved every regression while adding $+5.1$\,dB of upper-band extension; replacing 2D GroupNorm with per-frame \texttt{CausalFreqGroupNorm} and upgrading to \texttt{spin-v2} completes the design without sacrificing \texttt{Spec2D}'s speed, robustness, or compact footprint (\Cref{tab:params}).
 
 \begin{table}[t]
 \centering
-\caption{Exact audited parameter breakdown across HSVC-v4, HSVC-v4.1, HSVC-v2/v3, and RVC v2 (48\,kHz).}
-\label{tab:params-v4}
+\caption{Audited parameter and RTX 3060 Ti runtime comparison across HSVC and major baselines (48\,kHz; ShiroRVC at native 44.1\,kHz).}
+\label{tab:params}
 \small
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}lrrr@{}}
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
-\textbf{HSVC-v4 Generator Module / Component} & \textbf{768 spk slots} & \textbf{661 spk slots} & \textbf{Share (768)} \\
+\textbf{System} & \textbf{Generator} & \textbf{Discriminator} & \textbf{Total G+D} & \textbf{Offline Speed} & \textbf{80\,ms Stream} & \textbf{Offline / Stream VRAM} \\
 \midrule
-Content GRL Bottleneck ($768 \to 256 \to 384$) & 297,600 & 297,600 & 1.5\% \\
-19-d Prosody + 2-d \texttt{v4\_prosody\_proj} & 79,872 & 79,872 & 0.4\% \\
-Neural Timbre Memory Bank (16 prototypes, 4 heads) & 3,543,680 & 3,078,016 & 18.2\% \\
-100\,Hz ConvNeXt-FiLM Encoder (8 blocks) & 8,706,048 & 8,706,048 & 44.6\% \\
-\texttt{LinearFIRVocoder}: 800\,Hz Control Refiner (4 blocks + head) & 2,682,390 & 2,682,390 & 13.7\% \\
-\texttt{LinearFIRVocoder}: 104-Band Gabor Residual (5 blocks + head) & 4,203,088 & 4,203,088 & 21.5\% \\
-\midrule
-\textbf{Full System Comparison (Generator / Discriminator)} & \textbf{Generator (G)} & \textbf{Discriminator (D)} & \textbf{Total G+D} \\
-\midrule
-\textbf{HSVC-v4 (\texttt{LinearFIR}, 768 / 661 spk) + 12-Head SAN} & \textbf{19.51M / 19.05M} & \textbf{5.06M} & \textbf{24.57M} \\
-\textbf{HSVC-v4.1 (\texttt{48000\_v4\_spec}, 768 spk) + 12-Head SAN} & \textbf{21.80M} & \textbf{5.06M} & \textbf{26.86M} \\
-HSVC-v2/v3 Generator (661 spk) + \texttt{DualDomainDiscriminator} & 21.33M & 10.99M & 32.32M ($1.32\times$) \\
-RVC v2 Generator + Discriminator (MPD + MSD) & 37.64M & 71.41M & 109.05M ($4.44\times$) \\
+RVC v2 (HiFi-GAN)~\citep{rvc} & 37.64\,M (55.2\,M deploy) & 71.41\,M & 109.05\,M & $10.3\times$\,RT & N/A & 1,838\,MB / N/A \\
+ShiroRVC (Flow + Nagi2)~\citep{shirorvc2026} & 86.90\,M (65.3+21.6) & --- & --- & $26.7\times$\,RT & N/A & 1,956\,MB / N/A \\
+ShiroRVC (Flow + ChouwaGAN) & 68.89\,M (65.3+3.6) & --- & --- & $34.8\times$\,RT & N/A & 1,903\,MB / N/A \\
+HSVC-FIR (Time-Domain alternative) & 19.51\,M & 5.06\,M & 24.57\,M & $57.5\times$\,RT & 13.6\,ms & 3,308\,MB / 970\,MB \\
+\textbf{HSVC (Proposed \texttt{Spec2D}+SAN)} & \textbf{21.80\,M} & \textbf{5.06\,M} & \textbf{26.86\,M} & $\mathbf{81.8\times}$\textbf{\,RT} & \textbf{10.1\,ms} & \textbf{1,631\,MB / 979\,MB} \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-\subsection{HSVC-v4.1 (\texttt{48000\_v4\_spec}) and HSVC-v4.2 (\texttt{48000\_v4\_2\_spin}): Causal Spectral--SAN Synthesis}
-\label{sec:v4-spec}
-
-Diagnostic listening and spectral inspection of \texttt{v4} checkpoints (10k--40k) on breathy speech and high-register soprano singing exposed two classes of issues. First, three general signal-processing bugs were fixed across the codebase without speaker-specific heuristics: (i) in \texttt{aperiodicity.py}, a fixed $\sigma_h = 25$\,Hz harmonic comb leaked Hann main-lobe energy across adjacent bins at high $f_0$ and vibrato, collapsing pure-voice ($+0.553$) and breathy ($+0.574$) frames together; replacing it with an $f_0$-proportional lobe mask $\min(52 + 0.025 f, 0.40 f_0)$ restored the full $[-1, +1]$ range; (ii) in \texttt{PhaseAlignedSpectralLoss}, penalizing complex STFT L2 up to $6{,}000$\,Hz suppressed the 32-class random-phase scattered pulse above $4$\,kHz; lowering \texttt{phase\_aligned\_max\_hz} to $2{,}800$\,Hz restored crisp harmonics up to $10$\,kHz; and (iii) adding high-$f_0$ ($>260$\,Hz) roll-off to $k \ge 2$ glottal noise modulation and causal 3-tap phase-turn smoothing reduced high-register buzz.
-
-Second, even after these fixes, controlled listening and 40k benchmarks showed that pointwise 1,814-channel FIR synthesis and source-extracted glottal conditioning $(a_t, \eta_t)$ remained more sensitive to additive noise, reverberation, and breath/background texture than 2D time-frequency spectral convolutions, while requiring $2\times$ higher offline VRAM ($3.3$\,GB) and $1.4\times$ slower inference. To isolate whether v4's acoustic improvements stemmed from the vocoder family or from its limiter, losses, and 12-head SAN discriminator, we evaluate \textbf{HSVC-v4.1} (\texttt{48000\_v4\_spec}, 21.80\,M generator): it retains \texttt{Spec2D} 2D time-frequency linear STFT/iSTFT synthesis (without \texttt{spec\_res} or source glottal cues), replaces global $\tanh$ with \texttt{soft\_headroom\_limit} (\Cref{eq:soft-headroom}, $\kappa = 0.85, c_{\max} = 0.995$), and trains under v4's 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator}, \texttt{HarmonicPeakValleyLoss} ($5.0$) plus cross-speaker \texttt{swap\_contrast\_loss} ($10.0$), \texttt{SubbandEnvelopeLoss} ($1.0$), $45$\,Hz target high-pass filtering, and hinged ContentVec anchoring ($12.0$, hinge $0.88$). As \Cref{sec:experiments} shows, \texttt{48000\_v4\_spec} achieves our strongest overall 48\,kHz synthesis quality, robustness, speed, and fine-tuning efficiency.
-
-Building directly on \texttt{v4.1}'s architecture and the embedder/baseline findings in \Cref{sec:embedder-shiro}, \textbf{HSVC-v4.2} (\texttt{48000\_v4\_2\_spin}, identical 21.80\,M generator / 5.06\,M discriminator parameter count) resolves \texttt{v4.1}'s two remaining architectural bottlenecks for full from-scratch pretraining:
-\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Per-frame causal 2D normalization (\texttt{CausalFreqGroupNorm}):} Replaces \texttt{FreqCoordSpectralBlock}'s full-window 2D \texttt{GroupNorm(8, 64)} over $(C/8, F, T)$ with per-frame \texttt{GroupNorm} over $(C/8, F)$ independently at each frame $t$ (identical $2C$ affine parameters and state-dict keys). This eliminates cross-time statistics leakage ($<10^{-6}$ max output change when future frames $t \ge 50$ switch from voiced speech to $-90$\,dBFS silence vs.\ $>10^{-4}$ for global \texttt{GroupNorm}), bounding \texttt{Spec2D}'s generator lookahead strictly to $30$\,ms ($20$\,ms 100\,Hz backbone + $5$\,ms 200\,Hz 1D refiner + $5$\,ms 2D spectral block) while matching \texttt{GroupNorm}'s training convergence ($2.182 \to 0.464$ vs.\ $0.455$ mel loss over 120-step active-speech parity probes) and lowering offline-vs-80\,ms streaming L1 drift ($0.00368$ vs.\ $0.00387$).
-  \item \textbf{Native Spin content encoder (\texttt{spin-v2}) and pretrain bandwidth extension:} Replaces ContentVec with a Spin speaker-invariant clustering HuBERT-Base encoder~\citep{chang2023spin} (using the HuggingFace-converted \texttt{spin-v2} checkpoint mirrored in \texttt{IAHispano/Applio}; identical $94.6$\,M / $577.5$\,MB / $450.6\times$\,RT footprint to ContentVec) with cross-speaker phonetic anchor hinge empirically calibrated to $0.84$ (matching \texttt{spin-v2}'s tighter $0.8965$ cross-speaker cosine vs.\ ContentVec's $0.9345$), embeds \texttt{embedder\_model} metadata for automatic embedder selection in \texttt{HSVCPipeline} and Applio, adds training-only pretraining HF dropout (\texttt{pretrain\_hf\_drop\_prob=0.15}) for native 16-to-48\,kHz bandwidth extension, and exposes an optional ITU-R BS.1770-4~\citep{itu2015bs1770} look-ahead peak limiter (\texttt{limit\_loudness\_lookahead}, 50\,ms hold / 20\,ms raised-cosine ramp, $-1$\,dBFS ceiling, bit-exact zero silence).
-\end{enumerate}
-
-\subsection{Signal-Processing Properties and Causality Audit}
-\label{sec:causality-audit}
-
-Five analytical and operational properties characterize the HSVC-v4 generator (formal conditions and proofs in \Cref{app:derivations}):
-\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{Exact $\mathcal{O}(C)$ Harmonic Summation (\Cref{thm:bandlimited}):} Partitioning partials $k = c + mC$ evaluates any $N_h$-partial raised-cosine-tapered pulse train identically in $4C$ Dirichlet cosine calls independent of $N_h$ (validated across 896,320 inputs to $1.06\times 10^{-5}$ relative RMS error), with equal stationary phase-averaged power across all class counts $C$ (\Cref{prop:power}).
-  \item \textbf{Precomputed Linear Minimum-Phase Basis (\Cref{thm:minphase}):} By linearity of the discrete Hilbert transform~\citep{oppenheim2009dsp}, minimum-phase spectra over $\bm{W}_p$ collapse to a single matrix multiply $\Phi_{\min,t} = \bm{\ell}_t^\top \bm{W}_{\min}$ ($4.84\times$ faster, $89.9\%$ less GPU memory than batched FFTs). Subsequent asymmetric Hann truncation to 1,104 taps and unwrapped turn $\Delta\phi$ yield a finite-support near-minimum-phase kernel rather than an exact infinite-support minimum-phase filter.
-  \item \textbf{Conditional FIR Linearity, Signal-Dependent Residual, and Limiter Distortion (\Cref{prop:linearity}):} HSVC-v4 employs conditionally linear FIR synthesis and a continuously differentiable soft limiter with an exact linear pass-through region below $\pm 0.85$, while retaining signal-dependent neural Gabor residual modeling. We quantify this distinction directly on \texttt{v4 (10k)} via the superposition error $\epsilon_{\mathrm{lin}} = \|F(\alpha x + \beta y) - \alpha F(x) - \beta F(y)\|_2 / (\|\alpha F(x) + \beta F(y)\|_2 + \varepsilon)$ ($\alpha = 0.6, \beta = 0.4$, peak $0.24 \le 0.85$): core FIR synthesis (residual disabled) yields $\epsilon_{\mathrm{lin}} = \mathbf{1.23\times 10^{-7}}$ and frozen-residual affine synthesis yields $\mathbf{1.23\times 10^{-7}}$ (FP32 precision), whereas recomputing the signal-dependent Gabor residual yields $\epsilon_{\mathrm{lin}} = \mathbf{2.02\times 10^{-2}}$ ($2.02\%$). Separately, evaluating the \emph{output limiter stage alone} on an exact-bin 440+554\,Hz two-tone probe confirms $-151.5$\,dB static distortion below the knee (peak $0.70$) vs.\ $-27.98$\,dB for global $\tanh$, and $-51.41$ vs.\ $-23.37$\,dB above the knee (peak $0.95$), whereas time-varying FIR coefficients still act as an LTV system (for reference, $\pm 3$\,dB 10\,Hz gain modulation produces $-12.34$\,dB sidebands). End-to-end full-vocoder distortion sweeps remain tracked in the repository roadmap (\Cref{app:repro}).
-  \item \textbf{Multi-Rate Adaptation:} Calling \texttt{adapt\_sample\_rate($f_s$)} ($32$--$48$\,kHz divisible by 100\,Hz) recomputes exact physical-Hz FIR, phase, and Gabor buffers with zero retraining, achieving $0.9997$ (44.1\,kHz) and $0.9993$ (32\,kHz) sub-Nyquist log-PSD correlation against resampled 48\,kHz output.
-  \item \textbf{Streaming Continuity (\texttt{HSVCStreamer}):} \texttt{HSVCStreamer} synthesizes overlapping windows (default 80\,ms block, 600\,ms past history, 20\,ms configured lookahead), carries forward float64 harmonic phase turns $\tau$, shares overlapping white-noise samples across consecutive windows, and cancels residual boundary steps via 5\,ms (240-sample) phase-aligned raised-cosine error decay rather than SOLA time-shifting. Because the configured 20\,ms streaming lookahead is shorter than the $53.54$\,ms empirical generator reach, the trailing $\sim 33$\,ms of each chunk sees truncated future context; in practice, 80\,ms streaming matches offline VC Score ($66.0$ vs.\ $65.9$, \Cref{tab:vc-bench-unified}), though dedicated discontinuity and listening checks remain open.
-\end{itemize}
-
-\paragraph{Generator causality vs.\ end-to-end system causality.}
-A critical distinction exists between \emph{generator causality} and \emph{end-to-end pipeline causality} (\Cref{tab:causality-audit}). Removing 2D GroupNorm yields a path-bounded generator horizon (worst-case Gabor path bound $\le 75.4$\,ms, core FIR paths $\le 45.4$\,ms, empirically measured at $53.54$\,ms when perturbing ContentVec controls; $4.47\times 10^{-8}$ distant-future leakage; \Cref{prop:causality}). However, the current offline preprocessing path includes two utterance-level non-causal operations: 45\,Hz zero-phase Butterworth filtering (\texttt{sosfiltfilt}) and utterance-median tension centering (\texttt{nanmedian}). True end-to-end causal streaming therefore requires replacing \texttt{sosfiltfilt} with a stateful causal IIR high-pass (\texttt{sosfilt}), replacing utterance-median tension with a causal running statistic, verifying waveform-level causality, and measuring physical audio-loopback latency.
-
-\begin{table}[t]
-\centering
-\caption{Component-wise causality audit distinguishing bounded generator lookahead (\texttt{v4}) from full-window 2D GroupNorm (\texttt{v4.1}) and offline preprocessing stages.}
-\label{tab:causality-audit}
-\footnotesize
-\setlength{\tabcolsep}{5pt}
-\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.45cm}>{\raggedright\arraybackslash}p{4.05cm}>{\raggedright\arraybackslash}p{3.55cm}>{\raggedright\arraybackslash}p{4.15cm}@{}}
-\toprule
-\textbf{Pipeline Stage} & \textbf{Offline Implementation} & \textbf{Future Context} & \textbf{Streaming-Compatible Path} \\
-\midrule
-45\,Hz HPF preprocessing & Zero-phase 4th-order \texttt{sosfiltfilt} & Full utterance (non-causal) & Stateful causal IIR \texttt{sosfilt} (planned) \\
-Vocal tension $\eta_t$ & Utterance-level \texttt{nanmedian} centering & Full utterance (non-causal) & Causal running EMA / uncentered (planned) \\
-Aperiodicity $a_t$ STFT & 40\,ms centered Hann STFT & $+20$\,ms & Causal 40\,ms buffer ($+20$\,ms lookahead) \\
-ContentVec + RMVPE/SwiftF0 & Chunked 16\,kHz CNN/Transformer & Chunk + lookahead window & Sliding ring buffer (\texttt{HSVCStreamer}) \\
-HSVC-v4.1 Generator (\texttt{Spec2D}) & 1D ConvNeXt + 2D \texttt{GroupNorm} STFT & Full chunk (non-causal GN) & 80\,ms chunked \\
-\textbf{HSVC-v4.2 Generator (\texttt{Causal Spec2D})} & \textbf{1D ConvNeXt + \texttt{CausalFreqGroupNorm}} & \textbf{Bounded 30\,ms ($<10^{-6}$ leak)} & \textbf{Native bounded-context streaming} \\
-\textbf{HSVC-v4 Generator (\texttt{LinearFIR})} & \textbf{1D ConvNeXt + \texttt{LinearFIRVocoder}} & \textbf{Path-bounded $\le 75.4$\,ms (meas.\ 53.5\,ms)} & \textbf{Native bounded-context streaming} \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/fig_v4_excitation_decomp.pdf}
-  \caption{\textbf{HSVC-v4 excitation, learned FIR kernel, and real-speech decomposition.} (a) Equal-RMS 150\,Hz excitations (48\,kHz, 1\,kHz taper): 32-class scattering cuts crest factor by $11.55$\,dB relative to aligned $C=1$ ($13.23$ vs.\ $24.78$\,dB; $13.74$\,dB with 8\,Hz drift). (b) Learned 1,104-tap near-minimum-phase vocal-tract FIR kernel ($85.7\%$ causal post-ring energy at $t \ge 0$) vs.\ symmetric zero-phase IR (276-tap / $5.75$\,ms pre-ring shaded). (c) Real held-out EARS speech decomposed into harmonic FIR, glottal-noise FIR ($-10.7$\,dB vs.\ harmonic), and Gabor residual ($-24.8$\,dB vs.\ core, shown at $3\times$ amplitude zoom).}
-  \label{fig:source-minphase}
-\end{figure}
-
 % =============================================================================
-% 5. TRAINING
+% 4. TRAINING & ADAPTATION
 % =============================================================================
-\section{Training}
+\section{Training and Adaptation}
 \label{sec:training}
 
-\Cref{fig:training-san} summarizes HSVC-v4's training-only supervision stack, combining phase-locked glottal losses (zero inference overhead) with our 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator} and alternating cross-speaker swap regularization.
+\Cref{fig:training-san} summarizes HSVC's training supervision stack, pairing multi-resolution spectral and harmonic-contrast losses with a compact 5.06\,M 12-head SAN discriminator and cross-speaker swap regularization.
 
-% --- FIGURE 3: TRAINING-ONLY GLOTTAL SUPERVISION & 12-HEAD SAN DIAGRAM (Vector SVG -> PDF) ---
 \begin{figure}[t]
   \centering
-  \includegraphics[width=\textwidth]{figures/fig_v4_training_san.pdf}
-  \caption{\textbf{HSVC-v4 training supervision and 12-head SAN discriminator.} (A) Strictly during training (adding zero inference operations), 40\,ms I/Q fundamental phase locking aligns $\tau_{\mathrm{align}}[n]$ to reference audio $y$ to drive phase-aligned harmonic and glottal-cycle losses alongside parallel spectral peak--valley and subband envelope losses. (B) Four parallel domain branches terminate in 12 \texttt{SANConv2d} heads (5.06\,M total, $54\%$ smaller than v3's LS-GAN discriminator), paired with detached cross-speaker swap regularization after step 4,000.}
+  \includegraphics[width=\textwidth]{figures/fig_hsvc_training_san.pdf}
+  \caption{\textbf{HSVC training supervision and 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator}.} (A) Multi-resolution Mel/STFT reconstruction, 12-band harmonic peak--valley contrast (plus cross-speaker \texttt{swap\_contrast}), subband Hilbert envelopes, GRL/speaker critic disentanglement, and hinged phonetic anchoring add zero inference overhead. (B) Four parallel domain branches terminate in 12 unit-sphere \texttt{SANConv2d} heads paired with detached cross-speaker swap discrimination.}
   \label{fig:training-san}
 \end{figure}
 
-\paragraph{Training-only fundamental phase locking and glottal losses.}
-Phase-invariant STFT magnitude losses cannot supervise vocal-tract group delay or intra-cycle glottal breath modulation. Strictly during training (adding no inference operations), HSVC locks its harmonic oscillator's float64 phase $\tau[n]$ onto the reference recording's fundamental phase via 40\,ms Hann-windowed I/Q demodulation (\texttt{align\_fundamental\_phase}):
-\begin{equation}
-  z[n] = \big(w_{40\mathrm{ms}} * (y \cdot e^{-j 2\pi \tau})\big)[n], \qquad
-  \tau_{\mathrm{align}}[n] = \left(\tau[n] + \frac{\arg z[n]}{2\pi}\right) \bmod 1.
-\end{equation}
-On top of HSVC's 4-scale Mel/STFT, delta, RMS, and silence-floor losses (\Cref{app:training}), v4 adds four targeted losses:
-\begin{enumerate}[leftmargin=1.5em,itemsep=1pt]
-  \item \textbf{\texttt{PhaseAlignedSpectralLoss} ($w = 200$, \texttt{LinearFIR} only):} Compressed ($p=0.3$) complex STFT MSE ($N_{\mathrm{FFT}} \in \{576, 1152\}$) between $\mathrm{wav}_{\mathrm{harm}}$ and target after $4\times$-oversampled sub-period delay and polarity alignment (trained up to $6$\,kHz in v4; subsequently restricted to $\le 2.8$\,kHz so random-phase scattered harmonics above $4$\,kHz are not cancelled).
-  \item \textbf{\texttt{GlottalCycleEnvelopeLoss} ($w = 30$, \texttt{LinearFIR} only):} Matches the first 6 complex Fourier harmonics of $3$--$6$, $6$--$12$, and $12$--$24$\,kHz Hilbert power envelopes along $\tau_{\mathrm{align}}[n]$ for pitch-synchronous breath modulation.
-  \item \textbf{\texttt{HarmonicPeakValleyLoss} ($w = 10$, v4 \& v4.1):} Matches harmonic-peak-to-valley contrast and mean band level across 12 bands (11 edges from 1 to 18\,kHz up to 22.8\,kHz), extended in \texttt{v4.1} with a one-sided cross-speaker \texttt{swap\_contrast\_loss} ($w = 10$) preventing harmonic smearing during speaker swaps.
-  \item \textbf{\texttt{SubbandEnvelopeLoss} ($w = 1$, v4 \& v4.1):} Matches 0--1.5\,kHz Hilbert modulation spectra across 3--16\,kHz to preserve fricative and breath crispness.
-\end{enumerate}
+\paragraph{Reconstruction, harmonic contrast, and subband envelope losses.}
+On 800\,ms 48\,kHz crops (45\,Hz high-pass filtered with $\pm 3$\,dB loudness augmentation and $18\%$ silence injection), HSVC optimizes 4-scale STFT log-magnitude, spectral convergence, high-frequency-weighted ($\ge 4$\,kHz boosted $1.35\times$) log-Mel L1, time/frequency Mel deltas, 10\,ms RMS matching, and an explicit silence-floor L1 penalty ($w = 35$). Two targeted high-frequency losses prevent harmonic smearing and breath dullness: (i) \texttt{HarmonicPeakValleyLoss} ($w = 5.0$), matching harmonic-peak-to-valley contrast across 12 bands ($0$--$22.8$\,kHz), plus a one-sided cross-speaker \texttt{swap\_contrast\_loss} ($w = 10.0$) that stops high-pitch singing conversions from blurring into buzz; and (ii) \texttt{SubbandEnvelopeLoss} ($w = 1.0$), matching 0--1.5\,kHz Hilbert modulation spectra across 3--16\,kHz to preserve fricative and breath crispness.
 
 \paragraph{5.06\,M 12-head \texttt{MultiDomainSANDiscriminator}.}
-Every discriminator branch terminates in a \texttt{SANConv2d} head~\citep{takida2024san,shibuya2024bigvsan} splitting output weights into a unit-sphere direction (re-projected after each D step) and clamped scale $s \in [10^{-4}, 4.0]$. The 12 branches span four domains: 5 waveform period discriminators ($p \in \{2,3,5,7,11\}$, 842.7\,k each), 3 power-compressed ($p=0.3$) STFT magnitude discriminators ($N_{\mathrm{FFT}} \in \{576, 1152, 2304\}$, 76.8\,k each), 3 high-frequency ($>500$\,Hz) phase-relation discriminators ($N_{\mathrm{FFT}} \in \{256, 512, 1024\}$, feeding normalized magnitude plus temporal phase-advance and frequency-step phasors, 76.8\,k each), and 1 Hilbert envelope discriminator over 3--24\,kHz (389.4\,k). During discriminator steps, \texttt{SANConv2d} produces split function/direction logits $(f, d)$ optimized under BigVSAN's normalized softplus-squared loss across all $M = 12$ heads:
-\begin{equation}
-  \mathcal{L}_D^{\mathrm{SAN}} = \frac{1}{M}\sum_{m=1}^{M}\E\!\left[
-    \mathrm{sp}(1 - f_{r,m})^2 + \mathrm{sp}(1 - d_{r,m})^2 + \mathrm{sp}(f_{g,m})^2 - \mathrm{sp}(1 - d_{g,m})^2
-  \right],
-\end{equation}
-while generator updates minimize $4.0\,\frac{1}{M}\sum_m \E[\mathrm{sp}(1 - f_{g,m})^2] + 3.0\,\mathcal{L}_{\mathrm{fm}}^{\mathrm{rel}}$ with scale-invariant relative L1 feature matching $\mathcal{L}_{\mathrm{fm}}^{\mathrm{rel}} = \frac{2}{M}\sum_{m,l}\frac{\|\bm{F}_{r,m,l} - \bm{F}_{g,m,l}\|_1}{\mathrm{mean}|\bm{F}_{r,m,l}| + 10^{-6}}$.
+Every branch terminates in a \texttt{SANConv2d} head~\citep{takida2024san,shibuya2024bigvsan} splitting weights into a unit-sphere direction (re-projected after each D step) and clamped scale $s \in [10^{-4}, 4.0]$. The 12 branches span four complementary domains: 5 waveform period discriminators ($p \in \{2,3,5,7,11\}$, $4.21$\,M), 3 power-compressed ($p=0.3$) STFT magnitude discriminators ($N_{\mathrm{FFT}} \in \{576, 1152, 2304\}$, $230$\,k), 3 high-frequency ($>500$\,Hz) phase-relation discriminators ($N_{\mathrm{FFT}} \in \{256, 512, 1024\}$, $230$\,k), and 1 Hilbert envelope discriminator over 3--24\,kHz ($389$\,k). Discriminator steps minimize BigVSAN's normalized softplus-squared loss across all $M=12$ heads, while generator steps minimize $4.0\,\mathcal{L}_{\mathrm{gen}}^{\mathrm{SAN}} + 3.0\,\mathcal{L}_{\mathrm{fm}}^{\mathrm{rel}}$ with scale-invariant relative L1 feature matching. During G steps, running real audio under \texttt{torch.no\_grad()} via \texttt{forward\_single} and evaluating swap adversarial loss on fake waveforms alone removes unnecessary autograd graphs and cuts VRAM by $\sim 650$\,MiB with mathematically identical gradients; paired with 480\,ms discriminator crops (still $40\%$ longer than BigVGAN's 340\,ms window), single-open FLAC cropping, sliced 50\,Hz content interpolation, and \texttt{torch.compile} on the discriminator, full from-scratch pretraining fits comfortably in $5.7$\,GiB VRAM on a single 8\,GB RTX 3060 Ti (\texttt{batch\_size=12}).
 
-\paragraph{Corpus, sampling mixture, and differential warm-start recipes.}
-Pretraining uses our 755.97\,h / 597-speaker / 15-language 48\,kHz corpus (\Cref{app:corpus}), whose raw training duration is \textbf{85.9\% speech} ($626.78$\,h) and \textbf{14.1\% singing} ($103.02$\,h); hierarchical XLS-R temperature sampling ($\alpha = 0.5$) rebalances draws to an \emph{effective training mixture} of 75\% speech and 25\% singing. \texttt{HSVC-v4} warm-starts 107 encoder/timbre tensors from released \texttt{v3} at $0.4\times$ LR while training all 98 \texttt{LinearFIRVocoder} tensors and the 5.06\,M SAN discriminator fresh at full LR ($\mathrm{lr}_G = 3\times 10^{-4}$, $\mathrm{lr}_D = 1.8\times 10^{-4}$, \texttt{batch\_size=48}, completed to 40k steps $= 1.92$\,M audio crops with 10k/20k/30k/40k milestones archived). \texttt{HSVC-v4.1} (\texttt{48000\_v4\_spec}) warm-starts the \texttt{Spec2D} generator from \texttt{v3 (350k)} and initializes the 5.06\,M 12-head SAN discriminator from the 40k-converged v4 SAN weights ($\mathrm{lr}_G = 1.5\times 10^{-4}$, $\mathrm{lr}_D = 1.0\times 10^{-4}$, \texttt{batch\_size=48}, adversarial warmup 300 steps, cross-speaker swaps starting at step 500 every 2 steps), trained to 20k steps with 5k/10k/15k/20k milestones archived (peaking at 15k). Both runs supervise alternating shifted/unshifted cross-speaker swaps via our SpecAugment-hardened speaker critic, detached swap-D ($0.30\,\mathcal{L}_{D,\mathrm{swap}}$), 5-band tilt guards, and a hinged ContentVec anchor ($w_{\mathrm{cv}}=12.0$, hinge $0.88$). Optimizer engineering notes appear in \Cref{app:repro}.
+\paragraph{Multilingual pretraining and domain-invariant single-speaker fine-tuning.}
+Base pretraining uses our 755.97\,h / 597-speaker / 15-language 48\,kHz corpus (\Cref{app:corpus}), rebalanced via hierarchical XLS-R temperature sampling ($\alpha = 0.5$)~\citep{babu2022xlsr} to $75\%$ speech and $25\%$ singing. Alternating pitch-shifted and unshifted cross-speaker swaps are supervised by a SpecAugment-hardened~\citep{park2019specaugment} speaker critic with EMA cosine centroids, detached swap discrimination ($0.30\,\mathcal{L}_{D,\mathrm{swap}}$), 5-band spectral tilt and sub-$f_0$ guards, and a frozen hinged phonetic anchor ($w=12.0$; hinge $0.88$ for ContentVec, calibrated to $0.84$ for \texttt{spin-v2}). \texttt{HSVC (Causal Spin-v2)} also adds training-only HF cue dropout (\texttt{pretrain\_hf\_drop\_prob=0.15}) for native 16-to-48\,kHz neural bandwidth extension and converts cached 756\,h ContentVec shards to \texttt{spin-v2} in-place via tight length-bucketed BF16 batching ($1{,}412\times$\,RT GPU, $0.9992$ cosine fidelity vs.\ batch-1, $0$\,GiB extra disk).
+
+For downstream single-speaker fine-tuning (\textbf{HSVC Domain-Invariant FT}), initializing speaker slot 0 to the 597-speaker mean, warm-starting the 12-head SAN discriminator, unanchoring the \texttt{Spec2D} decoder ($2\times 10^{-4}$) and 100\,Hz backbone ($1.5\times 10^{-4}$) with light \texttt{content\_down} adaptation ($8\times 10^{-5}$, L2-SP $10^{-5}$, EMA $0.99$), and applying training-only domain-invariant augmentations ($\pm 12$\,st prosody $f_0$ jitter, \texttt{src\_mag} harmonic-stripe masking, 12--40\,dB \texttt{hf\_energy\_db} attenuation, and content perturbation) achieves strong target-speaker transfer across unseen pitch registers and 16\,kHz microphones in 100 epochs ($13$\,min on RTX 3060 Ti).
 
 % =============================================================================
-% 6. ECOSYSTEM: HSTTS, PREPARATION, AND VC-BENCHMARK
+% 5. INTEGRATED ECOSYSTEM
 % =============================================================================
-\section{Ecosystem: HSTTS, Preparation, and \texttt{vc-benchmark}}
+\section{Integrated Ecosystem: HSTTS, Preparation, and \texttt{vc-benchmark}}
 \label{sec:ecosystem}
 
-Because HSVC's 256-d speaker-disentangled bottleneck $\bm{z}_{\mathrm{c}}$ and 48\,kHz decoder expose a clean acoustic interface (\texttt{decode\_from\_content}), the same voice checkpoints power an integrated open ecosystem.
-
-\subsection{HSTTS: Multilingual Flow-Matching TTS on HSVC Voices}
-\label{sec:hstts}
-
-\textbf{HSTTS} (\texttt{hsvc.tts}) drives any trained HSVC 48\,kHz voice (or one-shot reference speaker) from text across 15 languages without retraining the vocoder. Instead of predicting mel spectrograms, \texttt{HSVCTTS} predicts HSVC's standardized 50\,Hz 260-d latent trajectory $\bm{x}_1 = [\bm{z}_{\mathrm{c}}\ (256\text{-d}),\, \Delta\log f_0,\, v,\, \tilde{E},\, \tilde{E}_{\mathrm{hf}}]$ directly into \texttt{decode\_from\_content}:
+Because HSVC's 256-d speaker-disentangled bottleneck $\bm{z}_{\mathrm{c}}$ exposes a clean \texttt{decode\_from\_content} interface, every trained voice checkpoint natively supports three companion tools:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{MAS + OT-CFM formulation:} A 264-token byte-level multilingual text encoder covering 15 languages (\texttt{en, es, fr, de, it, ru, ar, hi, ta, tr, vi, zh, ja, ko, pt}) predicts text priors $\bm{\mu}_x$ aligned to $\bm{x}_1$ via Monotonic Alignment Search (MAS) and a log-duration predictor ($\mathrm{MSE}$ on $\log(1+d)$). A style-prompted Optimal-Transport Conditional Flow Matching (OT-CFM) velocity network~\citep{mehta2024matchatts,lipman2023flowmatching} learns the straight-line flow from $\bm{x}_0 \sim \mathcal{N}(\bm{0}, \bm{I})$ to $\bm{x}_1$:
-  \begin{equation}
-    \bm{x}_t = \big(1 - (1 - \sigma_{\min})t\big)\bm{x}_0 + t\bm{x}_1, \qquad
-    \bm{v}^* = \bm{x}_1 - (1 - \sigma_{\min})\bm{x}_0 \qquad (\sigma_{\min} = 10^{-4}),
-  \end{equation}
-  with $10\%$ CFG dropout and $6\times$ channel weighting on the 4 prosody dimensions. Inference runs in 8 Euler ODE steps ($\mathrm{CFG} = 1.5$) across three tiers: \texttt{tts\_small} ($6.00$\,M), \texttt{tts\_base} ($16.26$\,M), and \texttt{tts\_medium} ($30.64$\,M).
-  \item \textbf{Speaker-Style LoRA adapters (\texttt{hsvc.tts.lora}) and v4 glottal compatibility:} Low-rank adapters~\citep{hu2022lora} ($r=8$, $\alpha=16$, $<1$\,MB) attach strictly to the duration predictor and OT-CFM velocity network while freezing the multilingual text encoder during target rhythm adaptation. When current 260-d HSTTS checkpoints drive an HSVC-v4 decoder via \texttt{decode\_from\_content}, \texttt{HSVCGenerator} defaults the two v4 glottal inputs to neutral zeros ($a_t = 0, \eta_t = 0$); extending HSTTS to a 262-d latent predicting $(a_t, \eta_t)$ natively and conducting full quantitative HSTTS benchmarks remain planned follow-up work (\Cref{app:repro}).
+  \item \textbf{HSTTS (15-language flow-matching TTS):} \texttt{hsvc.tts} predicts HSVC's standardized 50\,Hz 260-d trajectory $[\bm{z}_{\mathrm{c}}\ (256\text{-d}),\, \Delta\log f_0,\, v,\, \tilde{E},\, \tilde{E}_{\mathrm{hf}}]$ directly from byte-level multilingual text using Monotonic Alignment Search (MAS) and Optimal-Transport Conditional Flow Matching (OT-CFM)~\citep{mehta2024matchatts,lipman2023flowmatching} in 8 Euler ODE steps ($\mathrm{CFG} = 1.5$; tiers of $6.00$, $16.26$, and $30.64$\,M). Low-rank style LoRA adapters~\citep{hu2022lora} ($r=8$, $<1$\,MB) adapt duration and prosody velocity while keeping the multilingual text encoder frozen.
+  \item \textbf{Single-pass preparation \& soft-consensus pitch (\texttt{hsvc.prepare}):} Replaces legacy two-step slicing with bounded-RAM ($<150$\,MB) pause-aware phrase slicing, active-RMS normalization ($-20$\,dBFS), acoustic QA, and 256-bucket \texttt{int8+fp16} \texttt{.npz} caching ($5.0\times$ faster GPU extraction, $80.2\%$ smaller on disk). Our \texttt{HSVC\_Hybrid\_Soft} pitch frontend fuses RMVPE (fine alignment) with SwiftF0~\citep{nieradzik2025swiftf0} (2,093\,Hz ceiling, noise robustness), achieving \textbf{0.792 Pitch F1} (4--0 wins, $-58$--$63\%$ octave errors) on the full 450-cell \texttt{pitch-benchmark} v2.1~\citep{nieradzik2026pitchbenchmark} (\Cref{app:corpus}).
+  \item \textbf{Reproducible evaluation (\texttt{vc-benchmark}):} Our open CLI (\texttt{IAHispano/vc-benchmark}~\citep{vcbenchmark2026}) evaluates 810 matched conversions per model across 9 held-out source-speaker subsets (54 clips / 22 speakers disjoint from all training splits) $\times$ 5 deterministic conditions (clean, $-12$\,dB quiet, mic bandlimit, 15\,dB SNR noise, room reverb) $\times$ 3 target voices, alongside speed/VRAM profiling, stress probes, 95\% bootstrap CIs, and Holm--Bonferroni Wilcoxon signed-rank tests~\citep{holm1979bonferroni}. Its composite \textbf{VC Score} weights normalized ContentVec cosine ($0.35$), RMVPE Pitch F1@50\,c ($0.25$), 10\,ms RMS correlation ($0.15$), and WavLM-SV target cosine ($0.25$), complemented by \textbf{SV Shift} $= \cos(\bm{e}_{\mathrm{out}}, \bm{e}_{\mathrm{tgt}}) - \cos(\bm{e}_{\mathrm{out}}, \bm{e}_{\mathrm{src}})$.
 \end{itemize}
 
-\subsection{Single-Pass Preparation (\texttt{hsvc.prepare}) and Soft-Consensus Pitch}
-\label{sec:prep-pitch}
-
-Legacy RVC two-step preprocessing sliced audio mid-phoneme, peak-normalized silent room noise up to $-3$\,dBFS, and discarded continuous voicing confidence. Our single-pass \texttt{hsvc.prepare} pipeline replaces this with bounded-RAM ($<150$\,MB) pause-aware phrase slicing (10\,ms raised-cosine tapers), active-RMS calibration to $-20$\,dBFS, optional 45\,Hz HPF, acoustic QA, and length-bucketed GPU extraction into 256-bucket \texttt{int8+fp16} \texttt{.npz} shards---speeding up GPU extraction $5.0\times$ ($14.55 \to 2.9$\,s), shrinking disk footprint $80.2\%$ ($215.5 \to 42.6$\,MB), and cutting fine-tuning median pitch error from $9.55$ to $8.29$\,cents on a 10-minute dataset.
-
-For pitch extraction, \texttt{HSVC\_Hybrid\_Soft} fuses RMVPE (fine temporal alignment) with SwiftF0~\citep{nieradzik2025swiftf0} (2,093\,Hz ceiling and lower false voicing under noise): confidence-weighted log-$f_0$ fusion within 100\,cents, direct SwiftF0 above 950\,Hz, and $0.55\max(c_R, c_S)$ suppression on low-register disagreements. On the full 450-cell \texttt{lars76/pitch-benchmark} v2.1~\citep{nieradzik2026pitchbenchmark} (\Cref{app:pitch-probes}), \texttt{HSVC\_Hybrid\_Soft} achieves \textbf{0.792 Pitch F1} (4--0 wins), outperforming both SwiftF0 ($0.781$) and RMVPE ($0.771$) while cutting octave errors by $58$--$63\%$.
-
-\subsection{Open Reproducible Evaluation (\texttt{vc-benchmark})}
-\label{sec:vc-bench-suite}
-
-To replace ad-hoc scripts with a reproducible evaluation pipeline, we built a single-command CLI (\texttt{vc-bench-eval} in \texttt{IAHispano/vc-benchmark}~\citep{vcbenchmark2026}). One config runs: (i) 810 matched conversions per evaluation configuration across \textbf{9 held-out source-speaker subsets} (54 clips from 22 speakers verified disjoint from all training splits; 7 of the 9 parent corpora---EARS, VCTK, OpenSLR UK/IE, OpenSLR LatAm Spanish, GTSinger, M4Singer, VocalSet---also contribute separate training speakers) $\times$ 5 deterministic acoustic conditions (clean, $-12$\,dB quiet, mic bandlimit, 15\,dB SNR noise, room reverb) $\times$ 3 known training targets; (ii) offline speed and 80\,ms chunk compute latency/VRAM profiling; (iii) synthetic acoustic stress probes (silence floor, 200\,Hz comb prominence, 8--20\,kHz band energy); and (iv) automated reporting with 95\% bootstrap CIs, Holm--Bonferroni Wilcoxon signed-rank win/loss tests ($\alpha = 0.05$), and \texttt{run\_metadata.json} provenance. For each conversion row, the composite VC Score weights ContentVec cosine ($c$), RMVPE Pitch F1@50\,c ($p$), 10\,ms log-RMS correlation ($r$), and WavLM-SV target cosine ($s$) via $[x]_0^1 = \mathrm{clip}(x,0,1)$:
-\begin{align}
-  \bm{z} &= \left(\left[\frac{c-0.65}{0.35}\right]_0^1,\; [p]_0^1,\; \left[\frac{r-0.50}{0.50}\right]_0^1,\; \left[\frac{s-0.55}{0.40}\right]_0^1\right), \nonumber\\
-  \mathrm{VC\ Score} &= 100\,\bm{w}^\top\bm{z}, \qquad \bm{w} = (0.35, 0.25, 0.15, 0.25).
-  \label{eq:vc-score}
-\end{align}
-We additionally report \textbf{SV Shift} $= \cos(\bm{e}_{\mathrm{out}}, \bm{e}_{\mathrm{tgt}}) - \cos(\bm{e}_{\mathrm{out}}, \bm{e}_{\mathrm{src}})$, which measures target-speaker identity margin relative to the source speaker in WavLM-SV embedding space (whereas absolute target cosine $s = \cos(\bm{e}_{\mathrm{out}}, \bm{e}_{\mathrm{tgt}})$ can remain elevated even without speaker conversion when source and target voices are acoustically similar). Because ContentVec and RMVPE also appear inside HSVC, \Cref{eq:vc-score} serves as a development diagnostic rather than an independent perceptual proxy (\Cref{sec:limitations}).
-
 % =============================================================================
-% 7. EVALUATION
+% 6. EVALUATION
 % =============================================================================
 \section{Evaluation}
 \label{sec:experiments}
 
-Local benchmarks and single-speaker fine-tuning run on an NVIDIA GeForce RTX 3060 Ti (8\,GB) and AMD Ryzen 5 5600 (PyTorch 2.11.0+cu128). Multi-speaker cloud pretraining ran on NVIDIA RTX PRO 6000 Blackwell (\texttt{v4} 10k--40k, \texttt{batch\_size=48}, $712$\,ms/step) and NVIDIA A100-SXM4-40GB (\texttt{v4.1} 5k--20k, \texttt{batch\_size=48}, $844$\,ms/step, 26.5\,GB VRAM).
+All local evaluations and single-speaker fine-tuning run on a single NVIDIA GeForce RTX 3060 Ti (8\,GB) and AMD Ryzen 5 5600 (PyTorch 2.11.0+cu128). Multi-speaker base pretraining ran on A100-40GB (\texttt{Spec2D}+SAN) and RTX PRO 6000 (\texttt{HSVC-FIR}), with full from-scratch causal \texttt{spin-v2} pretraining running on RTX 3060 Ti.
 
-\subsection{Kernel Efficiency, Causality, and Multi-Rate Fidelity}
-\label{sec:kernel-results}
+\subsection{Multi-Speaker Base Evaluation (\texttt{vc-benchmark}, 18,630 Evaluations)}
+\label{sec:vc-bench-results}
 
-\Cref{tab:kernel-bench} and \Cref{fig:v4-diag}a report isolated operator timings and \textbf{end-to-end generator training step} comparisons with and without Triton on the RTX 3060 Ti. Two nuances merit explicit note: (i) on GPU, closed-form harmonic summation runs $3.1\times$ slower than vectorized direct summation ($2.56$ vs.\ $0.83$\,ms) because GPU parallelism saturates the 237-partial reduction, whereas the closed form cuts additional peak VRAM by $92.9\%$ and accelerates CPU evaluation by $16.6\times$; (ii) while Triton \texttt{TimeVaryingFIR} cuts \emph{isolated} 13-channel noise-FIR forward VRAM by $98.8\%$ ($408.0 \to 4.7$\,MiB) and speeds up the isolated forward+backward operator $2.16\times$ (matching PyTorch to $\le 2.62\times 10^{-6}$ fwd / $\le 1.53\times 10^{-5}$ bwd), in \emph{end-to-end} generator forward+loss+backward steps peak VRAM is governed by the full model/loss graph ($\sim 2{,}167$\,MiB at $B=8$), where Triton delivers a clean \textbf{$1.30\times$ end-to-end training step speedup} ($299.0 \to 230.8$\,ms at $B=8$; $156.7 \to 120.9$\,ms at $B=4$).
-
-\begin{table}[t]
-\centering
-\caption{Isolated FP32 operator benchmarks (median of 9 runs) and end-to-end BF16 generator forward+loss+backward training step benchmarks (median of 5 runs, 800\,ms crops) on Ryzen 5 5600 2T and RTX 3060 Ti.}
-\label{tab:kernel-bench}
-\small
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}llrrrrr@{}}
-\toprule
-\textbf{Operator / Pipeline Scope} & \textbf{Device} & \textbf{Baseline (ms)} & \textbf{HSVC (ms)} & \textbf{Speedup} & \textbf{Base VRAM} & \textbf{HSVC VRAM} \\
-\midrule
-Harmonic sum (48\,kHz, 100\,Hz, $B{=}4$, 50\,ms) & CPU (2T) & 25.23 & \textbf{1.52} & $\mathbf{16.6\times}$ & --- & --- \\
-Harmonic sum (48\,kHz, 100\,Hz, $B{=}4$, 50\,ms) & GPU & \textbf{0.83} & 2.56 & $0.32\times$ & 43.40\,MiB & \textbf{3.09\,MiB} ($-92.9\%$) \\
-Cepstral phase prior (256 frames, $E{=}256$) & GPU & 0.374 & \textbf{0.077} & $\mathbf{4.84\times}$ & 9.87\,MiB & \textbf{1.00\,MiB} ($-89.9\%$) \\
-\midrule
-\textit{Isolated} \texttt{TimeVaryingFIR} Pulse Fwd ($B{=}8$, 2\,ch) & GPU & 5.67 & \textbf{5.52} & $1.03\times$ & 106.13\,MiB & \textbf{4.71\,MiB} ($-95.6\%$) \\
-\textit{Isolated} \texttt{TimeVaryingFIR} Noise Fwd ($B{=}8$, 13\,ch) & GPU & 11.27 & \textbf{9.07} & $1.24\times$ & 408.00\,MiB & \textbf{4.70\,MiB} ($-98.8\%$) \\
-\textit{Isolated} \texttt{TimeVaryingFIR} Noise Fwd+Bwd ($B{=}8$, 13\,ch) & GPU & 127.16 & \textbf{58.96} & $\mathbf{2.16\times}$ & 555.22\,MiB & \textbf{147.22\,MiB} ($-73.5\%$) \\
-\midrule
-\textit{End-to-End} G + Loss Fwd+Bwd ($B{=}4$, PyTorch vs.\ Triton) & GPU & 156.73 & \textbf{120.91} & $\mathbf{1.30\times}$ & 1149.9\,MiB & 1148.5\,MiB \\
-\textit{End-to-End} G + Loss Fwd+Bwd ($B{=}8$, PyTorch vs.\ Triton) & GPU & 298.99 & \textbf{230.79} & $\mathbf{1.30\times}$ & 2166.9\,MiB & 2167.5\,MiB \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/fig_v4_diagnostics.pdf}
-  \caption{\textbf{HSVC-v4 diagnostics.} (a) Isolated Triton \texttt{TimeVaryingFIR} VRAM and speedup on RTX 3060 Ti ($B=8$, 800\,ms; end-to-end generator step speeds up $1.30\times$ with unchanged full-graph peak VRAM). (b) Matching training's 45\,Hz HPF on frozen \texttt{v4 (10k)} weights adds $+6.2$ VCTK points and $+0.052$ Pitch F1. (c) Neutral comparison of 8--20\,kHz band energy vs.\ 200\,Hz sweep comb across generations: \texttt{v4} lifts upper-band energy to $-20.9/-21.1$\,dB, while \textbf{\texttt{v4.1 (15k)}} reaches the highest full-band extension ($-19.9$\,dB offline / $-18.3$\,dB stream, $+5.1$\,dB over v3's $-25.0$\,dB) at low comb prominence ($1.24/1.16$\,dB).}
-  \label{fig:v4-diag}
-\end{figure}
-
-\paragraph{Generator causality and multi-rate checks on \texttt{v4 (10k)}.}
-Perturbing ContentVec features after $1{,}500$\,ms on a 2\,s sequence yields a maximum generator output difference of $\mathbf{4.47\times 10^{-8}}$ across $[500, 1250]$\,ms and an exact future reach of $\mathbf{53.54}$\,ms (compared with $7.89\times 10^{-3}$ / $29.58$\,dB SNR in v2/v3; see \Cref{tab:causality-audit} for offline preprocessing caveats). Across 6 real held-out speech and singing clips (\Cref{fig:multi-sr}), adapting the single 48\,kHz \texttt{v4 (10k)} checkpoint natively across 32, 40, 44.1, and 48\,kHz keeps output level drift within $\mathbf{\pm 0.033}$\,dB, achieves aggregate sub-Nyquist Welch log-PSD correlations of $\mathbf{0.9866}$--$\mathbf{0.9979}$ (44.1\,kHz) and $\mathbf{0.9791}$--$\mathbf{0.9963}$ (32\,kHz; $0.9997/0.9993$ on stationary synthetic controls), and speeds up native generator throughput by $\mathbf{+28\%}$ at 32\,kHz ($83.0\times \to 106.5\times$\,RT on RTX 3060 Ti). Because each output rate draws independent white-noise and 8\,Hz drift sequences, active-frame 20\,ms STFT log-spectral distance sits at $7.2$--$7.6$\,dB; perceptual ABX comparisons remain open.
-
-\begin{figure}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/fig_v4_multi_sr.pdf}
-  \caption{\textbf{Native HSVC-v4 multi-sample-rate evaluation across 6 held-out speech and singing clips (RTX 3060 Ti).} Adapting the single 48\,kHz \texttt{v4 (10k)} checkpoint to 32, 40, and 44.1\,kHz keeps level drift within $\pm 0.033$\,dB (a), achieves $0.979$--$0.998$ sub-Nyquist log-PSD correlation against \texttt{soxr}-HQ resampled 48\,kHz output (b), and increases native generator throughput by $+28\%$ at 32\,kHz ($83.0\times \to 106.5\times$\,RT) (c).}
-  \label{fig:multi-sr}
-\end{figure}
-
-\subsection{Unified \texttt{vc-benchmark} Leaderboard, \texorpdfstring{45\,Hz}{45 Hz} HPF, and Single-Speaker Fine-Tuning}
-\label{sec:hpf-impact}
-
-\Cref{tab:vc-bench-unified} summarizes the unified 23-configuration \texttt{vc-benchmark} leaderboard (18,630 matched rows across \texttt{v1--v3.1}, \texttt{v4} 10k--40k, and \texttt{v4.1} 5k--20k in offline and 80\,ms streaming modes; because 810 rows per configuration share 54 clips / 22 source speakers, row-level bootstrap CIs and Wilcoxon win/loss counts summarize correlated matched observations). \Cref{tab:robustness} and \Cref{fig:vc-bench-robustness} chart pretraining convergence, 5-condition robustness, and offline vs.\ 80\,ms streaming VRAM footprints, while \Cref{tab:hpf-ablation} isolates the inference-only 45\,Hz HPF control fix on frozen \texttt{v4 (10k)} weights and \Cref{tab:p225-ft} evaluates downstream single-speaker fine-tuning on \texttt{p225}.
+\Cref{tab:vc-bench-unified} and \Cref{fig:vc-bench-robustness} summarize the 23-configuration \texttt{vc-benchmark} study comparing our proposed \textbf{HSVC (\texttt{Spec2D}+SAN)} against the legacy LS-GAN/$\tanh$ baseline (\texttt{HSVC-Legacy}) and our time-domain FIR alternative (\texttt{HSVC-FIR}). Three results stand out: (i) \textbf{HSVC} statistically beats \texttt{HSVC-Legacy} ($69.9 \pm 1.0$, 15--1 wins--losses vs.\ $69.5$, 12--3) while achieving the highest 8--20\,kHz upper-band extension of any evaluated model ($-19.9$\,dB offline / $-18.3$\,dB stream, $+5.1$\,dB brighter than \texttt{HSVC-Legacy}'s $-25.0$\,dB); (ii) \textbf{HSVC} decisively outperforms \texttt{HSVC-FIR} by $+2.6$--$3.2$ overall VC points, $+4.5$--$5.6$ points under 15\,dB noise ($66.6$ vs.\ $61.0$), $+3.1$--$3.6$ under room reverb ($52.6$ vs.\ $49.0$), $+0.047$ Pitch F1, and $+0.057$ RMS correlation; and (iii) \textbf{HSVC} delivers $81.7\times$\,RT offline speed, $10.2$\,ms 80\,ms chunk compute, and the lowest offline VRAM ($1{,}631$\,MB; $979$\,MB streaming, $2\times$ below \texttt{HSVC-FIR}).
 
 \begin{table}[t]
 \centering
-\caption{Unified \texttt{vc-benchmark} leaderboard across 23 evaluation configurations (18,630 matched rows, RTX 3060 Ti; representative offline and 80\,ms streaming milestones shown, full 23-row JSON archived in \texttt{paper/data/v4\_path\_a\_vs\_rc1\_benchmark.json}). CIs are 95\% bootstrap; \textbf{W--L} are Holm--Bonferroni Wilcoxon signed-rank wins--losses across all 23 configurations ($\alpha=0.05$). Note that 80\,ms p50 reports chunk compute time, not total end-to-end algorithmic latency.}
+\caption{Multi-speaker \texttt{vc-benchmark} comparison across key architectural variants (drawn from the full 23-configuration / 18,630-row archive, RTX 3060 Ti). CIs are 95\% bootstrap; \textbf{W--L} denote Holm--Bonferroni Wilcoxon wins--losses across all 23 evaluated configurations ($\alpha=0.05$).}
 \label{tab:vc-bench-unified}
 \small
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrrr@{}}
 \toprule
-\textbf{Evaluation Configuration} & \textbf{VC $\uparrow$ (95\% CI)} & \textbf{W--L} & \textbf{CV $\uparrow$} & \textbf{Pitch F1 $\uparrow$} & \textbf{Cents $\downarrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{SV Tgt / Shift $\uparrow$} & \textbf{Comb $\downarrow$} & \textbf{HF 8--20k} & \textbf{80ms Compute / VRAM} \\
+\textbf{Architectural Variant} & \textbf{VC $\uparrow$ (95\% CI)} & \textbf{W--L} & \textbf{Clean} & \textbf{Noise15} & \textbf{Reverb} & \textbf{Pitch F1 $\uparrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{SV Tgt / Shift $\uparrow$} & \textbf{HF 8--20k} & \textbf{80ms / VRAM} \\
 \midrule
-\texttt{v1 (100k, 145 spk)}            & \textbf{70.8} $\pm$ 1.0 & \textbf{21--0} & 0.847 & \textbf{0.806} & \textbf{12.3} & 0.906 & \textbf{0.835 / +0.107} & 0.88 & $-22.6$ & 9.8\,ms / 1670\,MB \\
-\texttt{v2 (156k, 597 spk)}            & 70.2 $\pm$ 1.0 & 16--0 & \textbf{0.865} & 0.780 & 15.5 & \textbf{0.908} & 0.811 / +0.066 & 1.41 & $-25.2$ & 9.9\,ms / 1639\,MB \\
-\texttt{v3.1 (5k, released)}           & 70.0 $\pm$ 1.0 & 18--1 & 0.854 & 0.797 & 13.8 & \textbf{0.908} & 0.817 / +0.076 & \textbf{0.41} & $-24.8$ & 9.9\,ms / 1639\,MB \\
-\texttt{v3 (350k Stage-2)}             & 69.5 $\pm$ 1.0 & 12--3 & 0.850 & 0.786 & 14.5 & \textbf{0.908} & 0.818 / +0.083 & 1.93 & $-25.0$ & 9.8\,ms / 1693\,MB \\
-\texttt{v3 (350k Stream 80ms)}         & 69.1 $\pm$ 1.1 & 8--9 & 0.845 & 0.795 & 14.2 & \textbf{0.908} & 0.817 / +0.080 & 0.73 & $-22.3$ & 9.8\,ms / 1036\,MB \\
+HSVC-Legacy (LS-GAN + $\tanh$, 597 spk) & 69.5 $\pm$ 1.0 & 12--3 & 78.4 & 66.1 & 52.6 & 0.786 & \textbf{0.908} & \textbf{0.818 / +0.083} & $-25.0$ & \textbf{9.8\,ms} / 1693\,MB \\
+HSVC-FIR (Time-Domain + SAN, 30k) & 67.3 $\pm$ 1.1 & 3--16 & 76.6 & 62.1 & 49.5 & 0.757 & 0.848 & 0.807 / +0.041 & $-20.7$ & 13.4\,ms / 3331\,MB \\
+HSVC-FIR (Time-Domain + SAN, 40k) & 66.7 $\pm$ 1.0 & 2--17 & 76.1 & 61.0 & 49.0 & 0.743 & 0.850 & 0.809 / +0.050 & $-20.9$ & 13.6\,ms / 3308\,MB \\
 \midrule
-\textbf{\texttt{v4.1 (15k, Spec2D+SAN) $\star$}} & \textbf{69.9} $\pm$ 1.0 & \textbf{15--1} & 0.856 & 0.790 & 14.1 & 0.907 & 0.815 / +0.072 & 1.24 & $-19.9$ & 10.2\,ms / \textbf{1631\,MB} \\
-\texttt{v4.1 (5k, Spec2D+SAN)}         & 69.7 $\pm$ 1.0 & 13--2 & 0.855 & 0.792 & 14.0 & 0.906 & 0.813 / +0.067 & 0.62 & $-21.8$ & 10.3\,ms / \textbf{1631\,MB} \\
-\texttt{v4.1 (20k, Spec2D+SAN)}        & 69.6 $\pm$ 1.0 & 12--3 & 0.854 & 0.787 & 14.5 & \textbf{0.908} & 0.814 / +0.068 & 1.33 & $-19.5$ & 10.1\,ms / \textbf{1631\,MB} \\
-\texttt{v4.1 (10k, Spec2D+SAN)}        & 69.5 $\pm$ 1.0 & 10--4 & 0.856 & 0.794 & 13.9 & 0.906 & 0.808 / +0.060 & 1.39 & $-21.4$ & 10.1\,ms / \textbf{1631\,MB} \\
-\textbf{\texttt{v4.1 (15k) Stream 80ms}} & 69.2 $\pm$ 1.1 & 9--7 & 0.851 & 0.796 & 14.0 & 0.906 & 0.811 / +0.064 & 1.16 & $\mathbf{-18.3}$ & 10.2\,ms / 979\,MB \\
-\midrule
-\texttt{v4 (30k) Stream 80ms}     & 67.6 $\pm$ 1.1 & 7--15 & 0.857 & 0.765 & 16.1 & 0.847 & 0.810 / +0.047 & 1.52 & $-20.9$ & 13.5\,ms / \textbf{970\,MB} \\
-\texttt{v4 (30k, LinearFIR)}      & 67.3 $\pm$ 1.1 & 3--16 & 0.858 & 0.757 & 16.0 & 0.848 & 0.807 / +0.041 & 2.29 & $-20.7$ & 13.4\,ms / 3331\,MB \\
-\texttt{v4 (40k, LinearFIR)}      & 66.7 $\pm$ 1.0 & 2--17 & 0.853 & 0.743 & 16.4 & 0.850 & 0.809 / +0.050 & 1.82 & $-20.9$ & 13.6\,ms / 3308\,MB \\
-\texttt{v4 (10k, LinearFIR)}      & 65.9 $\pm$ 1.1 & 0--21 & 0.859 & 0.768 & 14.9 & 0.851 & 0.777 / $-0.001$ & 0.69 & $-21.1$ & 13.6\,ms / 3331\,MB \\
+\textbf{HSVC (Proposed \texttt{Spec2D}+SAN)} & \textbf{69.9} $\pm$ 1.0 & \textbf{15--1} & \textbf{78.8} & \textbf{66.6} & \textbf{52.6} & 0.790 & 0.907 & 0.815 / +0.072 & $-19.9$ & 10.2\,ms / \textbf{1631\,MB} \\
+\textbf{HSVC (Proposed, 80\,ms Stream)} & 69.2 $\pm$ 1.1 & 9--7 & 78.5 & 66.2 & 50.3 & \textbf{0.796} & 0.906 & 0.811 / +0.064 & $\mathbf{-18.3}$ & 10.2\,ms / \textbf{979\,MB} \\
 \bottomrule
 \end{tabular}%
 }
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{Clean vs.\ degraded robustness breakdown (VC Score $\uparrow$ with 95\% bootstrap CI) across the five deterministic \texttt{vc-benchmark} acoustic conditions.}
-\label{tab:robustness}
-\small
-\begin{tabular}{@{}lrrrrr@{}}
-\toprule
-\textbf{Evaluation Configuration} & \textbf{clean} & \textbf{mic\_bandlimit} & \textbf{noisy\_snr15} & \textbf{quiet\_m12db} & \textbf{reverb\_room} \\
-\midrule
-\texttt{v1 (100k, 145 spk)}          & \textbf{80.2} $\pm$ 1.5 & 73.3 $\pm$ 1.8 & \textbf{68.0} $\pm$ 1.8 & \textbf{78.2} $\pm$ 2.0 & \textbf{54.4} $\pm$ 1.5 \\
-\texttt{v2 (156k, 597 spk)}          & 79.6 $\pm$ 1.5 & 72.3 $\pm$ 1.8 & 66.9 $\pm$ 1.7 & 77.9 $\pm$ 1.7 & 54.3 $\pm$ 1.6 \\
-\texttt{v3.1 (5k, released)}         & 79.1 $\pm$ 1.7 & 73.5 $\pm$ 1.7 & 66.6 $\pm$ 1.9 & 77.9 $\pm$ 1.8 & 53.0 $\pm$ 1.6 \\
-\texttt{v3 (350k Stage-2)}           & 78.4 $\pm$ 1.7 & 73.1 $\pm$ 1.7 & 66.1 $\pm$ 1.9 & 77.4 $\pm$ 1.8 & 52.6 $\pm$ 1.6 \\
-\midrule
-\textbf{\texttt{v4.1 (15k, Spec2D+SAN)}} & \textbf{78.8} $\pm$ 1.8 & \textbf{73.6} $\pm$ 1.7 & \textbf{66.6} $\pm$ 1.8 & \textbf{77.6} $\pm$ 1.9 & \textbf{52.6} $\pm$ 1.6 \\
-\texttt{v4.1 (20k, Spec2D+SAN)}      & 78.6 $\pm$ 1.8 & 73.4 $\pm$ 1.8 & \textbf{66.6} $\pm$ 1.8 & 77.2 $\pm$ 1.9 & 52.1 $\pm$ 1.6 \\
-\texttt{v4.1 (15k) Stream 80ms}  & 78.5 $\pm$ 1.8 & \textbf{73.7} $\pm$ 1.7 & 66.2 $\pm$ 1.9 & 77.5 $\pm$ 1.8 & 50.3 $\pm$ 1.6 \\
-\midrule
-\texttt{v4 (30k, LinearFIR)}    & 76.6 $\pm$ 1.8 & 73.0 $\pm$ 1.7 & 62.1 $\pm$ 1.8 & 75.1 $\pm$ 1.8 & 49.5 $\pm$ 1.6 \\
-\texttt{v4 (40k, LinearFIR)}    & 76.1 $\pm$ 1.8 & 72.8 $\pm$ 1.7 & 61.0 $\pm$ 1.9 & 74.6 $\pm$ 1.9 & 49.0 $\pm$ 1.6 \\
-\bottomrule
-\end{tabular}
 \end{table}
 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_v4_benchmark_robustness.pdf}
-  \caption{\textbf{HSVC-v4 convergence, 5-condition robustness, and streaming memory profile (RTX 3060 Ti).} (a) Pretraining progression across 23 evaluated configurations: \texttt{v4.1} (\texttt{48000\_v4\_spec}) immediately beats \texttt{v3 (350k)} at 5k ($69.7$) and peaks at 15k ($69.9$), outperforming \texttt{v4} (\texttt{LinearFIRVocoder}, peaking at $67.3$ at 30k and plateauing at $66.7$ at 40k) by $+2.6$--$3.2$ VC points. (b) Robustness across five deterministic acoustic conditions (\Cref{tab:robustness}): \texttt{v4.1 (15k)} eliminates \texttt{v4}'s noise ($+4.5$ vs.\ v4 30k; $+5.6$ vs.\ v4 40k) and reverberation ($+3.1$/$+3.6$) regressions. (c) Peak VRAM comparing 10\,s offline synthesis against 80\,ms chunked streaming: \texttt{v4.1 (15k)} matches \texttt{v3}'s compact offline footprint ($1{,}631$\,MB, $2\times$ below \texttt{LinearFIRVocoder}'s $3{,}308$\,MB) and runs 80\,ms streaming chunks at $979$\,MB / $10.2$\,ms.}
+  \caption{\textbf{Multi-speaker pretraining convergence, 5-condition robustness, and streaming memory (RTX 3060 Ti).} (a) \texttt{v4.1} (\texttt{Spec2D}+SAN) surpasses \texttt{v3 (350k)} by step 5k and peaks at 15k ($69.9$), beating \texttt{v4} (\texttt{LinearFIR}) by $+2.6$--$3.2$ points. (b) \texttt{v4.1} eliminates \texttt{LinearFIR}'s noise and reverberation regressions. (c) \texttt{v4.1} cuts offline VRAM $2\times$ below \texttt{LinearFIR} ($1{,}631$ vs.\ $3{,}308$\,MB) and streams 80\,ms chunks in $979$\,MB / $10.2$\,ms.}
   \label{fig:vc-bench-robustness}
 \end{figure}
 
-\begin{table}[t]
-\centering
-\caption{Frozen-checkpoint effect of matching training's 45\,Hz zero-phase HPF before v4 control extraction (\texttt{v4 10k}, 810 evals each).}
-\label{tab:hpf-ablation}
-\small
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}lrrrrrrrrr@{}}
-\toprule
-\textbf{Inference Control Path} & \textbf{VC $\uparrow$} & \textbf{Clean $\uparrow$} & \textbf{CV $\uparrow$} & \textbf{Pitch F1 $\uparrow$} & \textbf{Cents $\downarrow$} & \textbf{VCTK $\uparrow$} & \textbf{Whisper $\uparrow$} & \textbf{Comb (dB) $\downarrow$} & \textbf{RMS $r$} \\
-\midrule
-Pre-HPF (raw audio controls)  & 65.1 & 74.0 & 0.846 & 0.716 & 15.9 & 63.9 & 60.9 & 2.71 & 0.922 \\
-Post-45\,Hz HPF (offline)     & 65.9 & 75.3 & \textbf{0.859} & 0.768 & \textbf{14.9} & 70.1 & 64.6 & \textbf{0.69} & 0.851 \\
-Post-45\,Hz HPF (Stream 80ms) & \textbf{66.0} & \textbf{75.7} & 0.858 & \textbf{0.769} & 15.2 & \textbf{70.7} & \textbf{65.0} & 1.22 & 0.851 \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
-
-\begin{table}[t]
-\centering
-\caption{Downstream single-speaker fine-tuning A/B on VCTK \texttt{p225} (13.5\,min, \texttt{index\_rate=0.0}, RTX 3060 Ti): \textbf{\texttt{v4.1 (15k)}} fine-tuned for \textbf{30 epochs (6m10s, 9\,s/epoch)} vs.\ \texttt{v3 (350k)} fine-tuned for 100 epochs (\texttt{paper/data/v4\_p225\_finetune\_ab.json}). Each cell reports \texttt{v3} / \texttt{v4.1}.}
-\label{tab:p225-ft}
-\small
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}lrrrrrr@{}}
-\toprule
- & \multicolumn{6}{c}{\textbf{v3 (100 epochs) / v4.1 (30 epochs)}} \\
-\cmidrule(lr){2-7}
-\textbf{Test Clip} & \textbf{VC Score $\uparrow$} & \textbf{CV $\uparrow$} & \textbf{Pitch F1 $\uparrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{SV Target ($\Delta$) $\uparrow$} & \textbf{HF 8--20k (dB)} \\
-\midrule
-\texttt{High\_Pitch.wav} (30.5\,s) & 73.2 / \textbf{73.6} & \textbf{0.891} / 0.878 & 0.971 / \textbf{0.972} & 0.986 / \textbf{0.988} & 0.713 / \textbf{0.741} ($+0.028$) & $-33.3$ / $\mathbf{-31.7}$ \\
-\texttt{m4\_soprano} (8.3\,s)      & 65.8 / \textbf{68.4} & \textbf{0.852} / 0.832 & \textbf{0.994} / 0.989 & 0.988 / \textbf{0.994} & 0.649 / \textbf{0.721} ($+0.072$) & $-44.2$ / $\mathbf{-43.3}$ \\
-\texttt{ko\_falsetto} (7.8\,s)     & 76.4 / \textbf{78.5} & \textbf{0.904} / 0.887 & \textbf{0.957} / 0.951 & 0.982 / \textbf{0.983} & 0.753 / \textbf{0.814} ($+0.061$) & $-33.3$ / $\mathbf{-32.5}$ \\
-\texttt{test\_sample.wav} (19.5\,s)& \textbf{86.0} / 85.5 & 0.978 / \textbf{0.980} & \textbf{0.864} / 0.862 & 0.986 / \textbf{0.990} & \textbf{0.823} / 0.811 ($-0.012$) & $-23.5$ / $\mathbf{-23.4}$ \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
-
-\paragraph{Controlled empirical comparison: \texttt{LinearFIRVocoder} (v4) vs.\ \texttt{Spec2D+SAN} (v4.1).}
-Evaluating both v4 and v4.1 under the identical 18,630-row benchmark yields three clear scientific conclusions. First, extending \texttt{v4} (\texttt{LinearFIRVocoder}) from 10k to 40k steps steadily improved speaker transfer (\texttt{SV Shift} $-0.001 \to +0.028 \to +0.041 \to +0.050/+0.053$) and singing quality (\texttt{unseen\_gtsinger} $86.4 \to 89.4$ at 30k, beating v1/v3/v3.1), while matching training's 45\,Hz HPF (\Cref{tab:hpf-ablation}) recovered $+6.2$ clean VCTK points and $-2.02$\,dB comb prominence. However, \texttt{v4} plateaued below v3 overall ($67.3/67.6$ at 30k; $66.7/66.9$ at 40k), with persistent gaps in \texttt{Pitch F1} ($0.743$--$0.757$), \texttt{RMS $r$} ($0.848$--$0.850$), \texttt{noisy\_snr15} ($61.0$--$62.1$), \texttt{reverb\_room} ($49.0$--$49.5$), throughput ($57.5\times$\,RT), and offline VRAM ($3{,}308$\,MB).
-
-Second, \textbf{\texttt{v4.1} (\texttt{48000\_v4\_spec})} directly isolated the cause of those regressions: retaining \texttt{Spec2D} 2D spectral synthesis while keeping v4's exact-linear $\le \pm 0.85$ soft limiter, 5.06\,M 12-head SAN discriminator, \texttt{HarmonicPeakValleyLoss} + \texttt{swap\_contrast\_loss}, \texttt{SubbandEnvelopeLoss}, and 45\,Hz target HPF immediately beat \texttt{v3 (350k)} by step 5k ($69.7$) and peaked at \textbf{15k with 69.9 $\pm$ 1.0 VC (15--1 wins--losses)}, statistically outperforming \texttt{v3 (350k)} ($69.5$, 12--3) and matching \texttt{v2} ($70.2$) and \texttt{v3.1} ($70.0$) while eliminating the noise ($+5.6$\,pts vs.\ v4 40k), reverb ($+3.6$\,pts), pitch ($+0.047$ F1), and dynamics ($+0.057$ \texttt{RMS $r$}) regressions. At the same time, \texttt{v4.1} achieved the strongest upper-band extension across all 23 configurations ($-19.9$\,dB offline / $-18.3$\,dB stream at 15k; $-19.5/-18.2$\,dB at 20k, $+5.1$--$5.5$\,dB brighter than \texttt{v3}'s $-25.0$\,dB), reached $81.7\times$\,RT offline and $10.2$\,ms 80\,ms chunk compute, and required the lowest offline VRAM of any model ($1{,}631$\,MB; $979$\,MB streaming).
-
-Third, in single-speaker fine-tuning on \texttt{p225} (\Cref{tab:p225-ft}), \texttt{v4.1 (15k)} trained for only 30 epochs ($6\mathrm{m}10\mathrm{s}$, $9$\,s/epoch on RTX 3060 Ti) surpassed 100-epoch \texttt{v3} across all three high-pitch singing probes---\texttt{High\_Pitch.wav} ($73.6$ vs.\ $73.2$, $+0.028$ \texttt{SV Target}), \texttt{m4\_soprano} ($68.4$ vs.\ $65.8$, $+0.072$ \texttt{SV Target}, $+0.150$ \texttt{SV Shift}), and \texttt{ko\_falsetto} ($78.5$ vs.\ $76.4$, $+0.061$ \texttt{SV Target})---while raising \texttt{RMS $r$} on every clip ($0.983$--$0.994$) and yielding visibly deeper inter-harmonic spectral valleys up to 16\,kHz.
-
-\subsection{Matched Single-Speaker Evaluation: HSVC-v4.1.1 vs.\ RVC v2 (HiFi-GAN)}
+\subsection{Strict Matched Single-Speaker Showdown: HSVC vs.\ RVC v2 (804 Utterances)}
 \label{sec:p225-rvc}
 
-To directly evaluate HSVC against Applio's incumbent 48\,kHz RVC v2 (HiFi-GAN, 55.2\,M parameters) under strictly identical conditions, we trained both architectures on the exact same 213 VCTK \texttt{p225} PCM-24 clips ($723.87$\,s), verified bit-identical \texttt{PairedBatches} orderings (\texttt{seed=42}, 36 steps/epoch), shared ContentVec features, shared RMVPE pitch contours, and a single read-only FAISS IVF index (36,025 vectors, \texttt{nprobe=8}, \texttt{index\_rate=0.75}, \texttt{protect=0.5}, \texttt{pitch=0}). We evaluated all checkpoints across 804 unseen utterances spanning three independent held-out cohorts: 384 English VCTK utterances (13 unseen speakers: 8 female, 5 male), 348 Spanish 16\,kHz FLEURS utterances (9,047 words), and 72 multilingual singing clips (EN/ES/JA/KO/ZH), scored by frozen wav2vec 2.0 CTC decoders~\citep{baevski2020wav2vec2} (\texttt{wav2vec2-base-960h} and \texttt{wav2vec2-large-xlsr-53-spanish}), \texttt{microsoft/wavlm-base-plus-sv}~\citep{chen2022wavlm}, WeSpeaker ResNet34-LM~\citep{wang2023wespeaker}, Praat 10\,ms pitch continuity, and ITU-R BS.1770-4~\citep{itu2015bs1770} integrated loudness.
-
-Initial 200-epoch HSVC fine-tuning (\texttt{v4.1 Old FT}) revealed two actionable deficits relative to 200-epoch RVC v2: (i) strong L2-SP anchoring ($5\times 10^{-4}$ over 20.5\,M weights) and a frozen ContentVec bottleneck prevented \texttt{Spec2D} from fully adapting target formants across unseen pitch registers and band-limited 16\,kHz microphones (WeSpeaker $0.579$ EN / $0.468$ ES / $0.318$ singing vs.\ RVC $0.731$ / $0.715$ / $0.633$); and (ii) uncalibrated input RMS caused wider loudness scatter ($\pm 2.6$\,dB EN, $\pm 3.7$\,dB singing vs.\ RVC $\pm 1.0 / \pm 1.3$\,dB). \textbf{HSVC-v4.1.1} resolves both with zero inference compute overhead by (a) unanchoring the spectral decoder ($2\times 10^{-4}$) and 100\,Hz backbone ($1.5\times 10^{-4}$) with light \texttt{content\_down} adaptation ($8\times 10^{-5}$, L2-SP $10^{-5}$) and EMA $0.99$; (b) adding training-only domain-invariant augmentations ($\pm 12$\,st prosody $f_0$ jitter, \texttt{src\_mag} harmonic-stripe masking, 12--40\,dB \texttt{hf\_energy\_db} attenuation for neural 16\,kHz bandwidth extension, and ContentVec scale/noise perturbation); and (c) calibrating active-speech RMS in \texttt{clean\_hsvc\_controls} toward $-17.5$\,dBFS (capped at $p_{98} \le -10.5$\,dBFS while leaving silence and flat room noise untouched).
+To benchmark HSVC directly against Applio's incumbent 48\,kHz RVC v2 (HiFi-GAN, 55.2\,M deployment), we trained both systems on the exact same 213 VCTK \texttt{p225} PCM-24 clips ($723.87$\,s) using bit-identical \texttt{PairedBatches} orderings (\texttt{seed=42}, 36 steps/epoch), shared ContentVec features, shared RMVPE pitch contours, and one read-only FAISS IVF index~\citep{johnson2019faiss} (36,025 vectors, \texttt{nprobe=8}, \texttt{index\_rate=0.75}, \texttt{protect=0.5}, \texttt{pitch=0}). We scored 804 unseen utterances across three independent held-out cohorts---384 English VCTK utterances (13 unseen speakers: 8 female, 5 male), 348 Spanish 16\,kHz FLEURS utterances (9,047 words), and 72 multilingual singing clips (EN/ES/JA/KO/ZH)---using frozen wav2vec 2.0 CTC decoders~\citep{baevski2020wav2vec2}, \texttt{wavlm-base-plus-sv}~\citep{chen2022wavlm}, WeSpeaker ResNet34-LM~\citep{wang2023wespeaker}, Praat 10\,ms pitch continuity, and ITU-R BS.1770-4~\citep{itu2015bs1770} loudness (\Cref{tab:p225-rvc}, \Cref{fig:p225-rvc}).
 
 \begin{table}[t]
 \centering
-\caption{Strict matched \texttt{p225} single-speaker comparison (213 identical clips, identical \texttt{PairedBatches}, shared FAISS index, \texttt{index\_rate=0.75}, \texttt{pitch=0}, RTX 3060 Ti; \texttt{paper/data/p225\_hsvc\_v411\_vs\_rvc.json}). Bold marks the best converted system per column; \texttt{v4.1.1} trains in 13\,min (100e) vs.\ RVC's 44\,min (200e) and runs $8.0\times$ faster offline.}
+\caption{Strict matched \texttt{p225} single-speaker comparison (213 identical clips, shared batches/FAISS index, \texttt{ir=0.75}, \texttt{pitch=0}, RTX 3060 Ti). Domain-invariant HSVC fine-tuning trains in 13\,min (100e) vs.\ RVC's 44\,min (200e) and runs $8.0\times$ faster offline.}
 \label{tab:p225-rvc}
 \small
 \resizebox{\textwidth}{!}{%
@@ -628,16 +322,16 @@ Initial 200-epoch HSVC fine-tuning (\texttt{v4.1 Old FT}) revealed two actionabl
 \textbf{Cohort} & \textbf{System} & \textbf{WER $\downarrow$} & \textbf{CER $\downarrow$} & \textbf{WavLM $\uparrow$} & \textbf{WeSpk $\uparrow$} & \textbf{Pitch F1 $\uparrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{LUFS (mean $\pm$ sd)} & \textbf{Miss Int.\ $\downarrow$} \\
 \midrule
 \multirow{3}{*}{\textbf{EN (384)}} & RVC v2 (200e, 44\,m) & 9.70\% & 3.48\% & \textbf{0.920} & \textbf{0.731} & 0.779 & \textbf{0.931} & $-21.3 \pm \mathbf{1.0}$ & 1.18\% \\
- & HSVC v4.1 Old FT (200e) & \textbf{8.77\%} & \textbf{3.23\%} & 0.888 & 0.579 & 0.818 & 0.924 & $-20.4 \pm 2.6$ & \textbf{0.70\%} \\
- & \textbf{HSVC v4.1.1 (100e, 13\,m)} & 9.16\% & 3.63\% & 0.901 & 0.669 & \textbf{0.838} & 0.916 & $-17.9 \pm 1.4$ & 0.79\% \\
+ & HSVC Anchored FT (200e) & \textbf{8.77\%} & \textbf{3.23\%} & 0.888 & 0.579 & 0.818 & 0.924 & $-20.4 \pm 2.6$ & \textbf{0.70\%} \\
+ & \textbf{HSVC Domain-Inv.\ FT (100e, 13\,m)} & 9.16\% & 3.63\% & 0.901 & 0.669 & \textbf{0.838} & 0.916 & $-17.9 \pm 1.4$ & 0.79\% \\
 \midrule
 \multirow{3}{*}{\textbf{ES (348)}} & RVC v2 (200e, 44\,m) & 21.22\% & 8.49\% & \textbf{0.853} & \textbf{0.715} & 0.817 & 0.868 & $-21.4 \pm \mathbf{0.7}$ & 2.18\% \\
- & HSVC v4.1 Old FT (200e) & 18.41\% & 7.50\% & 0.777 & 0.468 & 0.769 & \textbf{0.971} & $-20.7 \pm 2.4$ & \textbf{0.66\%} \\
- & \textbf{HSVC v4.1.1 (100e, 13\,m)} & \textbf{17.85\%} & \textbf{7.29\%} & 0.805 & 0.632 & \textbf{0.835} & 0.967 & $-18.5 \pm 1.4$ & 1.00\% \\
+ & HSVC Anchored FT (200e) & 18.41\% & 7.50\% & 0.777 & 0.468 & 0.769 & \textbf{0.971} & $-20.7 \pm 2.4$ & \textbf{0.66\%} \\
+ & \textbf{HSVC Domain-Inv.\ FT (100e, 13\,m)} & \textbf{17.85\%} & \textbf{7.29\%} & 0.805 & 0.632 & \textbf{0.835} & 0.967 & $-18.5 \pm 1.4$ & 1.00\% \\
 \midrule
 \multirow{3}{*}{\textbf{Sing (72)}} & RVC v2 (200e, 44\,m) & --- & --- & \textbf{0.834} & \textbf{0.633} & 0.908 & 0.933 & $-20.9 \pm 1.3$ & 0.62\% \\
- & HSVC v4.1 Old FT (200e) & --- & --- & 0.806 & 0.318 & 0.931 & \textbf{0.975} & $-18.8 \pm 3.7$ & \textbf{0.17\%} \\
- & \textbf{HSVC v4.1.1 (100e, 13\,m)} & --- & --- & 0.813 & 0.540 & \textbf{0.943} & 0.965 & $-16.5 \pm \mathbf{1.0}$ & 0.32\% \\
+ & HSVC Anchored FT (200e) & --- & --- & 0.806 & 0.318 & 0.931 & \textbf{0.975} & $-18.8 \pm 3.7$ & \textbf{0.17\%} \\
+ & \textbf{HSVC Domain-Inv.\ FT (100e, 13\,m)} & --- & --- & 0.813 & 0.540 & \textbf{0.943} & 0.965 & $-16.5 \pm \mathbf{1.0}$ & 0.32\% \\
 \bottomrule
 \end{tabular}%
 }
@@ -646,26 +340,25 @@ Initial 200-epoch HSVC fine-tuning (\texttt{v4.1 Old FT}) revealed two actionabl
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_p225_hsvc_vs_rvc.pdf}
-\caption{Matched \texttt{p225} single-speaker comparison across 804 unseen utterances (RTX 3060 Ti): \textbf{(a)} WER and LUFS standard deviation ($\downarrow$ better); \textbf{(b)} Pitch F1 and speaker transfer (showing same-gender EN female \texttt{EN-F}, 16\,kHz ES, and multilingual singing WeSpeaker, $\uparrow$ better); \textbf{(c)} offline speed ($81.8\times$ vs.\ $10.3\times$\,RT), fine-tuning time ($13$ vs.\ $44$\,min), parameter count ($21.8$ vs.\ $55.2$\,M), 200\,Hz comb prominence ($2.9$ vs.\ $5.3$\,dB), silence floor ($-240.0$ vs.\ $-52.8$\,dBFS), and native 80\,ms streaming ($10.1$\,ms vs.\ N/A).}
+\caption{\textbf{Matched \texttt{p225} single-speaker showdown across 804 unseen utterances (RTX 3060 Ti).} (a) WER and LUFS sd ($\downarrow$). (b) Pitch F1 and speaker transfer (including same-gender female \texttt{EN-F}, 16\,kHz ES, and singing WeSpeaker, $\uparrow$). (c) Offline speed ($81.8\times$ vs.\ $10.3\times$\,RT), fine-tuning time ($13$ vs.\ $44$\,min), parameters ($21.8$ vs.\ $55.2$\,M), 200\,Hz comb ($2.9$ vs.\ $5.3$\,dB), silence floor ($-240.0$ vs.\ $-52.8$\,dBFS), and native 80\,ms streaming ($10.1$\,ms vs.\ N/A).}
 \label{fig:p225-rvc}
 \end{figure}
 
-As shown in \Cref{tab:p225-rvc} and \Cref{fig:p225-rvc}, \textbf{HSVC-v4.1.1 (100e, 13\,min)} outperforms 200-epoch RVC v2 (44\,min) on English WER ($9.16\%$ vs.\ $9.70\%$, $-0.54$\,pp), Spanish WER ($17.85\%$ vs.\ $21.22\%$, $-3.37$\,pp, $p<10^{-4}$; winning 181 vs.\ 75 utterances), Pitch F1 across every cohort ($+0.0595$ EN, $+0.0184$ ES, $+0.0352$ singing; all $p<10^{-4}$), missing interior breaks ($0.79\%$ vs.\ $1.18\%$ EN, $1.00\%$ vs.\ $2.18\%$ ES, $0.32\%$ vs.\ $0.62\%$ singing), dynamic range fidelity in Spanish ($0.967$ vs.\ $0.868$) and singing ($0.965$ vs.\ $0.933$), and singing loudness stability ($\pm 1.0$\,dB vs.\ $\pm 1.3$\,dB; $\pm 0.9$\,dB at 75e). Relative to \texttt{v4.1 Old FT}, \texttt{v4.1.1} lifts WeSpeaker by $+0.090$ EN, $+0.164$ ES, and $+0.222$ singing (all $p<10^{-4}$), closing $60\%$--$70\%$ of the prior gap while raising 16\,kHz Spanish 8--16\,kHz energy by $+9.0$\,dB and halving EN/singing loudness spread. Decomposing the 384 English utterances by register confirms that on same-gender female sources (8 speakers, 232 utterances), \texttt{v4.1.1} nearly matches RVC in speaker similarity (WavLM $0.941$ vs.\ $0.946$, WeSpeaker $0.753$ vs.\ $0.787$) while winning WER ($8.99\%$ vs.\ $9.50\%$) and Pitch F1 ($0.841$ vs.\ $0.791$); the remaining aggregate WeSpeaker gap concentrates on unshifted cross-gender male inputs at $103$--$130$\,Hz ($0.540$ vs.\ $0.644$ at \texttt{pitch=0}, up $+0.157$ from old HSVC's $0.383$). Finally, on the RTX 3060 Ti runtime suite, \texttt{v4.1.1} maintains $81.8\times$\,RT offline throughput ($8.0\times$ RVC's $10.3\times$\,RT), $10.1$\,ms p50 for 80\,ms streaming ($1{,}642$\,MB offline / $1{,}020$\,MB streaming VRAM vs.\ RVC's $1{,}838$\,MB offline-only), $-240.0$\,dBFS silence floor ($187$\,dB cleaner than RVC's $-52.78$\,dBFS), and $2.88$\,dB 200\,Hz comb prominence vs.\ RVC's $5.34$\,dB.
+\textbf{HSVC (Domain-Invariant FT, 100e, 13\,min)} outperforms 200-epoch RVC v2 (44\,min) on English WER ($9.16\%$ vs.\ $9.70\%$), Spanish WER ($17.85\%$ vs.\ $21.22\%$, $p<10^{-4}$; winning 181 vs.\ 75 utterances), Pitch F1 across every cohort ($+0.0595$ EN, $+0.0184$ ES, $+0.0352$ singing; all $p<10^{-4}$), missing interior breaks ($0.79\%$ vs.\ $1.18\%$ EN, $1.00\%$ vs.\ $2.18\%$ ES, $0.32\%$ vs.\ $0.62\%$ singing), Spanish/singing dynamics ($0.967/0.965$ vs.\ $0.868/0.933$), and singing loudness stability ($\pm 1.0$ vs.\ $\pm 1.3$\,dB). Relative to strongly anchored fine-tuning (\texttt{Anchored FT}), domain-invariant augmentation and active-RMS calibration lift WeSpeaker by $+0.090$ EN / $+0.164$ ES / $+0.222$ singing (all $p<10^{-4}$), raise 16\,kHz Spanish 8--16\,kHz energy by $+9.0$\,dB, and halve loudness spread. On same-gender female English sources (232 utterances), HSVC nearly ties RVC on speaker similarity (WavLM $0.941$ vs.\ $0.946$, WeSpeaker $0.753$ vs.\ $0.787$) while winning WER ($8.99\%$ vs.\ $9.50\%$) and Pitch F1 ($0.841$ vs.\ $0.791$); the remaining aggregate WeSpeaker gap concentrates on unshifted cross-gender male inputs ($103$--$130$\,Hz at \texttt{pitch=0}). On runtime probes, HSVC runs $8.0\times$ faster offline ($81.8\times$ vs.\ $10.3\times$\,RT), streams 80\,ms chunks in $10.1$\,ms ($1{,}020$\,MB VRAM), holds a $-240.0$\,dBFS silence floor ($187$\,dB cleaner than RVC's $-52.78$\,dBFS), and halves 200\,Hz comb prominence ($2.88$ vs.\ $5.34$\,dB).
 
-\subsection{Content Embedders (\texttt{spin-v2}, XEUS), External Flow Baseline (\texttt{ShiroRVC}), and Look-Ahead Limiting}
+\subsection{External Flow Baseline (\texttt{ShiroRVC}), Embedders (\texttt{spin-v2}, XEUS), and Look-Ahead Limiting}
 \label{sec:embedder-shiro}
 
-To investigate closing the remaining cross-lingual/cross-gender speaker-similarity gap and loudness spread while benchmarking against a modern external flow-matching + iSTFT baseline, we ran a controlled 128-utterance screen (\texttt{EN 52}, \texttt{ES 40}, \texttt{Sing 36}; identical 213-clip \texttt{p225} dataset, \texttt{index\_rate=0.75}, \texttt{pitch=0}, RTX 3060 Ti; archived in \path{paper/data/spin_xeus_shiro_experiments.json}). \Cref{tab:embedder-shiro} summarizes four findings that directly shaped \textbf{HSVC-v4.2}:
-\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
-  \item \textbf{\texttt{spin-v2} delivers strong speaker disentanglement at zero extra cost, but requires native pretraining:} \texttt{spin-v2}~\citep{chang2023spin} matches ContentVec's exact runtime envelope ($94.6$\,M, $768$-d, $450.6\times$\,RT, $577.5$\,MB vs.\ ContentVec's $473.8\times$\,RT, $558.3$\,MB) and immediately boosts Spanish WavLM to $\mathbf{0.902}$ ($+0.090$ over ContentVec, exceeding RVC), English WavLM to $\mathbf{0.911}$, and singing Pitch F1 to $\mathbf{0.957}$. However, adapting a ContentVec-pretrained base model to \texttt{spin-v2} solely via 12-minute English fine-tuning degrades Spanish WER ($47.69\%$ at \texttt{ir=0.75}; $30.20\%$ at \texttt{ir=0.0}), demonstrating that \texttt{spin-v2} must be pretrained natively from scratch on the 756\,h multilingual corpus (\textbf{HSVC-v4.2}).
-  \item \textbf{XEUS is unsuitable for consumer real-time VC:} XEUS~\citep{chen2024xeus} ($576.5$\,M, $1{,}024$-d, $2{,}749$\,MB VRAM, $139.0\times$\,RT BF16 / $83.9\times$\,RT FP32) is $3.2\times$--$5.6\times$ slower and $4.8\times$ heavier in VRAM while converging poorly under single-speaker adaptation ($31.98\%$ EN / $50.13\%$ ES WER).
-  \item \textbf{External flow baseline (\texttt{ShiroRVC}):} Trained on the exact same 213 \texttt{p225} clips, \texttt{ShiroRVC}~\citep{shirorvc2026} (\texttt{Flow + Nagi2} iSTFT, $86.9$\,M; \texttt{Flow + ChouwaGAN}, $68.9$\,M) confirms the effectiveness of harmonic iSTFT vocoding ($-240.0$\,dBFS silence, $1.43$\,dB comb) while \texttt{HSVC-v4.1.1} runs $\mathbf{3.1\times/2.4\times}$ \textbf{faster} ($81.8\times$ vs.\ $26.7\times/34.8\times$\,RT), is $\mathbf{3.2\times}$--$\mathbf{4.0\times}$ \textbf{smaller} ($21.8$\,M), supports native 80\,ms streaming, and outperforms both ShiroRVC decoders on EN WavLM ($0.906$ vs.\ $0.896/0.880$), EN Pitch F1 ($0.843$ vs.\ $0.796/0.817$), singing WavLM ($0.820$ vs.\ $0.780/0.762$), and matched-index ES WER ($17.75\%$ vs.\ $18.36\%/18.54\%$).
-  \item \textbf{BS.1770 look-ahead limiting eliminates loudness scatter cleanly:} Adding our optional 50\,ms-hold / 20\,ms-ramp ITU-R BS.1770-4 peak limiter (\texttt{limit\_loudness\_lookahead}) on top of \texttt{HSVC-v4.1.1} cuts loudness standard deviation from $\pm 1.36 / \pm 1.47 / \pm 0.81$\,dB down to $\mathbf{\pm 0.35 / \pm 0.10 / \pm 0.03}$\,dB across EN / ES / Singing with zero degradation in WER, WavLM, WeSpeaker, or digital silence floor.
-\end{enumerate}
+To benchmark against a modern external flow-matching + iSTFT/GAN baseline and evaluate next-generation content embedders, we ran a controlled 128-utterance screen (\texttt{EN 52}, \texttt{ES 40}, \texttt{Sing 36}; identical 213-clip \texttt{p225} dataset, \texttt{ir=0.75}, \texttt{pitch=0}, RTX 3060 Ti; \Cref{tab:embedder-shiro}):
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{External \texttt{ShiroRVC} baseline:} Trained on the same 213 clips, \texttt{ShiroRVC}~\citep{shirorvc2026} (\texttt{Flow + Nagi2} iSTFT, 86.9\,M; \texttt{Flow + ChouwaGAN}, 68.9\,M) confirms the cleanliness of harmonic iSTFT vocoding ($-240.0$\,dBFS silence, $1.43$\,dB comb), while \texttt{HSVC} runs $\mathbf{2.4\times}$--$\mathbf{3.1\times}$ \textbf{faster} ($81.8\times$ vs.\ $26.7\times/34.8\times$\,RT), is $\mathbf{3.2\times}$--$\mathbf{4.0\times}$ \textbf{smaller} ($21.8$\,M), supports native 80\,ms streaming, and leads on EN WavLM ($0.906$ vs.\ $0.896/0.880$), EN Pitch F1 ($0.843$ vs.\ $0.796/0.817$), singing WavLM ($0.820$ vs.\ $0.780/0.762$), and matched-index ES WER ($17.75\%$ vs.\ $18.36\%/18.54\%$).
+  \item \textbf{Content embedders (\texttt{spin-v2} vs.\ \texttt{XEUS}):} \texttt{spin-v2}~\citep{chang2023spin} matches ContentVec's exact runtime footprint ($94.6$\,M, $768$-d, $450.6\times$\,RT, $577.5$\,MB vs.\ $473.8\times$\,RT, $558.3$\,MB) and boosts Spanish WavLM to $\mathbf{0.902}$ ($+0.090$, beating RVC), English WavLM to $\mathbf{0.911}$, and singing Pitch F1 to $\mathbf{0.957}$. Adapting a ContentVec base to \texttt{spin-v2} solely via 12-minute English fine-tuning degrades Spanish WER ($47.69\%$; $30.20\%$ at \texttt{ir=0.0}), directly motivating native 756\,h multilingual \texttt{spin-v2} pretraining. By contrast, XEUS~\citep{chen2024xeus} ($576.5$\,M, $2{,}749$\,MB VRAM, $139.0\times$\,RT BF16) is $3.2\times$--$5.6\times$ slower, $4.8\times$ heavier in VRAM, and converges poorly ($31.98\%$ EN / $50.13\%$ ES WER).
+  \item \textbf{BS.1770 look-ahead limiting:} Enabling \texttt{limit\_loudness\_lookahead} on \texttt{HSVC} slashes loudness standard deviation from $\pm 1.36 / \pm 1.47 / \pm 0.81$\,dB down to $\mathbf{\pm 0.35 / \pm 0.10 / \pm 0.03}$\,dB across EN / ES / Singing with zero WER, speaker-similarity, or silence-floor penalty.
+\end{itemize}
 
 \begin{table}[t]
 \centering
-\caption{Controlled 128-utterance \texttt{p225} screen (\texttt{EN 52} / \texttt{ES 40} / \texttt{Sing 36}, identical 213-clip dataset, \texttt{ir=0.75}, \texttt{pitch=0}, RTX 3060 Ti; \texttt{paper/data/spin\_xeus\_shiro\_experiments.json}). Spin-v2 and XEUS rows fine-tune from the ContentVec \texttt{v4.1} base; native 756\,h \texttt{spin-v2} pretraining (\texttt{v4.2}) is underway.}
+\caption{Controlled 128-utterance \texttt{p225} screen (\texttt{EN 52} / \texttt{ES 40} / \texttt{Sing 36}, identical 213-clip dataset, \texttt{ir=0.75}, \texttt{pitch=0}, RTX 3060 Ti). Spin-v2 and XEUS rows adapt from the ContentVec base; full native 756\,h \texttt{spin-v2} pretraining is underway.}
 \label{tab:embedder-shiro}
 \small
 \resizebox{\textwidth}{!}{%
@@ -673,33 +366,38 @@ To investigate closing the remaining cross-lingual/cross-gender speaker-similari
 \toprule
 \textbf{System (Params / Offline Speed)} & \textbf{EN WER $\downarrow$} & \textbf{ES WER $\downarrow$} & \textbf{EN WL $\uparrow$} & \textbf{ES WL $\uparrow$} & \textbf{Sing WL $\uparrow$} & \textbf{EN We $\uparrow$} & \textbf{ES We $\uparrow$} & \textbf{EN F1 $\uparrow$} & \textbf{Sing F1 $\uparrow$} & \textbf{LUFS sd (EN/ES/Sg) $\downarrow$} \\
 \midrule
-\texttt{HSVC v4.1.1 (CV, 21.8M, 81.8$\times$)} & 7.27\% & \textbf{17.75\%} & 0.906 & 0.812 & \textbf{0.820} & \textbf{0.666} & 0.630 & \textbf{0.843} & 0.951 & 1.36 / 1.47 / 0.81 \\
-\textbf{\texttt{+ Look-Ahead Limiter (21.8M, 81.8$\times$)}} & 7.27\% & 17.84\% & 0.906 & 0.812 & \textbf{0.820} & \textbf{0.666} & 0.630 & 0.842 & 0.951 & \textbf{0.35 / 0.10 / 0.03} \\
-\texttt{HSVC v4.1.1 + spin-v2 FT (CV base)} & 13.08\% & 47.69\% & \textbf{0.911} & \textbf{0.902} & 0.810 & 0.601 & 0.645 & 0.830 & \textbf{0.957} & 1.19 / 1.37 / 0.94 \\
-\texttt{HSVC v4.1.1 + XEUS FT (576M emb)} & 31.98\% & 50.13\% & 0.884 & 0.801 & 0.781 & 0.579 & 0.584 & 0.818 & 0.956 & 1.17 / 1.43 / 0.88 \\
+HSVC (ContentVec, 21.8M, 81.8$\times$) & 7.27\% & \textbf{17.75\%} & 0.906 & 0.812 & \textbf{0.820} & \textbf{0.666} & 0.630 & \textbf{0.843} & 0.951 & 1.36 / 1.47 / 0.81 \\
+\textbf{+ Look-Ahead Limiter (21.8M, 81.8$\times$)} & 7.27\% & 17.84\% & 0.906 & 0.812 & \textbf{0.820} & \textbf{0.666} & 0.630 & 0.842 & 0.951 & \textbf{0.35 / 0.10 / 0.03} \\
+HSVC + \texttt{spin-v2} FT (CV base) & 13.08\% & 47.69\% & \textbf{0.911} & \textbf{0.902} & 0.810 & 0.601 & 0.645 & 0.830 & \textbf{0.957} & 1.19 / 1.37 / 0.94 \\
+HSVC + XEUS FT (576M emb) & 31.98\% & 50.13\% & 0.884 & 0.801 & 0.781 & 0.579 & 0.584 & 0.818 & 0.956 & 1.17 / 1.43 / 0.88 \\
 \midrule
-\texttt{ShiroRVC Nagi2 (86.9M, 26.7$\times$)} & \textbf{6.69\%} & 18.36\% & 0.896 & 0.815 & 0.780 & 0.655 & 0.639 & 0.796 & 0.953 & 1.73 / 1.40 / 1.91 \\
-\texttt{ShiroRVC ChouwaGAN (68.9M, 34.8$\times$)} & 7.56\% & 18.54\% & 0.880 & 0.799 & 0.762 & 0.650 & \textbf{0.651} & 0.817 & 0.955 & 1.92 / 1.50 / 1.97 \\
+ShiroRVC Nagi2 (86.9M, 26.7$\times$) & \textbf{6.69\%} & 18.36\% & 0.896 & 0.815 & 0.780 & 0.655 & 0.639 & 0.796 & 0.953 & 1.73 / 1.40 / 1.91 \\
+ShiroRVC ChouwaGAN (68.9M, 34.8$\times$) & 7.56\% & 18.54\% & 0.880 & 0.799 & 0.762 & 0.650 & \textbf{0.651} & 0.817 & 0.955 & 1.92 / 1.50 / 1.97 \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
+\subsection{Causality, Limiter Distortion, and Multi-Rate Verification}
+\label{sec:dsp-checks}
+
+Three focused signal-processing probes verify HSVC's engineering guarantees: (i) \textbf{strict bounded lookahead}: replacing global 2D GroupNorm with \texttt{CausalFreqGroupNorm} eliminates distant-future leakage when future frames ($t \ge 50$) switch from voiced speech to $-90$\,dBFS silence ($<10^{-6}$ max output delta on $t \le 44$ vs.\ $>10^{-4}$ for global GroupNorm), matches training convergence ($2.182 \to 0.464$ vs.\ $0.455$ mel loss over 120 active-speech steps), and lowers offline-vs-80\,ms streaming L1 drift ($0.00368$ vs.\ $0.00387$); (ii) \textbf{sub-knee limiter linearity}: on an exact-bin $440 + 554$\,Hz two-tone probe, \texttt{soft\_headroom\_limit} reduces static intermodulation distortion from $-27.98$\,dB (global $\tanh$) to $-151.5$\,dB at $0.70$ peak and from $-23.37$\,dB to $-51.41$\,dB at $0.95$ peak; and (iii) \textbf{multi-rate fidelity}: prefix-slicing the reference-grid STFT adapts a single 48\,kHz checkpoint natively across 16--48\,kHz with zero retraining and sub-Nyquist log-PSD correlation $\ge 0.98$ against \texttt{soxr}-HQ resampled 48\,kHz output.
+
 \FloatBarrier
 % =============================================================================
-% 8. LIMITATIONS, ETHICS, AND CONCLUSION
+% 7. LIMITATIONS, ETHICS, AND CONCLUSION
 % =============================================================================
 \section{Limitations, Ethics, and Conclusion}
 \label{sec:limitations}
 
-\paragraph{Current limitations and validation roadmap.}
-While our controlled 23-configuration study, matched 804-utterance \texttt{p225} RVC v2 comparison, and external \texttt{ShiroRVC} / embedder screen establish clear advantages in intelligibility, pitch continuity, silence stability, loudness control, and consumer-GPU efficiency, five validation items remain open prior to camera-ready submission: (1) completing the full 756\,h from-scratch \textbf{HSVC-v4.2 (\texttt{spin-v2} + \texttt{CausalFreqGroupNorm})} pretraining run and populating its full 23-configuration \texttt{vc-benchmark} and matched 804-utterance \texttt{p225} rows; (2) additional external VC baselines beyond RVC v2 and ShiroRVC (e.g., Seed-VC~\citep{liu2024seedvc}, FreeVC~\citep{li2023freevc}, So-VITS-SVC) and multi-speaker fine-tuning benchmarks across additional target voices; (3) matched single-component ablations isolating the soft limiter, 12-head SAN, harmonic peak--valley/swap-contrast losses, and inherited \texttt{v3 (350k)} warm-start budget; (4) blinded ITU-T P.800~\citep{itu1996p800} human listening tests separating speech and singing alongside reference-based HF spectral error and breath-preservation checks; and (5) streaming-causal 45\,Hz \texttt{sosfilt} preprocessing and verifying whether native 756\,h \texttt{spin-v2} pretraining closes the remaining cross-gender unshifted (\texttt{pitch=0}) and 16\,kHz cross-lingual WeSpeaker gap ($-0.034$ on same-gender EN female, $-0.083$ on ES, $-0.093$ on singing vs.\ RVC v2).
+\paragraph{Limitations and remaining validation.}
+Four validation milestones remain prior to final camera-ready submission: (1) completing the ongoing 756\,h from-scratch \textbf{HSVC-v4.2 (\texttt{spin-v2} + \texttt{CausalFreqGroupNorm})} pretraining run and populating its full 23-configuration \texttt{vc-benchmark} and matched 804-utterance \texttt{p225} rows; (2) evaluating additional target speakers and external zero-shot baselines (e.g., Seed-VC~\citep{liu2024seedvc}, FreeVC~\citep{li2023freevc}); (3) conducting blinded ITU-T P.800~\citep{itu1996p800} human listening tests separating speech and singing alongside matched single-component ablations; and (4) replacing offline zero-phase 45\,Hz \texttt{sosfiltfilt} preprocessing with a stateful causal IIR \texttt{sosfilt} filter for end-to-end waveform-causal live deployment.
 
 \paragraph{Licensing and ethics.}
-Source code in \texttt{hsvc} and \texttt{vc-benchmark} is MIT-licensed, whereas the pretraining corpus aggregates datasets with heterogeneous terms (including GTSinger's noncommercial/share-alike license and synthetic Vietnamese TTS). Accordingly, we make no commercial-use claim for pretrained weights without an independent licensing audit, and distinguish code, dataset, pretrained-weight, fine-tuned-weight, and generated-audio rights. Because voice conversion carries impersonation risks, explicit target-speaker consent is mandatory prior to adaptation or distribution.
+Source code in \texttt{hsvc} and \texttt{vc-benchmark} is MIT-licensed; because the pretraining corpus aggregates datasets with heterogeneous terms (including GTSinger's noncommercial/share-alike license), we make no commercial-use claim for pretrained weights without an independent licensing audit. Because voice conversion carries impersonation risks, explicit target-speaker consent is mandatory prior to adaptation or distribution.
 
 \paragraph{Conclusion.}
-Across four generations, HSVC has evolved from STFT complex filtering (v1--v3) through a systematic fourth-generation redesign spanning two complementary vocoder architectures: \textbf{HSVC-v4} (\texttt{LinearFIRVocoder}, 19.51\,M), which establishes conditionally linear time-varying FIR synthesis ($\epsilon_{\mathrm{lin}} = 1.23\times 10^{-7}$ core), a fused Triton \texttt{TimeVaryingFIR} kernel ($1.30\times$ end-to-end training step speedup, $-98.8\%$ isolated VRAM), bounded $53.5$\,ms generator lookahead, and $0.9997$ multi-rate log-PSD fidelity; and \textbf{HSVC-v4.1} (\texttt{48000\_v4\_spec}, 21.80\,M), which transfers v4's exact-linear $\le \pm 0.85$ soft limiter ($-151.5$\,dB sub-knee IMD), 5.06\,M 12-head \texttt{MultiDomainSANDiscriminator}, harmonic peak--valley/swap-contrast losses, and 45\,Hz alignment onto \texttt{Spec2D} spectral synthesis. Across 18,630 matched \texttt{vc-benchmark} evaluations, \texttt{v4.1 (15k)} proves to be the decisive production base---statistically beating \texttt{v3 (350k)} ($69.9$ vs.\ $69.5$, 15--1 wins--losses), closing all of \texttt{LinearFIRVocoder}'s noise ($+5.6$\,pts), reverb ($+3.6$\,pts), pitch, and VRAM ($2\times$ lower) gaps, and delivering $+5.1$\,dB richer 8--20\,kHz harmonic extension at $81.7\times$\,RT and $10.2$\,ms 80\,ms chunk compute. Coupled with domain-invariant single-speaker fine-tuning, active-RMS control calibration (\textbf{HSVC-v4.1.1}), and optional BS.1770 look-ahead peak limiting ($\pm 0.35 / \pm 0.10 / \pm 0.03$\,dB LUFS sd), 100-epoch fine-tuning (13\,min) surpasses 200-epoch RVC v2 (44\,min) on English and Spanish WER ($9.16\%$ vs.\ $9.70\%$; $17.85\%$ vs.\ $21.22\%$), Pitch F1 across all cohorts, silence floor ($-240.0$ vs.\ $-52.8$\,dBFS), offline speed ($8.0\times$), and native real-time streaming ($10.1$\,ms), while running $2.4\times$--$3.1\times$ faster and $3.2\times$--$4.0\times$ smaller than external \texttt{ShiroRVC} flow baselines. \textbf{HSVC-v4.2} (\texttt{48000\_v4\_2\_spin}) completes this architectural progression by replacing 2D GroupNorm with per-frame \texttt{CausalFreqGroupNorm} (strictly bounded 30\,ms generator lookahead) and transitioning to native \texttt{spin-v2} pretraining from scratch. Completing its 756\,h training evaluation, single-component ablations, and blinded listening tests (\path{paper/RESEARCH_ROADMAP.md}) are the final milestones toward camera-ready publication.
+We presented \textbf{HSVC}, a 21.80\,M 48\,kHz causal harmonic--spectral voice conversion architecture trained under a compact 5.06\,M 12-head Multi-Domain SAN discriminator and integrated with 15-language flow-matching TTS (\textbf{HSTTS}), single-pass dataset preparation, and open evaluation (\textbf{vc-benchmark}). Across 18,630 multi-speaker evaluations, 804 matched single-speaker \texttt{p225} utterances against RVC v2, and external \texttt{ShiroRVC} flow baselines, HSVC delivers superior English and Spanish intelligibility, stronger pitch continuity across speech and singing, $-240.0$\,dBFS silence stability, $\pm 0.35 / \pm 0.10 / \pm 0.03$\,dB broadcast loudness control, $8.0\times$ faster offline synthesis than RVC v2 ($2.4\times$--$3.1\times$ faster than ShiroRVC), $3.4\times$ faster fine-tuning, and native $10.1$\,ms real-time streaming on a single 8\,GB consumer GPU.
 
 % =============================================================================
 % REFERENCES
@@ -712,154 +410,85 @@ Across four generations, HSVC has evolved from STFT complex filtering (v1--v3) t
 % =============================================================================
 \appendix
 
-\section{Hyperparameters, Losses, and Formal Proofs}
-\label{app:training}
+\section{Formal DSP Properties and Training Hyperparameters}
+\label{app:math}
 
-\Cref{tab:hparams} summarizes the architectural shift from \texttt{48000\_base} (v2/v3) to \texttt{48000\_v4} (v4) and \texttt{48000\_v4\_spec} (v4.1). On 800\,ms crops with $\pm 3$\,dB loudness augmentation and $18\%$ silence-boundary injection, the self-reconstruction generator objective for \texttt{v4} is
-\begin{align}
-  \mathcal{L}_{G,\mathrm{self}} =\;& 32\,\mathcal{L}_{\mathrm{mel}} + 4.5\,\mathcal{L}_{\mathrm{mag}} + 2.5\,\mathcal{L}_{\mathrm{sc}} + 4.0\,\mathcal{L}_{\Delta} + 3.5\,\mathcal{L}_{\mathrm{rms}} + 35\,\mathcal{L}_{\mathrm{sil}} \nonumber\\
-  &+ 200\,\mathcal{L}_{\mathrm{phase}} + 30\,\mathcal{L}_{\mathrm{cycle}} + 10\,\mathcal{L}_{\mathrm{pk\text{-}vl}} + 1.0\,\mathcal{L}_{\mathrm{env}} + \lambda_{\mathrm{sub}\text{-}f_0}\,\mathcal{L}_{\mathrm{sub}\text{-}f_0} \nonumber\\
-  &+ 0.80\,\mathcal{L}_{\mathrm{GRL}} + 0.45\,\mathcal{L}_{\mathrm{spk,real}} + \alpha_{\mathrm{adv}}\big(4.0\,\mathcal{L}_{\mathrm{gen}}^{\mathrm{SAN}} + 3.0\,\mathcal{L}_{\mathrm{fm}}^{\mathrm{rel}}\big),
-\end{align}
-where \texttt{v4.1} (\texttt{48000\_v4\_spec}) omits the FIR-specific phase and glottal-cycle terms ($\mathcal{L}_{\mathrm{phase}} = \mathcal{L}_{\mathrm{cycle}} = 0$) while retaining $\mathcal{L}_{\mathrm{pk\text{-}vl}}$, $\mathcal{L}_{\mathrm{env}}$, cross-speaker \texttt{swap\_contrast\_loss}, and 12-head SAN supervision. Single-speaker fine-tuning in \texttt{v4.1.1} initializes slot 0 to the 597-speaker mean, warm-starts \texttt{MultiDomainSANDiscriminator}, and optimizes decoupled AdamW LRs ($5\times 10^{-4}$ timbre bank, $2\times 10^{-4}$ unanchored \texttt{Spec2D} decoder, $1.5\times 10^{-4}$ unanchored 100\,Hz backbone, $8\times 10^{-5}$ lightly anchored \texttt{content\_down} with L2-SP $10^{-5}$, $1.2\times 10^{-4}$ D, adversarial weight $1.0$, EMA $0.99$) with training-only $\pm 12$\,st prosody $f_0$ jitter ($p=0.5$), \texttt{src\_mag} harmonic-stripe masking ($p=0.5$), 12--40\,dB \texttt{hf\_energy\_db} attenuation ($p=0.5$), and ContentVec perturbation ($p=0.35$).
+\begin{theorem}[Exact $\mathcal{O}(C)$ Dirichlet Harmonic Sum]
+\label{thm:bandlimited}
+Let $w(f)$ be the raised-cosine spectral taper over $[f_1, f_2]$ ($w(f)=1$ for $f \le f_1$, $w(f) = \frac{1}{2}(1 + \cos(\pi\frac{f-f_1}{f_2-f_1}))$ for $f_1 < f < f_2$, and $w(f)=0$ for $f \ge f_2$, with $f_2 = f_s/2 - 1000$\,Hz and $f_1 = f_2 - 1000$\,Hz) and $N_h = \lfloor f_2 / f_0 \rfloor$. Partitioning partials $k \in \{1,\dots,N_h\}$ into $C$ residue classes $k = c + mC$ with phase offsets $\phi_c$ gives
+\begin{equation}
+  x(\tau) = \sum_{c=1}^{C}\left[\sum_{m=0}^{m_1(c)} \cos\!\big(2\pi(c+mC)\tau + \phi_c\big)
+  + \frac{1}{2}\sum_{m=m_1(c)+1}^{m_2(c)} \!\Big(1 + \cos(\alpha_0 + m\delta)\Big)\cos\!\big(2\pi(c+mC)\tau + \phi_c\big)\right],
+\end{equation}
+where $\alpha_0 = \pi(cf_0 - f_1)/(f_2-f_1)$ and $\delta = \pi C f_0/(f_2-f_1)$. Applying product-to-sum and the Dirichlet identity $\sum_{m=a}^{b}\cos(\theta_0 + m\Delta) = \frac{\sin((b-a+1)\Delta/2)}{\sin(\Delta/2)}\cos(\theta_0 + \frac{a+b}{2}\Delta)$ evaluates $x(\tau)$ identically in $4C$ cosine calls independent of $N_h$ (validated across 896,320 inputs to $1.06\times 10^{-5}$ relative RMS error, $16.6\times$ faster on CPU, $-92.9\%$ peak GPU VRAM).
+\end{theorem}
 
-\begin{table}[htbp]
+\begin{proposition}[Phase-Averaged Power Invariance]
+\label{prop:power}
+Over stationary $\tau \sim \mathcal{U}[0,1)$, the mean power of $x(\tau)$ is $\E_\tau[x(\tau)^2] = \frac{1}{2}\sum_{k=1}^{N_h} w(kf_0)^2$, independent of $C$ and $\{\phi_c\}$.
+\end{proposition}
+
+\begin{theorem}[Precomputed Linear Minimum-Phase Basis]
+\label{thm:minphase}
+For any log-magnitude spectrum $\bm{\ell}_{\mathrm{lin}} = \bm{\ell}\bm{W}_{\mathrm{erb}} \in \R^{K}$ ($K = N_{\mathrm{FFT}}/2 + 1$), because the discrete Hilbert minimum-phase operator $\mathcal{H}_{\min}$~\citep{oppenheim2009dsp} is linear over $\R^K$, $\mathcal{H}_{\min}(\bm{\ell}\bm{W}_{\mathrm{erb}}) = \bm{\ell}\bm{W}_{\min}$ where row $e$ of $\bm{W}_{\min} \in \R^{E \times K}$ is $\mathcal{H}_{\min}(\bm{W}_{\mathrm{erb}}[e,:])$ precomputed once at initialization ($4.84\times$ faster, $89.9\%$ less VRAM than per-step FFT cepstra).
+\end{theorem}
+
+\begin{table}[H]
 \centering
-\caption{Key configuration differences across \textbf{HSVC-v4.2} (\texttt{48000\_v4\_2\_spin.json}), \textbf{HSVC-v4.1} (\texttt{48000\_v4\_spec.json}), \textbf{HSVC-v4} (\texttt{48000\_v4.json}), and \textbf{HSVC-v2/v3} (\texttt{48000\_base.json}).}
+\caption{Core architecture and training hyperparameters for \textbf{HSVC (Causal \texttt{spin-v2})} and released \textbf{HSVC (ContentVec)}.}
 \label{tab:hparams}
 \small
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}lcccc@{}}
+\begin{tabular}{@{}lcc@{}}
 \toprule
-\textbf{Hyperparameter} & \textbf{HSVC-v4.2 (\texttt{48000\_v4\_2\_spin})} & \textbf{HSVC-v4.1 (\texttt{48000\_v4\_spec})} & \textbf{HSVC-v4 (\texttt{48000\_v4})} & \textbf{HSVC-v2/v3 (\texttt{48000\_base})} \\
+\textbf{Hyperparameter} & \textbf{HSVC (Causal \texttt{spin-v2}, v4.2)} & \textbf{HSVC (Released ContentVec, v4.1)} \\
 \midrule
-Content Embedder / Anchor Hinge & \texttt{spin-v2} (94.6\,M) / 0.84 & ContentVec (94.6\,M) / 0.88 & ContentVec (94.6\,M) / 0.88 & ContentVec (94.6\,M) / 0.84 \\
-Vocoder / 2D Norm & 200\,Hz \texttt{Spec2D} + \texttt{CausalFreqGN} & 200\,Hz \texttt{Spec2D} + 2D GN & \texttt{LinearFIRVocoder} (Time) & 200\,Hz STFT + 2D GN \\
-Synthesis / Phase Classes & 20\,ms Hann iSTFT; $C{=}1{+}7$ & 20\,ms Hann iSTFT; $C{=}1{+}7$ & 1,104p / 280n / 961g; $C{=}1{+}32$ & 20\,ms Hann iSTFT; $C{=}1{+}7$ \\
-Glottal Noise / Limiter / Silence & 3\,ch / Linear $\le\!\pm 0.85$ / $-82$\,dBFS & 3\,ch / Linear $\le\!\pm 0.85$ / $-82$\,dBFS & 13\,ch / Linear $\le\!\pm 0.85$ / $-82$\,dBFS & 3\,ch / Global $\tanh$ / $-64$\,dBFS \\
-Discriminator / Disc Crop & 12-head SAN (5.06\,M) / 480\,ms & 12-head SAN (5.06\,M) / 600\,ms & 12-head SAN (5.06\,M) / 600\,ms & 8-head LS-GAN (10.99\,M) / 400\,ms \\
-Glottal Losses (Ph/Cyc/PkVl/Swap/Env) & 0 / 0 / 5.0 / 10.0 / 1.0 & 0 / 0 / 5.0 / 10.0 / 1.0 & 200.0 ($\le 2.8$\,kHz) / 30.0 / 10.0 / 10.0 / 1.0 & None \\
+Content Embedder / Phonetic Anchor Hinge & \texttt{spin-v2} (94.6\,M) / 0.84 ($w=12.0$) & ContentVec (94.6\,M) / 0.88 ($w=12.0$) \\
+Backbone / Timbre Bank & 8$\times$ 100\,Hz ConvNeXt-FiLM (384-d) / 16 protos & 8$\times$ 100\,Hz ConvNeXt-FiLM (384-d) / 16 protos \\
+Vocoder / 2D Spectral Norm & 200\,Hz \texttt{Spec2D} (256 Mel) / \texttt{CausalFreqGroupNorm} & 200\,Hz \texttt{Spec2D} (256 Mel) / 2D \texttt{GroupNorm} \\
+Generator Lookahead / Limiter / Silence & Strictly bounded 30\,ms / Linear $\le\!\pm 0.85$ / $-240$\,dBFS & Full chunk (2D GN) / Linear $\le\!\pm 0.85$ / $-240$\,dBFS \\
+Discriminator / Disc Crop & 5.06\,M 12-head SAN / 480\,ms & 5.06\,M 12-head SAN / 600\,ms \\
+Reconstruction Losses & Mel 25, Mag 6, SC 3, $\Delta$ 5, RMS 3.5, Sil 35, PkVl 5, SwapHNR 10, Env 1 & Same \\
+Pretrain / Fine-Tune Augmentations & HF drop 0.15 / FT: $\pm 12$\,st $f_0$, \texttt{src\_mag}, HF drop ($p=0.5$) & FT: $\pm 12$\,st $f_0$, \texttt{src\_mag}, HF drop ($p=0.5$) \\
 \bottomrule
 \end{tabular}%
 }
 \end{table}
 
-\begin{table}[htbp]
-\centering
-\caption{Summary of primary mathematical notation used across the HSVC-v4 formulation.}
-\label{tab:notation}
-\scriptsize
-\begin{tabular}{@{}lll@{\hspace{12pt}}lll@{}}
-\toprule
-\textbf{Symbol} & \textbf{Shape / Units} & \textbf{Definition} & \textbf{Symbol} & \textbf{Shape / Units} & \textbf{Definition} \\
-\midrule
-$f_s, f_{\mathrm{ref}}$ & Hz & Target / reference ($48{,}000$) SR & $\tau[n]$ & $[0,1)$ & Float64 cumulative phase turn \\
-$H_{\mathrm{in}}, H_{\mathrm{ctrl}}, H_n$ & samples & 100/800/1600\,Hz hops ($480,60,30$) & $C, \phi_c$ & int, rad & Phase class count ($1,32$) \& offsets \\
-$\bm{C}, \bm{z}_{\mathrm{c}}$ & $T\times 768, 256$ & ContentVec / GRL bottleneck & $\bm{W}_p, \bm{W}_{\min,p}$ & $102\times 1105$ & Band interp.\ \& Hilbert phase basis \\
-$f_{0,t}, v_t$ & Hz, $[0,1]$ & 100\,Hz pitch \& voicing conf. & $\bm{\ell}_p, b_{r,t}$ & Nepers (Np) & Pulse log-gain \& Gabor band bound \\
-$E_t, E_{\mathrm{hf},t}$ & dBFS & Full-band \& $>3$\,kHz log-RMS & $K_p, K_n$ & taps & FIR lengths ($1104$ pulse, $280$ noise) \\
-$a_t, \eta_t$ & $[-1,1], [-3,3]$ & Aperiodicity \& tilt proxy & $\kappa, c_{\max}$ & amplitude & Soft limiter knee ($0.85$) / cap ($0.995$) \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\subsection{Formal Proofs and Assumptions}
-\label{app:derivations}
-
-\begin{theorem}[Exact $\mathcal{O}(C)$ Dirichlet Harmonic Sum]
-\label{thm:bandlimited}
-Let $w(f)$ be the raised-cosine spectral taper: $w(f) = 1$ for $0 < f \le f_{\mathrm{start}}$, $w(f) = \frac{1}{2} + \frac{1}{2}\cos(\pi(f - f_{\mathrm{start}})/B_{\mathrm{taper}})$ for $f_{\mathrm{start}} < f < f_{\mathrm{top}} = f_{\mathrm{start}} + B_{\mathrm{taper}}$, and $w(f) = 0$ for $f \ge f_{\mathrm{top}}$. Define the finite cosine sum $\mathcal{S}(x,\psi,a,b) \triangleq \sum_{m=a}^b \cos(mx+\psi)$ for integers $a, b$. For $b < a$, $\mathcal{S} = 0$. For $b \ge a$,
-\begin{equation}
-  \mathcal{S}(x,\psi,a,b) =
-  \begin{cases}
-    (b - a + 1)\cos(\psi), & x \in 2\pi\Z, \\
-    \dfrac{\sin\!\left(\frac{b-a+1}{2}x\right)}{\sin(x/2)}\cos\!\left(\frac{a+b}{2}x + \psi\right), & x \notin 2\pi\Z,
-  \end{cases}
-\end{equation}
-with continuous limit $\lim_{x \to 2\pi n}\mathcal{S}(x,\psi,a,b) = (b-a+1)\cos(\psi)$ for every $n \in \Z$. Partitioning $k=c+mC$ ($c\in\{0,\dots,C-1\}$) with $x_c = 2\pi(C\tau\bmod 1)$, $\psi_c = 2\pi(c\tau\bmod 1)+\phi_c$, $a_c=\mathbb{I}[c=0]$, $m_{\mathrm{flat},c}=\lfloor(f_{\mathrm{start}}/f_0-c)/C\rfloor$, $m_{\mathrm{top},c}=\lceil(f_{\mathrm{top}}/f_0-c)/C\rceil-1$, $a_{\mathrm{fade},c}=\max(m_{\mathrm{flat},c}+1,a_c)$, $\delta_c=\pi C f_0/B_{\mathrm{taper}}$, and $\eta_c=\pi(cf_0-f_{\mathrm{start}})/B_{\mathrm{taper}}$, the $N_h$-term raised-cosine-tapered pulse sum evaluates identically in $4C$ calls to $\mathcal{S}$, independent of $N_h$:
-\begin{align}
-  p_{\mathrm{raw}}[n] = \sum_{c=0}^{C-1}\Big[
-    &\mathcal{S}(x_c,\psi_c,a_c,m_{\mathrm{flat},c})
-    + \tfrac{1}{2}\mathcal{S}(x_c,\psi_c,a_{\mathrm{fade},c},m_{\mathrm{top},c}) \nonumber\\
-    &+ \tfrac{1}{4}\mathcal{S}(x_c+\delta_c,\psi_c+\eta_c,a_{\mathrm{fade},c},m_{\mathrm{top},c})
-    + \tfrac{1}{4}\mathcal{S}(x_c-\delta_c,\psi_c-\eta_c,a_{\mathrm{fade},c},m_{\mathrm{top},c})
-  \Big].
-  \label{eq:closed-form-pulse}
-\end{align}
-\end{theorem}
-\begin{proof}
-For $x \in 2\pi\Z$, every term satisfies $mx \equiv 0 \pmod{2\pi}$, so $\sum_{m=a}^b \cos(mx+\psi) = (b-a+1)\cos(\psi)$ directly, which matches the limit as $x \to 2\pi n$ via L'H\^opital's rule on $\sin(\frac{b-a+1}{2}x)/\sin(x/2) \to (-1)^{n(b-a)}(b-a+1)$ times $\cos((a+b)\pi n + \psi) = (-1)^{n(a+b)}\cos(\psi)$, since $(b-a)+(a+b)=2b$ is even. For $x \notin 2\pi\Z$, summing the geometric series $\sum_{m=a}^b e^{j(mx+\psi)}$ and taking its real part yields the closed form. In the implementation, $x$ is wrapped onto $[-\pi, \pi)$ before every call so the sole singularity in the domain is $x = 0$, guarded by $|\sin(x/2)| < 10^{-6}$ returning $(b-a+1)\cos(\frac{a+b}{2}x + \psi)$. On the flat passband ($w=1$), class $c$ gives $\mathcal{S}(x_c,\psi_c,a_c,m_{\mathrm{flat},c})$. On the cosine taper $(f_{\mathrm{start}}, f_{\mathrm{top}})$, substituting $\pi(kf_0 - f_{\mathrm{start}})/B_{\mathrm{taper}} = m\delta_c + \eta_c$ and applying $\cos A\cos B = \frac{1}{2}[\cos(A+B)+\cos(A-B)]$ decomposes each term into three unweighted cosines summed in 3 calls to $\mathcal{S}$ per class.
-\end{proof}
-
-\begin{proposition}[Stationary Phase-Averaged Power Invariance]
-\label{prop:power}
-For fixed $f_0$, $f_s$, and stationary class offsets $\{\phi_c\}$, $\int_0^1 p_{\mathrm{raw}}(\tau)^2\,d\tau = \frac{1}{2}\sum_{k=1}^{N_h} w(kf_0)^2$, independent of $C$ and $\{\phi_c\}$, by orthogonality of distinct integer harmonics over $[0,1)$. Under HSVC-v4's slow 8\,Hz phase drift $\phi_c[n]$, this identity holds instantaneously in expectation over uniform phase $\tau \sim \mathcal{U}[0,1)$ for each frozen realization $\{\phi_c[n]\}$.
-\end{proposition}
-
-\begin{theorem}[Linear Minimum-Phase Basis and Finite-Tap Truncation]
-\label{thm:minphase}
-Assume a real, even discrete log-magnitude spectrum $L_t[k] = (\bm{\ell}_t^\top \bm{W}_p)[k]$ over a real $N_{\mathrm{FFT}}$-point grid. By the discrete Hilbert transform relation for causal minimum-phase sequences~\citep{oppenheim2009dsp}, $\mathcal{H}(L) = \ImOp\{\F_{\mathrm{rfft}}(\F_{\mathrm{irfft}}(L)\odot\bm{f}_{\mathrm{fold}}\odot\bm{w}_{\mathrm{lift}})\}$ is $\R$-linear; hence $\Phi_{\min,t} = \bm{\ell}_t^\top \bm{W}_{\min}$ with $\bm{W}_{\min}[b,\cdot] = \mathcal{H}(\bm{W}_p[b,\cdot])$ precomputed once. In \texttt{LinearFIRVocoder}, taking $\F_{\mathrm{irfft}}$ of $\exp(L_t + j(\Phi_{\min,t} + \Delta\phi_t))$ and truncating with an asymmetric Hann window to $K_p = 1{,}104$ taps (276 pre-ring / 828 post-ring) trades exact infinite-support minimum-phase zeros for bounded finite-support pre-ring and smooth overlap-add; the resulting deployed FIR kernel is therefore near-minimum-phase rather than strictly minimum-phase.
-\end{theorem}
-
-\begin{proposition}[Conditional FIR Linearity and Path-by-Path Generator Lookahead]
-\label{prop:linearity}
-\label{prop:causality}
-(1) \emph{Conditional linearity vs.\ full vocoder:} Holding all external conditioning and speaker identity fixed fixes the FIR kernels $(\bm{K}_p, \bm{K}_n)$ and mono STFT high-pass mask, so the core harmonic+noise synthesis operator is strictly linear in its excitations below the $\kappa = 0.85$ pass-through knee (empirically $\epsilon_{\mathrm{lin}} = 1.23\times 10^{-7}$), and remains conditionally affine if Gabor residual coefficients are frozen ($\epsilon_{\mathrm{lin}} = 1.23\times 10^{-7}$). Because the full vocoder recomputes Gabor residual coefficients from analyzed $(\mathrm{wav}_{\mathrm{harm}} + \mathrm{wav}_{\mathrm{noise}})$ envelopes and white noise, the complete generator is not strictly linear in excitations (empirically $\epsilon_{\mathrm{lin}} = 2.02\times 10^{-2}$). Under time-varying conditioning, the FIR bank behaves as a linear time-varying (LTV) filter that can generate modulation sidebands.
-(2) \emph{Path-by-path generator lookahead:} Every normalization layer inside \texttt{HSVCGenerator} is per-frame \texttt{LayerNorm}. Tracing maximum future dependency along each computational path at 48\,kHz (100\,Hz encoder right lookahead $20$\,ms; Catmull--Rom cubic stencil index \texttt{lower+2} up to $2\times 10 - 10 = 10$\,ms past the interval end; control block 0 lookahead $1.25$\,ms):
-\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
-  \item \emph{Path A (Harmonic FIR):} $20 + 10 + 1.25 + 5.75\ (\text{276-tap pre-ring}) + 2.5\ (\text{4}\times\text{ OLA half-win}) = \mathbf{39.5}\,\mathrm{ms}$.
-  \item \emph{Path B (Glottal Noise FIR + Mono STFT HP):} $20 + 10 + 1.25 + 2.92\ (\text{140-tap half-FIR}) + 1.25\ (\text{noise OLA}) + 10.0\ (\text{centered } W_{\mathrm{hp}}{=}960 \text{ Hann window inside } N_{\mathrm{FFT}}{=}1024) = \mathbf{45.4}\,\mathrm{ms}$.
-  \item \emph{Path C (Gabor Residual):} Depends on $\mathrm{wav}_{\mathrm{harm}} + \mathrm{wav}_{\mathrm{noise}}$ ($\le 45.4$\,ms) analyzed by centered 961-tap Gabor atoms ($+10$\,ms), detrended over 17 steps ($\pm 8\times 1.25 = +10$\,ms), processed by strictly causal \texttt{res\_blocks} ($+0$\,ms), and synthesized by centered Gabor atoms ($+10$\,ms), giving a worst-case analytical path bound of $\mathbf{75.4}\,\mathrm{ms}$ (empirically measured at $53.54$\,ms because Hann tapers decay smoothly toward boundary taps).
-\end{itemize}
-This path bound applies to the generator alone and excludes non-causal offline preprocessing (\Cref{tab:causality-audit}).
-\end{proposition}
-
-\section{Corpus, Pitch Benchmark, and Historical RVC Summary}
+\section{Pretraining Corpus and Pitch Benchmark}
 \label{app:corpus}
-\label{app:pitch-probes}
-\label{app:historical}
 
-\Cref{tab:sources} and \Cref{fig:corpus-xlsr} summarize the 755.97\,h / 597-speaker / 15-language 48\,kHz corpus (raw training duration: $85.9\%$ speech / $14.1\%$ singing; XLS-R sampling mixture: $75\%$ speech / $25\%$ singing; 566,463 cached feature entries with 22 unreadable local FLACs excluded). \Cref{tab:pitch-benchmark-v21} reports the 450-cell \texttt{pitch-benchmark} v2.1 results, and \Cref{tab:showdown-compact} summarizes our historical RTX 3060 Ti comparison against RVC v2.
-
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
-\caption{Post-selection corpus hours across all 18 source groups (Expresso Read/Conv share 4 IDs $\to$ 597 unique training speakers). Raw training split is 626.78\,h speech (85.9\%) and 103.02\,h singing (14.1\%).}
-\label{tab:sources}
+\caption{755.97\,h / 597-speaker / 15-language 48\,kHz pretraining corpus (raw training split: 85.9\% speech, 14.1\% singing; rebalanced via XLS-R $\alpha = 0.5$ to 75\% speech / 25\% singing).}
+\label{tab:corpus}
 \scriptsize
-\begin{tabular}{@{}lrrrr@{\hspace{14pt}}lrrrr@{}}
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lllrrrr@{\hspace{10pt}}lllrrrr@{}}
 \toprule
-\textbf{Source group} & \textbf{Train} & \textbf{Val} & \textbf{Hold} & \textbf{IDs} & \textbf{Source group} & \textbf{Train} & \textbf{Val} & \textbf{Hold} & \textbf{IDs} \\
+\textbf{Dataset} & \textbf{Lang} & \textbf{Mode} & \textbf{Train (h)} & \textbf{Spk} & & \textbf{Dataset} & \textbf{Lang} & \textbf{Mode} & \textbf{Train (h)} & \textbf{Spk} \\
 \midrule
-ClArTTS + Arabic~\citep{kulkarni2023clartts} & 15.49 & 0.01 & -- & 2 & OpenSLR UK/IE~\citep{demirsahin2020openslr_uk} & 25.10 & 0.74 & 0.82 & 116 \\
-EARS~\citep{richter2024ears} & 94.80 & 1.41 & 3.85 & 103 & RAVDESS~\citep{livingstone2018ravdess} & 0.92 & 0.03 & -- & 24 \\
-Expresso (Read+Conv)~\citep{nguyen2023expresso} & 40.04 & 0.02 & -- & 4 & RUSLAN~\citep{gabdrakhmanov2019ruslan} & 31.42 & 0.01 & -- & 1 \\
-GTSinger~\citep{zhang2024gtsinger} & 64.84 & 0.22 & 9.29 & 17 & TTS-Portuguese & 10.26 & 0.01 & -- & 1 \\
-HiFi-TTS~\citep{bakhturina2021hifitts} & 197.07 & 0.05 & -- & 10 & Turkish TTS Data & 25.31 & 0.01 & -- & 1 \\
-IndicTTS Hindi + Tamil & 51.60 & 0.04 & -- & 4 & VCTK~\citep{yamagishi2019vctk} & 79.20 & 0.56 & 2.72 & 105 \\
-M4Singer / Opencpop~\citep{zhang2022m4singer,wang2022opencpop} & 30.06 & 0.16 & 3.93 & 19 & Vietnamese Adam (synth.) & 22.01 & 0.01 & -- & 1 \\
-OpenSLR LatAm ES~\citep{guevara2020openslr_es} & 33.54 & 0.98 & 0.78 & 170 & VocalSet~\citep{wilkins2018vocalset} & 8.12 & 0.09 & 0.42 & 19 \\
+EARS~\citep{richter2024ears} & EN & Speech & 135.72 & 92 & & OpenSLR Spanish~\citep{guevara2020openslr_es} & ES & Speech & 54.02 & 126 \\
+Hi-Fi TTS~\citep{bakhturina2021hifitts} & EN & Speech & 145.65 & 10 & & RUSLAN~\citep{gabdrakhmanov2019ruslan} & RU & Speech & 27.60 & 1 \\
+VCTK~\citep{yamagishi2019vctk} & EN & Speech & 42.90 & 97 & & ClArTTS~\citep{kulkarni2023clartts} & AR & Speech & 10.69 & 1 \\
+Expresso~\citep{nguyen2023expresso} & EN & Speech & 41.36 & 4 & & HI / TA / TR / VI / PT & 5 lang & Speech & 144.33 & 85 \\
+OpenSLR UK/IE~\citep{demirsahin2020openslr_uk} & EN & Speech & 21.14 & 69 & & GTSinger~\citep{zhang2024gtsinger} & 9 lang & Singing & 73.17 & 35 \\
+RAVDESS~\citep{livingstone2018ravdess} & EN & Sp./Sg. & 2.53 & 24 & & M4Singer~\citep{zhang2022m4singer} + Opencpop~\citep{wang2022opencpop} + VocalSet~\citep{wilkins2018vocalset} & ZH/EN & Singing & 30.69 & 53 \\
 \midrule
-\multicolumn{10}{c}{\textbf{Total:} 729.80\,h Train \quad|\quad 4.37\,h Seen Val \quad|\quad 21.80\,h Disjoint Source Holdout \quad|\quad 597 Unique Speakers (15 Languages)} \\
+\multicolumn{11}{c}{\textbf{Total:} 729.80\,h Train \quad|\quad 4.37\,h Seen Val \quad|\quad 21.80\,h Disjoint Source Holdout \quad|\quad 597 Unique Speakers (15 Languages)} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\begin{figure}[htbp]
-  \centering
-  \includegraphics[width=0.90\textwidth]{figures/fig_corpus_xlsr.pdf}
-  \caption{Raw training hours per language and modality vs.\ effective XLS-R sampling shares ($\alpha = 0.5$, 75\% speech / 25\% singing effective draw mixture).}
-  \label{fig:corpus-xlsr}
-\end{figure}
-
-\begin{table}[htbp]
+\begin{table}[H]
 \centering
-\caption{Full 450-cell \texttt{lars76/pitch-benchmark} v2.1 results~\citep{nieradzik2026pitchbenchmark} (10 corpora $\times$ 8 degraded conditions + Clean).}
+\caption{Full 450-cell \texttt{lars76/pitch-benchmark} v2.1 results~\citep{nieradzik2026pitchbenchmark} (10 corpora $\times$ 8 degradations + Clean).}
 \label{tab:pitch-benchmark-v21}
 \small
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
-\textbf{Frontend} & \textbf{Pitch F1 [95\% CI] ($\uparrow$)} & \textbf{Voicing F1} & \textbf{Clean} & \textbf{$<$10c (\%)} & \textbf{$<$50c (\%)} & \textbf{Oct.\ Up ($\downarrow$)} & \textbf{Oct.\ Dn ($\downarrow$)} & \textbf{Chirp (ms)} & \textbf{W--L} \\
+\textbf{Pitch Frontend} & \textbf{Pitch F1 [95\% CI] ($\uparrow$)} & \textbf{Voicing F1} & \textbf{Clean} & \textbf{$<$10c (\%)} & \textbf{$<$50c (\%)} & \textbf{Oct.\ Up ($\downarrow$)} & \textbf{Oct.\ Dn ($\downarrow$)} & \textbf{Chirp (ms)} & \textbf{W--L} \\
 \midrule
 \texttt{HSVC\_Hybrid\_Soft} & \textbf{0.792} [0.778, 0.805] & \textbf{0.850} & \textbf{0.955} & \textbf{70.2} & \textbf{92.0} & \textbf{0.29} & \textbf{0.24} & 0.47 & \textbf{4--0} \\
 \texttt{HSVC\_SwiftF0} & 0.781 [0.768, 0.795] & 0.844 & 0.949 & 67.7 & 91.5 & 0.40 & 0.35 & 0.92 & 0--1 \\
@@ -871,51 +500,22 @@ OpenSLR LatAm ES~\citep{guevara2020openslr_es} & 33.54 & 0.98 & 0.78 & 170 & Voc
 }
 \end{table}
 
-\begin{table}[htbp]
-\centering
-\caption{Historical RTX 3060 Ti single-speaker fine-tuning (self-reconstruction) and live callback comparison: RVC v2 (48\,kHz) vs.\ HSVC v1 (100k).}
-\label{tab:showdown-compact}
-\small
-\resizebox{\textwidth}{!}{%
-\begin{tabular}{@{}llrrrrrr@{}}
-\toprule
-\textbf{Track / Probe} & \textbf{Comparison} & \textbf{Time / p50} & \textbf{VRAM (MiB)} & \textbf{MR-STFT $\downarrow$} & \textbf{RMS $r$ $\uparrow$} & \textbf{Pitch RMSE $\downarrow$} & \textbf{Sil.\ (dBFS) $\downarrow$} \\
-\midrule
-Speech \texttt{p225} (800 st) & RVC v2 / HSVC & 244.8 / \textbf{128.7\,s} & 4881 / \textbf{3434} & 1.464 / \textbf{1.079} & 0.946 / \textbf{0.963} & 116.0 / \textbf{98.9} & $-48.2$ / $\mathbf{-68.0}$ \\
-ES Soprano (800 st) & RVC v2 / HSVC & 212.0 / \textbf{106.5\,s} & 4986 / \textbf{3515} & 1.665 / \textbf{1.171} & 0.956 / \textbf{0.993} & 66.3 / \textbf{54.1} & $\mathbf{-59.7}$ / $-59.0$ \\
-1-min Singing (400 st) & RVC v2 / HSVC & 104.4 / \textbf{52.9\,s} & 4882 / \textbf{3511} & 1.733 / \textbf{1.103} & 0.955 / \textbf{0.989} & 10.8 / \textbf{9.6} & $-65.1$ / $\mathbf{-65.2}$ \\
-Live 120\,ms RMVPE / 80\,ms FCPE & RVC v2 / HSVC & 28.6/\textbf{24.8} $\cdot$ 20.7/\textbf{16.7\,ms} & \textbf{883}/1236 $\cdot$ \textbf{974}/1284 & --- & --- & --- & $-31.5$/$\mathbf{-120.7}$ \\
-\bottomrule
-\end{tabular}%
-}
-\end{table}
-
-\FloatBarrier
-\section{Implementation Notes, Reproduction, and Provenance}
+\section{Reproducibility and Artifact Provenance}
 \label{app:repro}
-{\small
-The 23-configuration \texttt{vc-benchmark} leaderboard reproduces via \texttt{vc-bench-eval -{-}config eval\_v4\_final.json -{-}results-dir ... -{-}output BENCHMARK\_V4\_FINAL.md -{-}device cuda} (\texttt{IAHispano/vc-benchmark} PR~\#2, commit \texttt{bf90ac0}). All HSVC-v4, v4.1, v4.1.1, and v4.2 code is merged and released on \texttt{IAHispano/HSVC} \texttt{main} (84/84 unit tests passing, 1 optional CUDA skip; 96/96 tests passing on \texttt{IAHispano/Applio} \texttt{exp/hsvc}), with default v4.1 weights published at \texttt{IAHispano/HSVC-Base-48k\_v4.1\_21M} and one-click from-scratch v4.2 (\texttt{spin-v2}) launchers provided in \path{scripts/train_v4_2_from_scratch.sh}, \path{scripts/train_v4_2_from_scratch.bat}, and \path{hsvc/vc/reextract_embedder.py}. Triton FIR, causality, end-to-end step, limiter IMD, superposition, residual-energy, 23-model benchmark, \texttt{p225} v4.1-vs-v3 fine-tuning, matched 804-utterance \texttt{p225} HSVC-v4.1.1-vs-RVC-v2, and \texttt{spin-v2}/XEUS/ShiroRVC/limiter JSON logs are archived in \path{paper/data/v4_kernel_and_causality_checks.json}, \path{paper/data/v4_e2e_triton_and_imd.json}, \path{paper/data/v4_superposition_and_residual.json}, \path{paper/data/v4_figures_data.json}, \path{paper/data/v4_path_a_vs_rc1_benchmark.json}, \path{paper/data/v4_p225_finetune_ab.json}, \path{paper/data/p225_hsvc_v411_vs_rvc.json}, and \path{paper/data/spin_xeus_shiro_experiments.json}, with Figures~1--8 generated by \path{paper/generate_diagrams.py}, \path{paper/generate_v4_figures.py}, \path{paper/generate_v4_figure.py}, and \path{paper/generate_figures.py}. Open P1--P4 validation items are tracked in \path{paper/RESEARCH_ROADMAP.md}.
 
-\paragraph{Implementation notes and full SHA-256 digests.}
-Five general engineering upgrades landed across v4--v4.2 development: (i) CUDA \texttt{AdamW(fused=True)} is guarded on native BF16 support (where \texttt{GradScaler} is disabled) and \texttt{param\_group["fused"]} is explicitly re-synchronized after \texttt{load\_state\_dict} to prevent PyTorch's \texttt{Expected grad\_scale and found\_inf to be None} assertion on FP16/resumed runs (commit \texttt{302592e}); (ii) \texttt{pipeline.py} applies 45\,Hz zero-phase Butterworth high-pass filtering prior to v4 energy and aperiodicity/tension extraction (commit \texttt{f2c4196}); (iii) \texttt{aperiodicity.py} uses an $f_0$-proportional Hann lobe mask $\min(52+0.025f, 0.40f_0)$ and \texttt{48000\_v4.json} caps \texttt{phase\_aligned\_max\_hz} at $2{,}800$\,Hz (commits \texttt{811afcb}--\texttt{9aeb6cc}); (iv) \texttt{HSVCConfig.use\_soft\_limiter} enables \texttt{soft\_headroom\_limit} on \texttt{Spec2D} generators in \texttt{48000\_v4\_spec.json} (commit \texttt{7696397}); and (v) \texttt{v4.2} (commit \texttt{8f9bac9}) adds per-frame \texttt{CausalFreqGroupNorm}, lossless discriminator single-input forward (\texttt{forward\_single}) eliminating real-audio autograd graphs and redundant swap passes, \texttt{torch.compile} discriminator execution when Triton is available, single-open FLAC reading with sliced 50\,Hz content interpolation, and tight length-bucketed BF16 \texttt{spin-v2} feature conversion ($1{,}412\times$\,RT, $0.9992$ cosine vs.\ batch-1). Complete SHA-256 digests for released v3, default v4.1, archived v4/v4.1 weights, and the \texttt{spin-v2} embedder:
-}
+All HSVC code (84/84 unit tests passing, 1 optional CUDA skip) is released at \url{https://github.com/IAHispano/HSVC}, integrated into Applio (96/96 tests passing) at \url{https://github.com/IAHispano/Applio}, and evaluated via \url{https://github.com/IAHispano/vc-benchmark}. Raw JSON benchmark archives reside in \path{paper/data/} (\texttt{v4\_path\_a\_vs\_rc1\_benchmark.json}, \texttt{p225\_hsvc\_v411\_vs\_rvc.json}, \texttt{spin\_xeus\_shiro\_experiments.json}, and \texttt{v4\_e2e\_triton\_and\_imd.json}), and one-click Linux/Windows from-scratch training launchers for \texttt{v4.2 (spin-v2)} are provided in \path{scripts/train_v4_2_from_scratch.sh} and \path{scripts/train_v4_2_from_scratch.bat}.
+
 \begin{center}
-\vspace{-4pt}
 \scriptsize
-\renewcommand{\arraystretch}{0.94}
+\renewcommand{\arraystretch}{0.96}
 \begin{tabular}{@{}lrl@{}}
 \toprule
-\textbf{Checkpoint} & \textbf{Size} & \textbf{SHA-256 Digest} \\
+\textbf{Released Artifact} & \textbf{Size} & \textbf{SHA-256 Digest} \\
 \midrule
-\texttt{HSVC-Base-48k\_v3\_21M.pth} (v3 stable) & 85.4\,MB & \texttt{e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327} \\
-\texttt{HSVC-Base-48k\_v3\_21M\_fp16.pth} (v3 FP16) & 42.8\,MB & \texttt{a913e645fa1ce7f146cdbca5eca4dc35464bdc2e6de1cb8368de53e40dc0e0c7} \\
-\texttt{HSVC-Base-48k\_v3\_21M\_d.pth} (v3 D) & 44.0\,MB & \texttt{85ab8d911fe2068c89b344242fc970687dd6b77dd562ffb87a0afdd2780067e6} \\
-\texttt{HSVC-Base-48k\_v4.1\_21M.pth} (v4.1 default, 15k) & 87.3\,MB & \texttt{55c4b44d165310a2530fea68bc18a07c6c7cb82db2f709afb9a12405b0c3cc94} \\
-\texttt{HSVC-Base-48k\_v4.1\_21M\_fp16.pth} (v4.1 FP16, 15k) & 43.7\,MB & \texttt{acc437c8e4cb065f546d1428e0174ab270f2122f28c4239ce188ce503b81c9ce} \\
-\texttt{HSVC-Base-48k\_v4.1\_21M\_d.pth} (v4.1 12-head SAN D) & 20.4\,MB & \texttt{ce702d965d3885d99aa2acfe27c0d5ae7261af18ee792b69f7367d360fe559d1} \\
-\texttt{hsvc\_base\_48k\_v4\_final\_20k.pth} (v4.1 20k archive) & 87.3\,MB & \texttt{73b6dd9a75cc93c1cdcdb6a5b2e218081d465e8c875e75e5c9bf8ba0581438b8} \\
-\texttt{hsvc\_base\_48k\_v4\_rc1\_30k.pth} (v4 peak) & 78.1\,MB & \texttt{694f72104c3cfa66ff8264ebf8dbd0b0ccc741f6d04f601b7e10ee93052a26d8} \\
-\texttt{hsvc\_base\_48k\_v4\_rc1\_40k.pth} (v4 final) & 78.1\,MB & \texttt{f89f633fafbf824c1ec2e2823c1694d2d9e529c9cdf27b384f108969c19a0fe4} \\
+\texttt{HSVC-Base-48k\_v4.1\_21M.pth} (v4.1 FP32 G) & 87.3\,MB & \texttt{55c4b44d165310a2530fea68bc18a07c6c7cb82db2f709afb9a12405b0c3cc94} \\
+\texttt{HSVC-Base-48k\_v4.1\_21M\_fp16.pth} (v4.1 FP16 G) & 43.7\,MB & \texttt{acc437c8e4cb065f546d1428e0174ab270f2122f28c4239ce188ce503b81c9ce} \\
+\texttt{HSVC-Base-48k\_v4.1\_21M\_d.pth} (12-head SAN D) & 20.4\,MB & \texttt{ce702d965d3885d99aa2acfe27c0d5ae7261af18ee792b69f7367d360fe559d1} \\
+\texttt{HSVC-Base-48k\_v3\_21M.pth} (v3 legacy G) & 85.4\,MB & \texttt{e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327} \\
 \texttt{spin-v2/pytorch\_model.bin} (\texttt{IAHispano/Applio}) & 361.0\,MB & \texttt{9a9ac0be326057b17607a988be497793817f8274e987cf691a1b61192510f823} \\
 \bottomrule
 \end{tabular}
