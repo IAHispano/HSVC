@@ -1,4 +1,4 @@
-\begin{thebibliography}{46}
+\begin{thebibliography}{44}
 \providecommand{\natexlab}[1]{#1}
 \providecommand{\url}[1]{\texttt{#1}}
 \expandafter\ifx\csname urlstyle\endcsname\relax
@@ -217,21 +217,6 @@ Lars Nieradzik.
 \newblock {vc-benchmark}: Reproducible voice conversion evaluation suite.
 \newblock Software repository, 2026.
 \newblock URL \url{https://github.com/IAHispano/vc-benchmark}.
-
-\bibitem[Radford et~al.(2023)Radford, Kim, Xu, Brockman, McLeavey, and
-  Sutskever]{radford2023whisper}
-Alec Radford, Jong~Wook Kim, Tao Xu, Greg Brockman, Christine McLeavey, and
-  Ilya Sutskever.
-\newblock Robust speech recognition via large-scale weak supervision.
-\newblock In \emph{International Conference on Machine Learning (ICML)}, pages
-  28492--28518. PMLR, 2023.
-
-\bibitem[Desplanques et~al.(2020)Desplanques, Thienpondt, and
-  Demuynck]{desplanques2020ecapa}
-Brecht Desplanques, Jenthe Thienpondt, and Kris Demuynck.
-\newblock {ECAPA-TDNN}: Emphasized channel attention, propagation and
-  aggregation in {TDNN} based speaker verification.
-\newblock In \emph{INTERSPEECH}, pages 3830--3834, 2020.
 
 \bibitem[{International Telecommunication Union}(1996)]{itu1996p800}
 {International Telecommunication Union}.

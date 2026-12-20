@@ -7,7 +7,7 @@
 
 **A harmonic-spectral architecture for speech and singing voice conversion, with native 48 kHz synthesis, multi-rate checkpoint adaptation, and windowed feature streaming.**
 
-> **Current release: HSVC v4.1** (`48000_v4_spec`): `Spec2D` harmonic-spectral vocoder with an exact-linear soft limiter, a 12-head SAN discriminator, and harmonic contrast losses. It scores **69.9 ± 1.0 VC** on `vc-benchmark` and is **+5.1 dB brighter** in the 8–20 kHz band than v3.
+> **Current release: HSVC v4.1.1** (`48000_v4_spec`): `Spec2D` harmonic-spectral vocoder with an exact-linear soft limiter, a 12-head SAN discriminator, harmonic contrast losses, domain-invariant single-speaker fine-tuning, and active-RMS loudness calibration. The base checkpoint scores **69.9 ± 1.0 VC** on `vc-benchmark` (**+5.1 dB brighter** 8–20 kHz than v3), and 100-epoch `p225` fine-tuning (13 min on RTX 3060 Ti) outperforms 200-epoch RVC v2 (44 min) in English/Spanish WER, pitch tracking across all cohorts, singing loudness stability, silence floor (−240 vs. −52.8 dBFS), and 8× faster offline / 10.1 ms real-time streaming synthesis.
 
 Developed by [AI Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio), HSVC is also available as a standalone Python package for research, training, and integration into custom audio pipelines.
 
@@ -465,6 +465,21 @@ The benchmark covers 23 configurations and 18,630 matched rows: 54 clips from 22
 | `High_Pitch.wav` | 73.2 → **73.6** | 0.713 → **0.741** |
 | `m4_soprano` | 65.8 → **68.4** | 0.649 → **0.721** |
 | `ko_falsetto` | 76.4 → **78.5** | 0.753 → **0.814** |
+
+#### Matched `p225` comparison: HSVC v4.1.1 vs. RVC v2 (HiFi-GAN)
+
+Trained on identical 213 VCTK `p225` PCM-24 clips (`723.87 s`), identical `PairedBatches` (`seed=42`), shared ContentVec/RMVPE features, and shared FAISS IVF index (`nprobe=8`, `index_rate=0.75`, `pitch=0`), evaluated across **804 unseen utterances** (384 EN VCTK, 348 ES 16 kHz FLEURS, 72 multilingual singing clips) on an RTX 3060 Ti:
+
+| Cohort / Metric | RVC v2 (200e, 44 min) | HSVC v4.1 Old FT (200e) | **HSVC v4.1.1 (100e, 13 min)** |
+| :--- | ---: | ---: | ---: |
+| **EN (384)** WER ↓ / Pitch F1 ↑ / LUFS sd ↓ | 9.70% / 0.779 / **1.0 dB** | **8.77%** / 0.818 / 2.6 dB | **9.16%** / **0.838** / 1.4 dB |
+| **EN (384)** WavLM ↑ / WeSpk ↑ (Female WeSpk) | **0.920** / **0.731** (**0.787**) | 0.888 / 0.579 (0.707) | 0.901 / 0.669 (0.753) |
+| **ES (348, 16k)** WER ↓ / Pitch F1 ↑ / RMS r ↑ | 21.22% / 0.817 / 0.868 | 18.41% / 0.769 / **0.971** | **17.85%** / **0.835** / **0.967** |
+| **ES (348, 16k)** WavLM ↑ / WeSpk ↑ | **0.853** / **0.715** | 0.777 / 0.468 | 0.805 / 0.632 |
+| **Singing (72)** Pitch F1 ↑ / RMS r ↑ / LUFS sd ↓ | 0.908 / 0.933 / 1.3 dB | 0.931 / **0.975** / 3.7 dB | **0.943** / **0.965** / **1.0 dB** |
+| **Singing (72)** WavLM ↑ / WeSpk ↑ | **0.834** / **0.633** | 0.806 / 0.318 | 0.813 / 0.540 |
+| **Runtime** Offline ×RT ↑ / 80 ms Stream ↓ / VRAM ↓ | 10.3× / N/A / 1,838 MB | 82.3× / 10.1 ms / 1,679 MB | **81.8×** / **10.1 ms** / **1,642 MB** (1,020 stream) |
+| **Artifacts** Silence floor ↓ / 200 Hz comb ↓ | −52.8 dBFS / 5.34 dB | **−240.0 dBFS** / **1.25 dB** | **−240.0 dBFS** / **2.88 dB** |
 
 ### Multi-rate synthesis
 
