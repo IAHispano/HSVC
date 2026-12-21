@@ -2,7 +2,45 @@
 
 Tracked checklist for bringing `HSVC_Technical_Report.pdf` to full publication readiness. Items marked `[x]` are implemented and backed by archived JSON/scripts in `paper/data/`; items marked `[ ]` await external baselines, matched single-component ablations, causal streaming refinements, or human listening evaluation.
 
-> **Version naming:** **`v4`** denotes the time-domain `LinearFIRVocoder` architecture (`48000_v4.json`, 19.51M G / 5.06M 12-head SAN D, trained to `40k` steps). **`v4.1`** / **`v4.1.1`** denotes the released `Spec2D` + `soft_headroom_limit` + 12-head SAN + HNR/swap-contrast architecture (`48000_v4_spec.json`, 21.80M G / 5.06M 12-head SAN D, ContentVec, trained to `20k` steps, peaking at `15k`). **`v4.2`** denotes the causal-norm native `spin-v2` architecture (`48000_v4_2_spin.json`, 21.80M G / 5.06M 12-head SAN D, `CausalFreqGroupNorm`, 30 ms bounded generator lookahead, currently training from scratch on the 756h multilingual corpus).
+> **Version naming:** **`v4`** denotes the time-domain `LinearFIRVocoder` architecture (`48000_v4.json`, 19.51M G / 5.06M 12-head SAN D, trained to `40k` steps). **`v4.1`** / **`v4.1.1`** denotes the released `Spec2D` + `soft_headroom_limit` + 12-head SAN + HNR/swap-contrast architecture (`48000_v4_spec.json`, 21.80M G / 5.06M 12-head SAN D, ContentVec, trained to `20k` steps, peaking at `15k`). **`v5`** (code config `48000_v4_2_spin.json` → `48000_v5.json`, planned release candidate default `HSVC-Base-48k_v5_21M`) denotes the first 100% from-scratch native `spin-v2` + `CausalFreqGroupNorm` (exact `0.0` future leak beyond 50 ms) + 12-head SAN foundation model on the 756h multilingual corpus (Stage-1 `150k` complete; Stage-2 `150k → 300k` active, extensible up to `500k`).
+
+---
+
+## Product & Training Roadmap — 2 Products × 2 Modes (Unified HSVC V5 Engine)
+
+All four offerings share the **exact same frozen 21.8M 48 kHz HSVC V5 acoustic synthesizer** (`-240 dBFS` silence floor, exact 50 ms bounded lookahead, multi-SR reference-grid invariance) and the **exact same standalone ~2.4M (`~4.8 MB` FP16) `HSVCReferenceEncoder` sidecar**:
+
+| Product | Mode | Core Artifacts | Status |
+|---|---|---|---|
+| **1. HSVC VC** | **1A. Trained / Fine-Tuned** | `HSVC-Base-48k_v5_21M{.pth,_fp16.pth,_d.pth}` | **In progress** (Stage-2 `150k → 300k`, up to `500k`) |
+| **1. HSVC VC** | **1B. One-Shot / Vocal-Color** | Frozen V5 + `HSVC-Base-48k_v5_21M_ref_encoder.pth` | **Next** (~1–1.5h standalone training on frozen V5) |
+| **2. HSVC TTS** | **2A. Trained / Native Voice** | `HSTTS` (`spin-v2` control frontend) + frozen V5 (`sid` / fine-tuned VC model + optional Style LoRA) | **Planned** (after VC One-Shot) |
+| **2. HSVC TTS** | **2B. One-Shot Zero-Shot** | `HSTTS` + `StylePromptEncoder` + **same `v5_ref_encoder.pth`** + frozen V5 | **Planned** (reuses 1B encoder + 2A frontend) |
+
+### Ordered Training & Release Checklist
+
+1. **Stage 1 — HSVC V5 Base VC (Trained Mode — Active)**
+   - [x] Stage-1 from-scratch pretraining (`0 → 150k` steps, `spin-v2` + `CausalFreqGroupNorm`, RTX 3060 Ti, ~17.6h / ~€1 electricity) + GPU milestone & `p225` diagnostic (`ES WER 13.84%` at `ir=0`, beating `v4.1 FT3` `17.58%`).
+   - [ ] Complete Stage-2 continuation (`150k → 300k` steps with `--reset-scheduler --swap-every 2 --content-anchor-weight 14.0 --content-anchor-hinge 0.87`); evaluate `150k–300k` milestones on GPU and extend up to `500k` only if metrics are still climbing.
+   - [ ] Lock peak V5 checkpoint → run official `vc-benchmark`, matched 804-utterance `p225` `spin-v2` fine-tuning, and the **19-configuration, 10-paradigm external SOTA GPU benchmark** (`Seed-VC`, `YingMusic-SVC`, `MeanVC 2`, `FreeSVC`, `HierSpeech++ 48k`, `FACodec v2`, `vec2wav 2.0`, `Chatterbox S3Gen`, `OpenVoice v2`, `FreeVC-24`, `kNN-VC`, `LinearVC`, `RVC v2`, `ShiroRVC`).
+   - [ ] Publish `IAHispano/HSVC-Base-48k_v5_21M` (HF + `IAHispano/Applio` mirror), set **`v5`** as default across `HSVC` and `Applio`, and finalize `HSVC_Technical_Report.pdf` + `arxiv_submission.tar.gz`.
+
+2. **Stage 2 — HSVC V5 Reference Encoder (VC One-Shot & Vocal-Color Mode)**
+   - [ ] Implement `hsvc/vc/train_ref_encoder.py` to train standalone `HSVCReferenceEncoder` (`~2.4M` params, `~4.8 MB` FP16) against the **frozen V5 generator** (zero V5 weight changes):
+     - **Phase A (~10 min)**: Latent alignment (`SmoothL1 + Cosine`) onto V5's 597-speaker `NeuralTimbreBank` `(global_emb, 16 proto_values)`.
+     - **Phase B (~45–60 min)**: End-to-end frozen-generator acoustic refinement with **50% disjoint same-utterance segments** (captures intra-speaker vocal color / delivery: breathy vs. belted, dark vs. bright) + **50% cross-utterance same-speaker pairs** (generalizes zero-shot speaker identity to unseen voices), using multi-res STFT + log-mel + light timbre-bank anchor.
+   - [ ] Benchmark **HSVC V5 One-Shot** on the exact same zero-shot `p225` split against all 14 external zero-shot SOTA baselines + verify intra-speaker vocal-color switching (keeping melody & timing fixed).
+   - [ ] Publish `HSVC-Base-48k_v5_21M_ref_encoder.pth` alongside `v5` on HF (`HSVCPipeline(model_path="v5", ref_encoder_path=...)`).
+
+3. **Stage 3 — HSVC V5 Native TTS (Trained Mode)**
+   - [ ] Align `hsvc/tts/` control targets to V5's `spin-v2` latent space (`260-d`: `256-d` content bottleneck + F0/VUV/energy/HF) and train multilingual **HSTTS** foundation checkpoints (`tts_small` / `tts_base` / `tts_medium`) over the 756h corpus + transcribed multilingual speech.
+   - [ ] Validate **native Applio VC model reuse**: any user's fine-tuned HSVC V5 voice speaks directly via `HSVCTTSPipeline` (`sid=0`, zero separate TTS vocoder) with optional lightweight `Style LoRA` (`hsvc/tts/lora.py`) for speaker-specific cadence/prosody.
+
+4. **Stage 4 — HSVC V5 One-Shot TTS (Zero-Shot Cloning Mode)**
+   - [ ] Wire and evaluate `HSVCTTSPipeline(..., ref_encoder_path="v5_ref_encoder")` pairing `StylePromptEncoder` (prosody/rhythm prompt) with the **exact same `HSVC-Base-48k_v5_21M_ref_encoder.pth`** (48 kHz timbre & vocal color) from a single 3–10 s audio clip.
+   - [ ] Benchmark **HSVC TTS (Trained & One-Shot)** against external SOTA TTS systems (F5-TTS, Matcha-TTS, Chatterbox / CosyVoice) on WER/CER, speaker similarity, 48 kHz HF fidelity, silence floor, VRAM, and streaming latency, and publish the unified TTS weights on HF.
+
+---
 
 ---
 
@@ -42,12 +80,11 @@ Tracked checklist for bringing `HSVC_Technical_Report.pdf` to full publication r
   - Archived in `paper/data/p225_hsvc_v411_vs_rvc.json` (identical 213 PCM-24 clips, verified identical `PairedBatches` `seed=42`, shared ContentVec/RMVPE/FAISS index `nprobe=8`, `index_rate=0.75`, `pitch=0`, frozen wav2vec2 EN/ES CTC, WavLM-SV, WeSpeaker ResNet34-LM, Praat continuity, ITU-R BS.1770 LUFS): domain-invariant fine-tuning + active-RMS calibration (**HSVC-v4.1.1**, 100e / 13 min) beats 200-epoch RVC v2 (44 min) in English WER (`9.16%` vs `9.70%`), Spanish WER (`17.85%` vs `21.22%`, `p < 1e-4`), Pitch F1 on all three cohorts (`0.838/0.835/0.943` vs `0.779/0.817/0.908`, `p < 1e-4`), singing LUFS spread (`±1.0` vs `±1.3 dB`), offline speed (`81.8×` vs `10.3× RT`), native 80 ms streaming (`10.1 ms` vs N/A), silence floor (`-240.0` vs `-52.8 dBFS`), and 200 Hz comb (`2.88` vs `5.34 dB`), while cutting old HSVC's WeSpeaker gap by `60%–70%` (`+0.090` EN / `+0.164` ES / `+0.222` singing, reaching `0.753` vs `0.787` on same-gender female EN).
 - [x] **Controlled embedder (`spin-v2`, XEUS), external flow baseline (`ShiroRVC`), and look-ahead limiter screen (`p225` 128 utterances)**
   - Archived in `paper/data/spin_xeus_shiro_experiments.json`: `spin-v2` matches ContentVec's exact speed/VRAM (`94.6M`, `450.6× RT`, `577.5 MB`) and boosts ES WavLM to `0.902` / EN WavLM `0.911` / Singing Pitch F1 `0.957` (requiring native 756h pretraining to avoid cross-lingual FT WER drift); XEUS (`576.5M`, `2,749 MB`, `139× RT`) is ruled out for consumer RT VC; `HSVC v4.1.1` runs `2.4×–3.1×` faster and `3.2×–4.0×` smaller than `ShiroRVC` (`Flow+Nagi2` / `Flow+ChouwaGAN`) while leading EN WavLM, EN Pitch F1, Singing WavLM, and ES WER; BS.1770 look-ahead limiting (`limit_loudness_lookahead`) cuts LUFS sd to `±0.35 / ±0.10 / ±0.03 dB` with zero quality loss.
-- [ ] **Complete 756h from-scratch `HSVC-v4.2 (spin-v2 + CausalFreqGroupNorm)` pretraining & populate final `vc-benchmark` + matched `p225` rows** (in progress on RTX 3060 Ti: `150k` steps @ `bs=12`, `disc_frames=48`, `swap_every=3`, `--compile`).
-- [ ] **Investigate & push base-model speaker identity transfer (`SV Shift`) beyond `v3`/`v1`** (`v4.1 15k` reached `+0.072` vs `v3` `+0.083` and `v1` `+0.107`): analyze swap schedule, speaker critic, prototype utilization, and source-speaker leakage.
-- [ ] **Benchmark independent external VC baselines** under matched data, targets, degradations, and hardware (separated by task category):
-  - Trained-speaker / fine-tuned VC: RVC v2, So-VITS-SVC, DDSP-SVC
-  - Zero-shot / text-free VC: Seed-VC, FreeVC
-  - Real-time / lightweight VC: LLVC, Beatrice
+- [ ] **Complete 756h from-scratch `HSVC v5` (`spin-v2 + CausalFreqGroupNorm`) pretraining & populate final `vc-benchmark` + matched `p225` rows** (Stage-1 `150k` done; Stage-2 `150k → 300k` active on RTX 3060 Ti with `--reset-scheduler --swap-every 2`, extensible to `500k`).
+- [ ] **Investigate & push base-model speaker identity transfer (`SV Shift`) beyond `v3`/`v1`** (`v4.1 15k` reached `+0.072` vs `v3` `+0.083` and `v1` `+0.107`): Stage-2 `swap_every=2` + `300k–500k` scaling actively targeting this.
+- [ ] **Run full GPU evaluation of the staged 19-configuration, 10-paradigm external SOTA VC benchmark suite** (all 14 external zero-shot systems staged & CPU smoke-verified with `wer=0.0` on probe; ready to run on RTX 3060 Ti right after V5 completes):
+  - Trained-speaker / fine-tuned VC (`p225`): `HSVC v5`, `HSVC v4.1.1`, `RVC v2 (48k)`, `ShiroRVC (Flow+Nagi2)`, `ShiroRVC (Flow+ChouwaGAN)`
+  - Zero-shot / text-free SOTA VC (14 configs across 8 paradigms): `Seed-VC Speech (25 NFE)`, `Seed-VC Singing 44.1k (25 NFE)`, `YingMusic-SVC 44.1k (25 NFE)`, `MeanVC 2 (1-NFE & 3-NFE causal)`, `FreeSVC (24k SPIN+VITS)`, `HierSpeech++ + SpeechSR-48k`, `FACodec v2`, `vec2wav 2.0`, `Chatterbox S3Gen`, `OpenVoice v2`, `FreeVC-24`, `kNN-VC`, `LinearVC` (+ `HSVC V5 One-Shot` once Stage-2 `HSVCReferenceEncoder` is trained).
 - [ ] **Perform matched-budget single-component ablations** (identical init, dataset, seed, budget):
   1. `v4.1`: Remove `soft_headroom_limit` (revert to global `tanh`)
   2. `v4.1`: Remove `HarmonicPeakValleyLoss` + `swap_contrast_loss` + `SubbandEnvelopeLoss`
