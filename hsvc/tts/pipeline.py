@@ -147,7 +147,7 @@ class HSVCTTSPipeline:
         use_phonemizer: Optional[bool] = None,
         ref_encoder_path: Optional[Union[str, Path]] = None,
         rmvpe_path: Optional[str] = None,
-        embedder_name: str = "contentvec",
+        embedder_name: str = "auto",
         cache_dir: Optional[str] = None,
     ):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -175,7 +175,12 @@ class HSVCTTSPipeline:
         self._builtin_pitch = builtin_voice_pitch(self._decoder)
         self._hsvc_ckpt = resolved_hsvc
         self._rmvpe_path = rmvpe_path
-        self._embedder_name = embedder_name
+        resolved_emb = (
+            str(getattr(self.hsvc_model.config, "embedder_model", "contentvec") or "contentvec")
+            if (not embedder_name or str(embedder_name).strip().lower() == "auto")
+            else str(embedder_name)
+        )
+        self._embedder_name = resolved_emb
         self._cache_dir = cache_dir
         self._feat_pipe = None
         self._ref_encoder: Optional[HSVCReferenceEncoder] = None

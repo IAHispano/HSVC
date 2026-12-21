@@ -149,6 +149,7 @@ class HSVCReferenceEncoder(nn.Module):
             nn.SiLU(),
             nn.Linear(c.channels, c.spk_dim),
         )
+        self.package_metadata: dict = {}
 
     def extract_mel_and_mask(self, wav: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor]:
         """
@@ -261,22 +262,27 @@ class HSVCReferenceEncoder(nn.Module):
         g, p = self.forward(wav_t)
         return g.float(), p.float()
 
-    def export_package(self, path: str, fp16: bool = False) -> None:
+    def export_package(
+        self, path: str, fp16: bool = False, metadata: Optional[dict] = None
+    ) -> None:
         """Save a self-contained reference encoder checkpoint."""
         sd = {
             k: (v.detach().cpu().half() if (fp16 and v.is_floating_point()) else v.detach().cpu())
             for k, v in self.state_dict().items()
         }
-        torch.save(
-            {
-                "architecture": "hsvc_ref_encoder",
-                "version": "1.0",
-                "config": self.config.to_dict(),
-                "precision": "fp16" if fp16 else "fp32",
-                "model": sd,
-            },
-            path,
-        )
+        pkg = {
+            "architecture": "hsvc_ref_encoder",
+            "version": "1.0",
+            "config": self.config.to_dict(),
+            "precision": "fp16" if fp16 else "fp32",
+            "model": sd,
+        }
+        meta = dict(self.package_metadata)
+        if metadata:
+            meta.update(metadata)
+        if meta:
+            pkg["metadata"] = meta
+        torch.save(pkg, path)
 
     @classmethod
     def from_package(cls, path: str, device: str = "cpu") -> "HSVCReferenceEncoder":
@@ -289,4 +295,5 @@ class HSVCReferenceEncoder(nn.Module):
             for k, v in ckpt["model"].items()
         }
         model.load_state_dict(sd, strict=True)
+        model.package_metadata = dict(ckpt.get("metadata") or {})
         return model.to(device).eval()

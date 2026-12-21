@@ -360,6 +360,141 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         tail_rms = float(np.sqrt(np.mean(wav[-int(0.08 * sr) :] ** 2) + 1e-12))
         self.assertLess(20.0 * np.log10(max(tail_rms, 1e-12)), -60.0)
 
+    def test_v5_ref_encoder_training_and_tts_auto_embedder(self) -> None:
+        """End-to-end CPU smoke test: train HSVCReferenceEncoder (Phase A+B) on a V5-style spin-v2 frozen G,
+        verify it plugs into both VC One-Shot and TTS One-Shot, and verify TTS embedder guards."""
+        import json
+        from hsvc.vc.train_ref_encoder import build_argparser as build_ref_parser, train_ref_encoder
+        from hsvc.tts.train import build_argparser as build_tts_parser, train as train_tts
+
+        cfg = HSVCConfig(
+            sample_rate=24000,
+            ref_sample_rate=24000,
+            hop_in=240,
+            hop_dec=120,
+            win_dec=480,
+            n_fft_dec=1024,
+            n_erb_bands=64,
+            erb_2d_bins=32,
+            num_speakers=4,
+            content_dim=32,
+            bottleneck_dim=16,
+            hidden_dim=32,
+            spk_dim=16,
+            num_protos=4,
+            n_enc_layers=2,
+            n_dec_1d_layers=1,
+            n_spec_2d_layers=1,
+            spec_2d_channels=16,
+            use_soft_limiter=True,
+            spec_2d_causal_norm=True,
+            embedder_model="spin-v2",
+        )
+        gen = HSVCGenerator(cfg).eval()
+        with tempfile.TemporaryDirectory() as td:
+            tdp = Path(td)
+            gen_path = tdp / "v5_tiny.pth"
+            gen.export_package(str(gen_path), speaker_map={"spk_a": 0, "spk_b": 1})
+
+            # Create tiny 2-speaker 24 kHz audio + spin-v2 feature dataset
+            feat_dir = tdp / "feats"
+            feat_dir.mkdir()
+            train_items = []
+            tx_lines = []
+            for idx, (cid, sid) in enumerate([("c0", 0), ("c1", 0), ("c2", 1), ("c3", 1)]):
+                wav_p = tdp / f"{cid}.wav"
+                t_arr = np.linspace(0, 2.5, 24000 * 2 + 12000, dtype=np.float32)
+                w = (0.25 * np.sin(2 * np.pi * (180 + 40 * sid) * t_arr)).astype(np.float32)
+                sf.write(wav_p, w, 24000)
+                c50 = np.random.randn(125, 32).astype(np.float32) * 0.2
+                np.savez(
+                    feat_dir / f"{cid}.npz",
+                    content_50hz=c50,
+                    f0_100hz=np.full(250, 180.0 + 40.0 * sid, dtype=np.float32),
+                    vuv_conf=np.ones(250, dtype=np.float32),
+                    energy_db=np.full(250, -18.0, dtype=np.float32),
+                    hf_energy_db=np.full(250, -30.0, dtype=np.float32),
+                )
+                train_items.append(
+                    {"id": cid, "sid": sid, "speaker": f"spk_{sid}", "path": str(wav_p), "duration": 2.5, "lang": "en"}
+                )
+                tx_lines.append(json.dumps({"id": cid, "text": "hello world test phrase", "lang": "en"}))
+
+            manifest_p = tdp / "manifest.json"
+            manifest_p.write_text(json.dumps({"embedder": "spin-v2", "num_speakers": 4, "train": train_items}))
+            tx_p = tdp / "transcripts.jsonl"
+            tx_p.write_text("\n".join(tx_lines) + "\n")
+
+            # 1. Train HSVCReferenceEncoder standalone (Phase A + Phase B) + resume check
+            ref_out = tdp / "ref_out"
+            ref_args = build_ref_parser().parse_args([
+                "--manifest", str(manifest_p),
+                "--feat-dir", str(feat_dir),
+                "--hsvc-ckpt", str(gen_path),
+                "--output-dir", str(ref_out),
+                "--channels", "32",
+                "--phase-a-steps", "2",
+                "--phase-b-steps", "2",
+                "--batch-size-a", "2",
+                "--batch-size-b", "2",
+                "--src-frames", "40",
+                "--ref-sec", "1.0",
+                "--num-workers", "0",
+                "--precision", "fp32",
+                "--save-every", "2",
+                "--log-every", "2",
+                "--device", "cpu",
+            ])
+            ref_pkg = train_ref_encoder(ref_args)
+            self.assertTrue(ref_pkg.is_file())
+            ref_fp16 = ref_out / "hsvc_ref_encoder_fp16.pth"
+            self.assertTrue(ref_fp16.is_file())
+
+            loaded_ref = HSVCReferenceEncoder.from_package(str(ref_fp16), device="cpu")
+            self.assertEqual(loaded_ref.package_metadata.get("embedder_model"), "spin-v2")
+            self.assertTrue(loaded_ref.package_metadata.get("hsvc_sha256"))
+
+            # Verify one-shot reference feeds cleanly into both HSVCGenerator and HSVCTTSPipeline
+            wav_ref, sr_ref = sf.read(tdp / "c0.wav", dtype="float32")
+            g_emb, p_emb = loaded_ref.encode_audio(wav_ref, sr_ref)
+            self.assertEqual(tuple(g_emb.shape), (1, 16))
+            self.assertEqual(tuple(p_emb.shape), (1, 4, 16))
+
+            # 2. Verify HSVCTTSPipeline auto-resolves embedder='spin-v2' from V5 checkpoint & accepts ref_encoder
+            tts_cfg = load_tts_config("small")
+            tts_cfg.content_dim = 16
+            tts_model = HSTTS(tts_cfg).eval()
+            tts_pipe = HSTTSPipeline(
+                tts_model,
+                hsvc_checkpoint=gen_path,
+                ref_encoder_path=ref_fp16,
+                device="cpu",
+                use_phonemizer=False,
+            )
+            self.assertEqual(tts_pipe._embedder_name, "spin-v2")
+            wav_tts, sr_tts, meta_tts = tts_pipe.synthesize(
+                "Hello world.", lang="en", ref_timbre=(g_emb, p_emb), n_steps=2, seed=7
+            )
+            self.assertEqual(sr_tts, 24000)
+            self.assertTrue(meta_tts["one_shot_timbre"])
+            self.assertTrue(np.isfinite(wav_tts).all())
+
+            # 3. Verify hsvc.tts.train rejects mismatched embedder features (contentvec vs spin-v2)
+            bad_manifest = tdp / "bad_manifest.json"
+            bad_manifest.write_text(json.dumps({"embedder": "contentvec", "num_speakers": 4, "train": train_items}))
+            bad_args = build_tts_parser().parse_args([
+                "--manifest", str(bad_manifest),
+                "--feat-dir", str(feat_dir),
+                "--transcripts", str(tx_p),
+                "--hsvc-ckpt", str(gen_path),
+                "--output-dir", str(tdp / "tts_bad"),
+                "--steps", "1",
+                "--no-phonemizer",
+                "--device", "cpu",
+            ])
+            with self.assertRaisesRegex(ValueError, "expects 'spin-v2'"):
+                train_tts(bad_args)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

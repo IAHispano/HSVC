@@ -18,7 +18,7 @@ import numpy as np
 import torch
 from torch.utils.data import BatchSampler, DataLoader, Dataset, RandomSampler, WeightedRandomSampler
 
-from hsvc.hub import _sha256_file, is_pretrained_variant, resolve_model_path
+from hsvc.hub import PRETRAINED_ALIASES, _sha256_file, is_pretrained_variant, resolve_model_path
 from hsvc.vc.model import HSVCGenerator
 from hsvc.tts.lora import extract_style_lora_state, inject_style_lora, style_lora_parameters
 from hsvc.tts.model import HSVCTTS, HSVCTTSConfig
@@ -244,13 +244,21 @@ def train(args: argparse.Namespace) -> None:
     if hsvc_model_name is None:
         if source_metadata.get("hsvc_sha256"):
             raise ValueError("Pass the local HSVC checkpoint used by this TTS model via --hsvc-ckpt.")
-        hsvc_model_name = "v2" if args.init_from else "v3"
+        hsvc_model_name = "v2" if args.init_from else PRETRAINED_ALIASES["default"]
     resolved_hsvc = resolve_model_path(hsvc_model_name, cache_dir=args.cache_dir)
     hsvc_sha256 = _sha256_file(Path(resolved_hsvc))
     if source_metadata.get("hsvc_sha256", hsvc_sha256) != hsvc_sha256:
         raise ValueError("The HSVC checkpoint differs from the one used to train this TTS model.")
     hsvc_model, _ = HSVCGenerator.from_package(resolved_hsvc, device=str(device))
     hsvc_model.eval().requires_grad_(False)
+    hsvc_embedder = str(getattr(hsvc_model.config, "embedder_model", "contentvec") or "contentvec")
+    with open(args.manifest, "r", encoding="utf-8") as _mf:
+        _manifest_embedder = str(json.load(_mf).get("embedder", "contentvec") or "contentvec")
+    if _manifest_embedder.strip().lower() != hsvc_embedder.strip().lower():
+        raise ValueError(
+            f"Manifest features use embedder '{_manifest_embedder}', but HSVC checkpoint '{hsvc_model_name}' "
+            f"expects '{hsvc_embedder}'. Re-extract features or pass a matching --hsvc-ckpt."
+        )
 
     if args.style_lora_only:
         n_rep = inject_style_lora(model, rank=args.lora_rank, alpha=args.lora_rank * 2.0)
@@ -268,6 +276,7 @@ def train(args: argparse.Namespace) -> None:
     metadata = {
         "hsvc_sha256": hsvc_sha256,
         "hsvc_variant": hsvc_model_name if is_pretrained_variant(hsvc_model_name) else None,
+        "embedder_model": hsvc_embedder,
         "phonemizer_active": frontend.phonemizer_active,
     }
     if args.v3_sampling:
@@ -378,16 +387,28 @@ def train(args: argparse.Namespace) -> None:
 
     step = 0
     if checkpoint is not None:
-        if checkpoint["sched"]["T_max"] != args.steps:
-            raise ValueError("Resume with the original --steps to preserve the learning rate schedule.")
+        if not args.reset_scheduler and checkpoint["sched"]["T_max"] != args.steps:
+            raise ValueError("Resume with the original --steps (or pass --reset-scheduler) to continue training.")
         model.load_state_dict(checkpoint["model"])
         ema_model.load_state_dict(checkpoint["ema_model"])
         optim.load_state_dict(checkpoint["optim"])
-        sched.load_state_dict(checkpoint["sched"])
         scaler.load_state_dict(checkpoint["scaler"])
         step = checkpoint["step"]
+        if args.reset_scheduler:
+            remaining = max(1, args.steps - step)
+            for pg in optim.param_groups:
+                pg["lr"] = args.lr
+                pg["initial_lr"] = args.lr
+            sched = torch.optim.lr_scheduler.CosineAnnealingLR(optim, T_max=remaining, eta_min=args.lr_min)
+            print(
+                f"[HSVC-TTS] Resumed from {ckpt_path} at step {step}/{args.steps} "
+                f"with fresh cosine schedule (lr={args.lr:.2e}, rem={remaining})",
+                flush=True,
+            )
+        else:
+            sched.load_state_dict(checkpoint["sched"])
+            print(f"[HSVC-TTS] Resumed from {ckpt_path} at step {step}/{args.steps}", flush=True)
         del checkpoint
-        print(f"[HSVC-TTS] Resumed from {ckpt_path} at step {step}/{args.steps}", flush=True)
 
     t0 = time.perf_counter()
     start_step = step
@@ -492,11 +513,12 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--manifest", type=str, required=True)
     p.add_argument("--feat-dir", type=str, required=True)
     p.add_argument("--transcripts", type=str, required=True, help="JSONL with {id, text, lang}")
-    p.add_argument("--hsvc-ckpt", type=str, default=None, help="Frozen HSVC checkpoint or variant providing z_content (v3 for fresh training)")
+    p.add_argument("--hsvc-ckpt", type=str, default=None, help="Frozen HSVC checkpoint or variant providing z_content (default variant for fresh training)")
     p.add_argument("--output-dir", type=str, required=True)
     p.add_argument("--config", type=str, default="tts_base", help="Preset (tts_medium, tts_base, tts_small) or JSON path")
     p.add_argument("--init-from", type=str, default=None, help="Pretrained hsvc_tts .pth (required for --style-lora-only)")
     p.add_argument("--resume", action="store_true", help="Resume from latest_ckpt.pt in --output-dir if present")
+    p.add_argument("--reset-scheduler", action="store_true", help="Start a fresh cosine LR schedule on resume (for Stage-2 continuation).")
     p.add_argument("--balance-languages", action=argparse.BooleanOptionalAction, default=True, help="Temperature-balanced language sampling (alpha=0.5)")
     p.add_argument("--v3-sampling", action="store_true", help="Reuse V3 language, domain, and acoustic quality sampling.")
     p.add_argument("--bucket-batches", action="store_true", help="Group clips of similar duration to reduce padding.")
