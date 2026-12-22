@@ -12,33 +12,29 @@ All four offerings share the **exact same frozen 21.8M 48 kHz HSVC V5 acoustic s
 
 | Product | Mode | Core Artifacts | Status |
 |---|---|---|---|
-| **1. HSVC VC** | **1A. Trained / Fine-Tuned** | `HSVC-Base-48k_v5_21M{.pth,_fp16.pth,_d.pth}` | **In progress** (Stage-2 `150k → 300k`, up to `500k`) |
-| **1. HSVC VC** | **1B. One-Shot / Vocal-Color** | Frozen V5 + `HSVC-Base-48k_v5_21M_ref_encoder.pth` | **Next** (~1–1.5h standalone training on frozen V5) |
-| **2. HSVC TTS** | **2A. Trained / Native Voice** | `HSTTS` (`spin-v2` control frontend) + frozen V5 (`sid` / fine-tuned VC model + optional Style LoRA) | **Planned** (after VC One-Shot) |
-| **2. HSVC TTS** | **2B. One-Shot Zero-Shot** | `HSTTS` + `StylePromptEncoder` + **same `v5_ref_encoder.pth`** + frozen V5 | **Planned** (reuses 1B encoder + 2A frontend) |
+| **1. HSVC VC** | **1A. Trained / Fine-Tuned** | `HSVC-Base-48k_v5_21M{.pth,_fp16.pth,_d.pth}` | **Released (`v5.0.0`)** (330k steps from scratch, `spin-v2`, `Auto-SR`) |
+| **1. HSVC VC** | **1B. One-Shot / Vocal-Color** | Frozen V5 + `HSVC-Base-48k_v5_21M_ref_encoder.pth` | **Released (`v5.0.0`)** (2.64M / `5.06 MiB` FP16, `0.995` melody F1) |
+| **2. HSVC TTS** | **2A. Trained / Native Voice** | `HSTTS-Base-48k_v5_31M{.pth,_fp16.pth}` + frozen V5 (`sid` / fine-tuned VC model) | **Released (`v5.0.0`)** (30.64M, 120k IPA, `21.7× RT`, `0.899` WavLM-SV) |
+| **2. HSVC TTS** | **2B. One-Shot Zero-Shot** | `HSTTS-Base-48k_v5_31M` + `StylePromptEncoder` + **same `v5_ref_encoder.pth`** + frozen V5 | **Released (`v5.0.0`)** (`7.75%` EN WER / `2.79%` CER, `17.8× RT`) |
 
 ### Ordered Training & Release Checklist
 
-1. **Stage 1 — HSVC V5 Base VC (Trained Mode — Active)**
-   - [x] Stage-1 from-scratch pretraining (`0 → 150k` steps, `spin-v2` + `CausalFreqGroupNorm`, RTX 3060 Ti, ~17.6h / ~€1 electricity) + GPU milestone & `p225` diagnostic (`ES WER 13.84%` at `ir=0`, beating `v4.1 FT3` `17.58%`).
-   - [ ] Complete Stage-2 continuation (`150k → 300k` steps with `--reset-scheduler --swap-every 2 --content-anchor-weight 14.0 --content-anchor-hinge 0.87`); evaluate `150k–300k` milestones on GPU and extend up to `500k` only if metrics are still climbing.
-   - [ ] Lock peak V5 checkpoint → run official `vc-benchmark`, matched 804-utterance `p225` `spin-v2` fine-tuning, and the **19-configuration, 10-paradigm external SOTA GPU benchmark** (`Seed-VC`, `YingMusic-SVC`, `MeanVC 2`, `FreeSVC`, `HierSpeech++ 48k`, `FACodec v2`, `vec2wav 2.0`, `Chatterbox S3Gen`, `OpenVoice v2`, `FreeVC-24`, `kNN-VC`, `LinearVC`, `RVC v2`, `ShiroRVC`).
-   - [ ] Publish `IAHispano/HSVC-Base-48k_v5_21M` (HF + `IAHispano/Applio` mirror), set **`v5`** as default across `HSVC` and `Applio`, and finalize `HSVC_Technical_Report.pdf` + `arxiv_submission.tar.gz`.
+1. **Stage 1 — HSVC V5 Base VC (Trained Mode — Complete & Released)**
+   - [x] From-scratch pretraining (`0 → 330k` steps in 3 stages including Stage-3 ContentVec anchor uncaging, `spin-v2` + `CausalFreqGroupNorm`, RTX 3060 Ti).
+   - [x] Locked peak `330k` V5 checkpoint → ran official 4,768-eval `vc-benchmark` (`67.8 ± 1.8`, `14–0` Holm–Bonferroni), matched 804-utterance `p225` `spin-v2` fine-tuning (`14.99%` ES WER vs `21.22%` RVC v2), and the **18-system, 10-paradigm external SOTA GPU benchmark** (all 18 adapters published in `IAHispano/vc-benchmark/implementations/`).
+   - [x] Published `IAHispano/HSVC-Base-48k_v5_21M` (HF + `IAHispano/Applio` mirror), set **`v5`** + `sample_rate="auto"` (`Auto-SR`) as default across `HSVC` and `Applio`, and finalized `HSVC_Technical_Report.pdf` + `arxiv_submission.tar.gz`.
 
-2. **Stage 2 — HSVC V5 Reference Encoder (VC One-Shot & Vocal-Color Mode)**
-   - [ ] Implement `hsvc/vc/train_ref_encoder.py` to train standalone `HSVCReferenceEncoder` (`~2.4M` params, `~4.8 MB` FP16) against the **frozen V5 generator** (zero V5 weight changes):
-     - **Phase A (~10 min)**: Latent alignment (`SmoothL1 + Cosine`) onto V5's 597-speaker `NeuralTimbreBank` `(global_emb, 16 proto_values)`.
-     - **Phase B (~45–60 min)**: End-to-end frozen-generator acoustic refinement with **50% disjoint same-utterance segments** (captures intra-speaker vocal color / delivery: breathy vs. belted, dark vs. bright) + **50% cross-utterance same-speaker pairs** (generalizes zero-shot speaker identity to unseen voices), using multi-res STFT + log-mel + light timbre-bank anchor.
-   - [ ] Benchmark **HSVC V5 One-Shot** on the exact same zero-shot `p225` split against all 14 external zero-shot SOTA baselines + verify intra-speaker vocal-color switching (keeping melody & timing fixed).
-   - [ ] Publish `HSVC-Base-48k_v5_21M_ref_encoder.pth` alongside `v5` on HF (`HSVCPipeline(model_path="v5", ref_encoder_path=...)`).
+2. **Stage 2 — HSVC V5 Reference Encoder (VC One-Shot & Vocal-Color Mode — Complete & Released)**
+   - [x] Implemented `hsvc/vc/train_ref_encoder.py` and trained standalone `HSVCReferenceEncoder` (`2.64M` params, `5.06 MiB` FP16) against frozen V5 (Phase A 10k + Phase B 25k 50/50 same-utt/cross-utt).
+   - [x] Benchmarked **HSVC V5 One-Shot** (`73.9× RT`, `0.958` singing Pitch F1, `7.56%` EN / `13.58%` ES WER) and verified within-singer vocal-color switching (`luar` rap vs. sing: `+9.49 dB` 3–6 kHz brightness shift, `0.9953` Pitch F1).
+   - [x] Published `HSVC-Base-48k_v5_21M_ref_encoder{.pth,_fp16.pth}` alongside `v5` on HF.
 
-3. **Stage 3 — HSVC V5 Native TTS (Trained Mode)**
-   - [ ] Align `hsvc/tts/` control targets to V5's `spin-v2` latent space (`260-d`: `256-d` content bottleneck + F0/VUV/energy/HF) and train multilingual **HSTTS** foundation checkpoints (`tts_small` / `tts_base` / `tts_medium`) over the 756h corpus + transcribed multilingual speech.
-   - [ ] Validate **native Applio VC model reuse**: any user's fine-tuned HSVC V5 voice speaks directly via `HSVCTTSPipeline` (`sid=0`, zero separate TTS vocoder) with optional lightweight `Style LoRA` (`hsvc/tts/lora.py`) for speaker-specific cadence/prosody.
+3. **Stage 3 — HSVC V5 Native TTS (Trained Mode — Complete & Released)**
+   - [x] Aligned `hsvc/tts/` to V5's `spin-v2` 260-d latent space and trained 30.64M 9-language eSpeak-IPA `HSTTS-Base-48k_v5_31M` (120k steps, 286,950 clips, RTX 3060 Ti).
+   - [x] Validated native `p225` V5 VC-model reuse (`10.08%` EN WER / `4.36%` CER, `0.899` WavLM-SV / `0.716` WeSpeaker, `21.7× RT`; cross-lingual ES `6.40%` CER, `0.794` WavLM-SV / `0.601` WeSpeaker).
 
-4. **Stage 4 — HSVC V5 One-Shot TTS (Zero-Shot Cloning Mode)**
-   - [ ] Wire and evaluate `HSVCTTSPipeline(..., ref_encoder_path="v5_ref_encoder")` pairing `StylePromptEncoder` (prosody/rhythm prompt) with the **exact same `HSVC-Base-48k_v5_21M_ref_encoder.pth`** (48 kHz timbre & vocal color) from a single 3–10 s audio clip.
-   - [ ] Benchmark **HSVC TTS (Trained & One-Shot)** against external SOTA TTS systems (F5-TTS, Matcha-TTS, Chatterbox / CosyVoice) on WER/CER, speaker similarity, 48 kHz HF fidelity, silence floor, VRAM, and streaming latency, and publish the unified TTS weights on HF.
+4. **Stage 4 — HSVC V5 One-Shot TTS (Zero-Shot Cloning Mode — Complete & Released)**
+   - [x] Evaluated `HSVCTTSPipeline(..., ref_encoder_path="v5-ref-encoder")` pairing `StylePromptEncoder` with the exact same `5.06 MiB` `HSVCReferenceEncoder` (`7.75%` EN WER / `2.79%` CER, `19.32%` ES WER / `5.21%` CER, `17.8–18.5× RT`) and published `IAHispano/HSTTS-Base-48k_v5_31M` (FP32 + FP16) on HF + `IAHispano/Applio` mirror.
 
 ---
 

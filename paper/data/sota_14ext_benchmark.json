@@ -1,0 +1,1200 @@
+{
+  "chatterbox_s3gen": {
+    "model": "chatterbox_s3gen",
+    "mode": "screen",
+    "stress": {
+      "model": "chatterbox_s3gen",
+      "paradigm": "Discrete S3Tokens + Causal CFM + HiFT",
+      "native_sr": 24000,
+      "streaming": "Chunked causal CFM (25 Hz tokens, ~300\u2013500 ms)",
+      "params_m": {
+        "generator_m": 133.37,
+        "flow_m": 112.55,
+        "hift_m": 20.82,
+        "tokenizer_m": 123.71,
+        "spk_m": 6.85,
+        "total_m": 263.93
+      },
+      "offline_10s_sec_median": 1.1618,
+      "offline_x_rt": 8.61,
+      "peak_vram_alloc_mb": 1376.7,
+      "peak_vram_reserved_mb": 1453.3,
+      "silence_floor_dbfs": -44.01,
+      "comb_200hz_db": 4.44,
+      "probe_bands_db": {
+        "hf_3_6": -18.41,
+        "hf_6_8": -21.92,
+        "hf_8_16": -23.25,
+        "hf_8_20": -23.25
+      }
+    },
+    "render_sec": 137.9,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 10.76,
+        "cer": 4.83,
+        "wl": 0.8322,
+        "we": 0.6137,
+        "f1": 0.0275,
+        "rms": 0.8437,
+        "missing_interior_pct": 3.7,
+        "lufs_mean": -18.4,
+        "lufs_sd": 1.66,
+        "bands_db": {
+          "hf_3_6": -17.02,
+          "hf_6_8": -21.76,
+          "hf_8_16": -25.65,
+          "hf_8_20": -25.65
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 17.58,
+        "cer": 7.85,
+        "wl": 0.7716,
+        "we": 0.5727,
+        "f1": 0.0313,
+        "rms": 0.9323,
+        "missing_interior_pct": 7.33,
+        "lufs_mean": -17.94,
+        "lufs_sd": 0.91,
+        "bands_db": {
+          "hf_3_6": -18.22,
+          "hf_6_8": -23.06,
+          "hf_8_16": -27.03,
+          "hf_8_20": -27.03
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7694,
+        "we": 0.5256,
+        "f1": 0.033,
+        "rms": 0.9022,
+        "missing_interior_pct": 0.92,
+        "lufs_mean": -14.34,
+        "lufs_sd": 3.48,
+        "bands_db": {
+          "hf_3_6": -15.94,
+          "hf_6_8": -25.19,
+          "hf_8_16": -30.0,
+          "hf_8_20": -30.0
+        }
+      }
+    }
+  },
+  "facodec_v2": {
+    "model": "facodec_v2",
+    "mode": "screen",
+    "stress": {
+      "model": "facodec_v2",
+      "paradigm": "Factorized Neural Speech Codec (6 VQ)",
+      "native_sr": 16000,
+      "streaming": "Offline (1-pass 80 Hz codec)",
+      "params_m": {
+        "generator_m": 105.48,
+        "encoder_m": 4.21,
+        "total_m": 109.69
+      },
+      "offline_10s_sec_median": 0.2016,
+      "offline_x_rt": 49.61,
+      "peak_vram_alloc_mb": 923.4,
+      "peak_vram_reserved_mb": 1258.3,
+      "silence_floor_dbfs": -89.78,
+      "comb_200hz_db": 4.86,
+      "probe_bands_db": {
+        "hf_3_6": -20.63,
+        "hf_6_8": -24.03,
+        "hf_8_16": -46.94,
+        "hf_8_20": -46.94
+      }
+    },
+    "render_sec": 21.2,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 10.47,
+        "cer": 4.4,
+        "wl": 0.8183,
+        "we": 0.4964,
+        "f1": 0.5471,
+        "rms": 0.9817,
+        "missing_interior_pct": 0.76,
+        "lufs_mean": -23.38,
+        "lufs_sd": 0.81,
+        "bands_db": {
+          "hf_3_6": -18.92,
+          "hf_6_8": -22.88,
+          "hf_8_16": -65.85,
+          "hf_8_20": -65.85
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 17.49,
+        "cer": 8.55,
+        "wl": 0.7839,
+        "we": 0.4558,
+        "f1": 0.6278,
+        "rms": 0.9789,
+        "missing_interior_pct": 2.14,
+        "lufs_mean": -23.24,
+        "lufs_sd": 0.42,
+        "bands_db": {
+          "hf_3_6": -20.39,
+          "hf_6_8": -23.81,
+          "hf_8_16": -74.68,
+          "hf_8_20": -74.68
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7457,
+        "we": 0.4485,
+        "f1": 0.4197,
+        "rms": 0.9631,
+        "missing_interior_pct": 0.31,
+        "lufs_mean": -22.29,
+        "lufs_sd": 0.99,
+        "bands_db": {
+          "hf_3_6": -21.77,
+          "hf_6_8": -28.08,
+          "hf_8_16": -78.17,
+          "hf_8_20": -78.17
+        }
+      }
+    }
+  },
+  "freesvc": {
+    "model": "freesvc",
+    "mode": "screen",
+    "stress": {
+      "model": "freesvc",
+      "paradigm": "SPIN + RMVPE + VITS + HiFi-GAN (Multilingual SVC)",
+      "native_sr": 24000,
+      "streaming": "Offline (1-pass SPIN + VITS)",
+      "params_m": {
+        "generator_m": 30.94,
+        "spin_m": 95.22,
+        "spk_m": 27.11,
+        "total_m": 153.27
+      },
+      "offline_10s_sec_median": 0.0894,
+      "offline_x_rt": 111.82,
+      "peak_vram_alloc_mb": 1307.7,
+      "peak_vram_reserved_mb": 1958.7,
+      "silence_floor_dbfs": -98.38,
+      "comb_200hz_db": 6.43,
+      "probe_bands_db": {
+        "hf_3_6": -14.75,
+        "hf_6_8": -20.89,
+        "hf_8_16": -19.07,
+        "hf_8_20": -19.07
+      }
+    },
+    "render_sec": 13.2,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 11.34,
+        "cer": 6.06,
+        "wl": 0.6896,
+        "we": 0.1635,
+        "f1": 0.6105,
+        "rms": 0.9081,
+        "missing_interior_pct": 3.31,
+        "lufs_mean": -26.24,
+        "lufs_sd": 3.05,
+        "bands_db": {
+          "hf_3_6": -12.32,
+          "hf_6_8": -17.67,
+          "hf_8_16": -17.99,
+          "hf_8_20": -17.99
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 21.24,
+        "cer": 9.69,
+        "wl": 0.7259,
+        "we": 0.1485,
+        "f1": 0.6572,
+        "rms": 0.9246,
+        "missing_interior_pct": 2.86,
+        "lufs_mean": -27.3,
+        "lufs_sd": 1.1,
+        "bands_db": {
+          "hf_3_6": -14.67,
+          "hf_6_8": -19.53,
+          "hf_8_16": -22.87,
+          "hf_8_20": -22.87
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.6389,
+        "we": 0.1659,
+        "f1": 0.85,
+        "rms": 0.9428,
+        "missing_interior_pct": 0.43,
+        "lufs_mean": -26.17,
+        "lufs_sd": 3.52,
+        "bands_db": {
+          "hf_3_6": -14.94,
+          "hf_6_8": -22.81,
+          "hf_8_16": -24.69,
+          "hf_8_20": -24.69
+        }
+      }
+    }
+  },
+  "freevc24": {
+    "model": "freevc24",
+    "mode": "screen",
+    "stress": {
+      "model": "freevc24",
+      "paradigm": "VITS + WavLM-Large Bottleneck",
+      "native_sr": 24000,
+      "streaming": "Offline (non-causal WavLM + VITS flow)",
+      "params_m": {
+        "generator_m": 39.34,
+        "wavlm_m": 315.45,
+        "spk_m": 1.42,
+        "total_m": 356.22
+      },
+      "offline_10s_sec_median": 0.1355,
+      "offline_x_rt": 73.82,
+      "peak_vram_alloc_mb": 1824.4,
+      "peak_vram_reserved_mb": 1914.7,
+      "silence_floor_dbfs": -47.95,
+      "comb_200hz_db": 2.54,
+      "probe_bands_db": {
+        "hf_3_6": -20.14,
+        "hf_6_8": -23.18,
+        "hf_8_16": -24.47,
+        "hf_8_20": -24.47
+      }
+    },
+    "render_sec": 16.3,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 6.1,
+        "cer": 2.81,
+        "wl": 0.8482,
+        "we": 0.6228,
+        "f1": 0.0459,
+        "rms": 0.8246,
+        "missing_interior_pct": 1.37,
+        "lufs_mean": -23.84,
+        "lufs_sd": 1.88,
+        "bands_db": {
+          "hf_3_6": -18.51,
+          "hf_6_8": -21.61,
+          "hf_8_16": -24.81,
+          "hf_8_20": -24.81
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 16.28,
+        "cer": 7.57,
+        "wl": 0.8241,
+        "we": 0.607,
+        "f1": 0.0347,
+        "rms": 0.7663,
+        "missing_interior_pct": 1.86,
+        "lufs_mean": -23.45,
+        "lufs_sd": 1.03,
+        "bands_db": {
+          "hf_3_6": -20.28,
+          "hf_6_8": -22.79,
+          "hf_8_16": -26.1,
+          "hf_8_20": -26.1
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7798,
+        "we": 0.5568,
+        "f1": 0.0422,
+        "rms": 0.9004,
+        "missing_interior_pct": 0.51,
+        "lufs_mean": -21.77,
+        "lufs_sd": 2.86,
+        "bands_db": {
+          "hf_3_6": -20.88,
+          "hf_6_8": -27.72,
+          "hf_8_16": -31.37,
+          "hf_8_20": -31.37
+        }
+      }
+    }
+  },
+  "hierspeechpp_48k": {
+    "model": "hierspeechpp_48k",
+    "mode": "screen",
+    "stress": {
+      "model": "hierspeechpp_48k",
+      "paradigm": "Hierarchical VAE (16 kHz) + SpeechSR-48k",
+      "native_sr": 48000,
+      "streaming": "Offline (1-pass VAE + 0.13M 16->48k SR)",
+      "params_m": {
+        "generator_m": 97.15,
+        "vae_16k_m": 97.02,
+        "sr48k_m": 0.13,
+        "mms_m": 317.39,
+        "total_m": 414.54
+      },
+      "offline_10s_sec_median": 0.9307,
+      "offline_x_rt": 10.74,
+      "peak_vram_alloc_mb": 2429.5,
+      "peak_vram_reserved_mb": 2629.8,
+      "silence_floor_dbfs": -44.54,
+      "comb_200hz_db": 8.68,
+      "probe_bands_db": {
+        "hf_3_6": -14.35,
+        "hf_6_8": -15.87,
+        "hf_8_16": -21.86,
+        "hf_8_20": -23.57
+      }
+    },
+    "render_sec": 105.9,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 10.76,
+        "cer": 4.76,
+        "wl": 0.8364,
+        "we": 0.5172,
+        "f1": 0.7604,
+        "rms": 0.9514,
+        "missing_interior_pct": 0.91,
+        "lufs_mean": -20.52,
+        "lufs_sd": 1.56,
+        "bands_db": {
+          "hf_3_6": -12.91,
+          "hf_6_8": -14.46,
+          "hf_8_16": -22.19,
+          "hf_8_20": -23.89
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 19.06,
+        "cer": 8.53,
+        "wl": 0.7585,
+        "we": 0.4635,
+        "f1": 0.8504,
+        "rms": 0.9268,
+        "missing_interior_pct": 3.38,
+        "lufs_mean": -23.08,
+        "lufs_sd": 1.31,
+        "bands_db": {
+          "hf_3_6": -13.92,
+          "hf_6_8": -15.32,
+          "hf_8_16": -21.95,
+          "hf_8_20": -23.65
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7494,
+        "we": 0.4864,
+        "f1": 0.4851,
+        "rms": 0.8975,
+        "missing_interior_pct": 3.1,
+        "lufs_mean": -25.52,
+        "lufs_sd": 1.47,
+        "bands_db": {
+          "hf_3_6": -14.33,
+          "hf_6_8": -17.04,
+          "hf_8_16": -22.71,
+          "hf_8_20": -24.38
+        }
+      }
+    }
+  },
+  "knn_vc": {
+    "model": "knn_vc",
+    "mode": "screen",
+    "stress": {
+      "model": "knn_vc",
+      "paradigm": "Non-Parametric k-NN (WavLM-L6 + HiFi-GAN)",
+      "native_sr": 16000,
+      "streaming": "Offline (non-causal WavLM + full-pool k-NN)",
+      "params_m": {
+        "generator_m": 16.52,
+        "wavlm_m": 315.45,
+        "total_m": 331.98
+      },
+      "offline_10s_sec_median": 0.0883,
+      "offline_x_rt": 113.2,
+      "peak_vram_alloc_mb": 1762.6,
+      "peak_vram_reserved_mb": 2726.3,
+      "silence_floor_dbfs": -55.18,
+      "comb_200hz_db": 3.96,
+      "probe_bands_db": {
+        "hf_3_6": -20.26,
+        "hf_6_8": -26.92,
+        "hf_8_16": null,
+        "hf_8_20": null
+      }
+    },
+    "render_sec": 9.9,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 10.17,
+        "cer": 4.04,
+        "wl": 0.885,
+        "we": 0.6065,
+        "f1": 0.102,
+        "rms": 0.9446,
+        "missing_interior_pct": 1.49,
+        "lufs_mean": -22.29,
+        "lufs_sd": 1.86,
+        "bands_db": {
+          "hf_3_6": -18.86,
+          "hf_6_8": -24.79,
+          "hf_8_16": -20.57,
+          "hf_8_20": -20.57
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 15.14,
+        "cer": 7.12,
+        "wl": 0.8356,
+        "we": 0.5782,
+        "f1": 0.0702,
+        "rms": 0.8803,
+        "missing_interior_pct": 2.81,
+        "lufs_mean": -22.09,
+        "lufs_sd": 0.94,
+        "bands_db": {
+          "hf_3_6": -20.66,
+          "hf_6_8": -26.64,
+          "hf_8_16": -17.11,
+          "hf_8_20": -17.11
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.8258,
+        "we": 0.503,
+        "f1": 0.0577,
+        "rms": 0.9061,
+        "missing_interior_pct": 4.05,
+        "lufs_mean": -21.25,
+        "lufs_sd": 2.17,
+        "bands_db": {
+          "hf_3_6": -20.3,
+          "hf_6_8": -28.63,
+          "hf_8_16": -24.84,
+          "hf_8_20": -24.84
+        }
+      }
+    }
+  },
+  "linearvc": {
+    "model": "linearvc",
+    "mode": "screen",
+    "stress": {
+      "model": "linearvc",
+      "paradigm": "Training-Free Linear SSL Projection + HiFi-GAN",
+      "native_sr": 16000,
+      "streaming": "Offline (WavLM-L6 + closed-form W)",
+      "params_m": {
+        "generator_m": 16.52,
+        "wavlm_m": 315.45,
+        "total_m": 331.98
+      },
+      "offline_10s_sec_median": 0.0834,
+      "offline_x_rt": 119.91,
+      "peak_vram_alloc_mb": 1640.1,
+      "peak_vram_reserved_mb": 1652.6,
+      "silence_floor_dbfs": -57.11,
+      "comb_200hz_db": 2.48,
+      "probe_bands_db": {
+        "hf_3_6": -20.25,
+        "hf_6_8": -25.5,
+        "hf_8_16": null,
+        "hf_8_20": null
+      }
+    },
+    "render_sec": 10.0,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 13.66,
+        "cer": 6.93,
+        "wl": 0.881,
+        "we": 0.5596,
+        "f1": 0.0953,
+        "rms": 0.9356,
+        "missing_interior_pct": 2.25,
+        "lufs_mean": -20.63,
+        "lufs_sd": 1.74,
+        "bands_db": {
+          "hf_3_6": -18.29,
+          "hf_6_8": -23.98,
+          "hf_8_16": -22.28,
+          "hf_8_20": -22.28
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 20.19,
+        "cer": 9.28,
+        "wl": 0.8362,
+        "we": 0.5716,
+        "f1": 0.0569,
+        "rms": 0.866,
+        "missing_interior_pct": 3.62,
+        "lufs_mean": -20.25,
+        "lufs_sd": 0.8,
+        "bands_db": {
+          "hf_3_6": -20.12,
+          "hf_6_8": -25.76,
+          "hf_8_16": -19.45,
+          "hf_8_20": -19.45
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7895,
+        "we": 0.5016,
+        "f1": 0.0516,
+        "rms": 0.8812,
+        "missing_interior_pct": 7.9,
+        "lufs_mean": -19.12,
+        "lufs_sd": 1.99,
+        "bands_db": {
+          "hf_3_6": -19.64,
+          "hf_6_8": -28.76,
+          "hf_8_16": -25.9,
+          "hf_8_20": -25.9
+        }
+      }
+    }
+  },
+  "meanvc2_1nfe": {
+    "model": "meanvc2_1nfe",
+    "mode": "screen",
+    "stress": {
+      "model": "meanvc2_1nfe",
+      "paradigm": "1-NFE Causal MeanFlow DiT + Vocos (40+40ms)",
+      "native_sr": 16000,
+      "streaming": "Causal 40ms chunk + 40ms lookahead (110ms CPU)",
+      "params_m": {
+        "generator_m": 26.0,
+        "vc_dit_m": 17.71,
+        "vocos_m": 8.29,
+        "asr_m": 57.39,
+        "spk_m": 323.86,
+        "total_m": 83.39
+      },
+      "offline_10s_sec_median": 1.708,
+      "offline_x_rt": 5.85,
+      "peak_vram_alloc_mb": 139.4,
+      "peak_vram_reserved_mb": 178.3,
+      "silence_floor_dbfs": -69.47,
+      "comb_200hz_db": 4.12,
+      "probe_bands_db": {
+        "hf_3_6": -18.53,
+        "hf_6_8": -19.9,
+        "hf_8_16": -47.8,
+        "hf_8_20": -47.8
+      }
+    },
+    "render_sec": 173.3,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 18.31,
+        "cer": 8.95,
+        "wl": 0.8312,
+        "we": 0.4898,
+        "f1": 0.0732,
+        "rms": 0.8115,
+        "missing_interior_pct": 2.67,
+        "lufs_mean": -14.78,
+        "lufs_sd": 0.99,
+        "bands_db": {
+          "hf_3_6": -17.18,
+          "hf_6_8": -19.95,
+          "hf_8_16": -60.72,
+          "hf_8_20": -60.72
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 33.42,
+        "cer": 13.86,
+        "wl": 0.8547,
+        "we": 0.5504,
+        "f1": 0.0455,
+        "rms": 0.8287,
+        "missing_interior_pct": 3.08,
+        "lufs_mean": -14.37,
+        "lufs_sd": 0.49,
+        "bands_db": {
+          "hf_3_6": -19.23,
+          "hf_6_8": -21.34,
+          "hf_8_16": -53.19,
+          "hf_8_20": -53.19
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.8344,
+        "we": 0.4733,
+        "f1": 0.0433,
+        "rms": 0.8082,
+        "missing_interior_pct": 2.38,
+        "lufs_mean": -14.25,
+        "lufs_sd": 0.97,
+        "bands_db": {
+          "hf_3_6": -19.71,
+          "hf_6_8": -23.57,
+          "hf_8_16": -63.09,
+          "hf_8_20": -63.09
+        }
+      }
+    }
+  },
+  "meanvc2_3nfe": {
+    "model": "meanvc2_3nfe",
+    "mode": "screen",
+    "stress": {
+      "model": "meanvc2_3nfe",
+      "paradigm": "3-NFE Causal MeanFlow DiT + Vocos (40+40ms)",
+      "native_sr": 16000,
+      "streaming": "Causal 40ms chunk + 40ms lookahead (110ms CPU)",
+      "params_m": {
+        "generator_m": 26.0,
+        "vc_dit_m": 17.71,
+        "vocos_m": 8.29,
+        "asr_m": 57.39,
+        "spk_m": 323.86,
+        "total_m": 83.39
+      },
+      "offline_10s_sec_median": 3.8857,
+      "offline_x_rt": 2.57,
+      "peak_vram_alloc_mb": 139.4,
+      "peak_vram_reserved_mb": 184.5,
+      "silence_floor_dbfs": -46.35,
+      "comb_200hz_db": 4.92,
+      "probe_bands_db": {
+        "hf_3_6": -18.33,
+        "hf_6_8": -20.96,
+        "hf_8_16": -52.05,
+        "hf_8_20": -52.05
+      }
+    },
+    "render_sec": 389.9,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 18.9,
+        "cer": 9.52,
+        "wl": 0.8444,
+        "we": 0.5217,
+        "f1": 0.0581,
+        "rms": 0.7551,
+        "missing_interior_pct": 3.99,
+        "lufs_mean": -16.48,
+        "lufs_sd": 1.37,
+        "bands_db": {
+          "hf_3_6": -16.25,
+          "hf_6_8": -19.41,
+          "hf_8_16": -57.62,
+          "hf_8_20": -57.62
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 34.55,
+        "cer": 14.14,
+        "wl": 0.8546,
+        "we": 0.5703,
+        "f1": 0.0519,
+        "rms": 0.7487,
+        "missing_interior_pct": 4.8,
+        "lufs_mean": -15.91,
+        "lufs_sd": 0.61,
+        "bands_db": {
+          "hf_3_6": -17.56,
+          "hf_6_8": -20.32,
+          "hf_8_16": -59.08,
+          "hf_8_20": -59.08
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.818,
+        "we": 0.4893,
+        "f1": 0.041,
+        "rms": 0.8153,
+        "missing_interior_pct": 3.77,
+        "lufs_mean": -14.29,
+        "lufs_sd": 1.38,
+        "bands_db": {
+          "hf_3_6": -18.3,
+          "hf_6_8": -23.72,
+          "hf_8_16": -62.47,
+          "hf_8_20": -62.47
+        }
+      }
+    }
+  },
+  "openvoice_v2": {
+    "model": "openvoice_v2",
+    "mode": "screen",
+    "stress": {
+      "model": "openvoice_v2",
+      "paradigm": "Normalizing Flow + HiFi-GAN (Tone Color)",
+      "native_sr": 22050,
+      "streaming": "Offline (non-causal flow + HiFi-GAN)",
+      "params_m": {
+        "generator_m": 32.79,
+        "total_m": 32.79
+      },
+      "offline_10s_sec_median": 0.0775,
+      "offline_x_rt": 128.96,
+      "peak_vram_alloc_mb": 447.8,
+      "peak_vram_reserved_mb": 604.0,
+      "silence_floor_dbfs": -50.96,
+      "comb_200hz_db": 3.95,
+      "probe_bands_db": {
+        "hf_3_6": -18.17,
+        "hf_6_8": -22.25,
+        "hf_8_16": -21.15,
+        "hf_8_20": -21.15
+      }
+    },
+    "render_sec": 10.4,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 13.37,
+        "cer": 6.28,
+        "wl": 0.86,
+        "we": 0.5326,
+        "f1": 0.1021,
+        "rms": 0.9302,
+        "missing_interior_pct": 2.94,
+        "lufs_mean": -25.58,
+        "lufs_sd": 4.41,
+        "bands_db": {
+          "hf_3_6": -18.48,
+          "hf_6_8": -21.14,
+          "hf_8_16": -22.32,
+          "hf_8_20": -22.32
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 21.58,
+        "cer": 9.72,
+        "wl": 0.8233,
+        "we": 0.571,
+        "f1": 0.0398,
+        "rms": 0.9471,
+        "missing_interior_pct": 4.53,
+        "lufs_mean": -19.43,
+        "lufs_sd": 3.6,
+        "bands_db": {
+          "hf_3_6": -21.19,
+          "hf_6_8": -24.83,
+          "hf_8_16": -24.37,
+          "hf_8_20": -24.37
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7897,
+        "we": 0.5046,
+        "f1": 0.06,
+        "rms": 0.9529,
+        "missing_interior_pct": 1.78,
+        "lufs_mean": -17.12,
+        "lufs_sd": 5.75,
+        "bands_db": {
+          "hf_3_6": -20.16,
+          "hf_6_8": -25.63,
+          "hf_8_16": -27.87,
+          "hf_8_20": -27.87
+        }
+      }
+    }
+  },
+  "seed_vc_singing": {
+    "model": "seed_vc_singing",
+    "mode": "screen",
+    "stress": {
+      "model": "seed_vc_singing",
+      "paradigm": "F0-Cond. Flow-Matching DiT + BigVGAN v2",
+      "native_sr": 44100,
+      "streaming": "Offline / long-window chunked (25 ODE steps)",
+      "params_m": {
+        "generator_m": 318.53,
+        "dit_m": 196.38,
+        "vocoder_m": 122.15,
+        "encoder_m": 88.15,
+        "spk_m": 6.85,
+        "total_m": 413.53
+      },
+      "offline_10s_sec_median": 2.8838,
+      "offline_x_rt": 3.47,
+      "peak_vram_alloc_mb": 2389.6,
+      "peak_vram_reserved_mb": 2711.6,
+      "silence_floor_dbfs": -55.13,
+      "comb_200hz_db": 4.6,
+      "probe_bands_db": {
+        "hf_3_6": -16.39,
+        "hf_6_8": -16.97,
+        "hf_8_16": -17.64,
+        "hf_8_20": -19.16
+      }
+    },
+    "render_sec": 328.8,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 9.01,
+        "cer": 3.39,
+        "wl": 0.8146,
+        "we": 0.5408,
+        "f1": 0.6897,
+        "rms": 0.8496,
+        "missing_interior_pct": 0.96,
+        "lufs_mean": -18.18,
+        "lufs_sd": 3.43,
+        "bands_db": {
+          "hf_3_6": -14.02,
+          "hf_6_8": -16.88,
+          "hf_8_16": -18.1,
+          "hf_8_20": -19.55
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.23,
+        "cer": 6.68,
+        "wl": 0.7393,
+        "we": 0.542,
+        "f1": 0.736,
+        "rms": 0.8804,
+        "missing_interior_pct": 2.71,
+        "lufs_mean": -18.22,
+        "lufs_sd": 1.81,
+        "bands_db": {
+          "hf_3_6": -14.71,
+          "hf_6_8": -16.31,
+          "hf_8_16": -17.02,
+          "hf_8_20": -18.52
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.737,
+        "we": 0.4937,
+        "f1": 0.8869,
+        "rms": 0.9146,
+        "missing_interior_pct": 0.31,
+        "lufs_mean": -13.57,
+        "lufs_sd": 3.48,
+        "bands_db": {
+          "hf_3_6": -16.54,
+          "hf_6_8": -21.45,
+          "hf_8_16": -23.49,
+          "hf_8_20": -24.91
+        }
+      }
+    }
+  },
+  "seed_vc_speech": {
+    "model": "seed_vc_speech",
+    "mode": "screen",
+    "stress": {
+      "model": "seed_vc_speech",
+      "paradigm": "Flow-Matching U-ViT DiT + BigVGAN v2",
+      "native_sr": 22050,
+      "streaming": "Offline / long-window chunked (25 ODE steps)",
+      "params_m": {
+        "generator_m": 215.24,
+        "dit_m": 103.04,
+        "vocoder_m": 112.2,
+        "encoder_m": 88.15,
+        "spk_m": 6.85,
+        "total_m": 310.25
+      },
+      "offline_10s_sec_median": 1.7459,
+      "offline_x_rt": 5.73,
+      "peak_vram_alloc_mb": 1510.2,
+      "peak_vram_reserved_mb": 1749.0,
+      "silence_floor_dbfs": -28.36,
+      "comb_200hz_db": 4.99,
+      "probe_bands_db": {
+        "hf_3_6": -18.09,
+        "hf_6_8": -18.39,
+        "hf_8_16": -17.34,
+        "hf_8_20": -17.34
+      }
+    },
+    "render_sec": 200.5,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 9.3,
+        "cer": 4.11,
+        "wl": 0.8323,
+        "we": 0.6753,
+        "f1": 0.0298,
+        "rms": 0.8671,
+        "missing_interior_pct": 2.84,
+        "lufs_mean": -18.48,
+        "lufs_sd": 1.29,
+        "bands_db": {
+          "hf_3_6": -16.21,
+          "hf_6_8": -18.71,
+          "hf_8_16": -18.31,
+          "hf_8_20": -18.31
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.93,
+        "cer": 6.92,
+        "wl": 0.7722,
+        "we": 0.6254,
+        "f1": 0.0446,
+        "rms": 0.8108,
+        "missing_interior_pct": 3.98,
+        "lufs_mean": -17.45,
+        "lufs_sd": 0.64,
+        "bands_db": {
+          "hf_3_6": -17.83,
+          "hf_6_8": -18.83,
+          "hf_8_16": -18.04,
+          "hf_8_20": -18.04
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.768,
+        "we": 0.5586,
+        "f1": 0.0292,
+        "rms": 0.9166,
+        "missing_interior_pct": 1.08,
+        "lufs_mean": -16.03,
+        "lufs_sd": 1.58,
+        "bands_db": {
+          "hf_3_6": -17.36,
+          "hf_6_8": -23.13,
+          "hf_8_16": -23.56,
+          "hf_8_20": -23.56
+        }
+      }
+    }
+  },
+  "vec2wav2": {
+    "model": "vec2wav2",
+    "mode": "screen",
+    "stress": {
+      "model": "vec2wav2",
+      "paradigm": "Single-Pass Prompted Discrete-Token Vocoder",
+      "native_sr": 24000,
+      "streaming": "Offline (1-pass Conformer + BigVGAN)",
+      "params_m": {
+        "generator_m": 40.3,
+        "vqw2v_m": 6.17,
+        "wavlm_m": 315.45,
+        "total_m": 46.48
+      },
+      "offline_10s_sec_median": 0.3134,
+      "offline_x_rt": 31.91,
+      "peak_vram_alloc_mb": 572.4,
+      "peak_vram_reserved_mb": 715.1,
+      "silence_floor_dbfs": -36.07,
+      "comb_200hz_db": 4.96,
+      "probe_bands_db": {
+        "hf_3_6": -19.49,
+        "hf_6_8": -21.49,
+        "hf_8_16": -19.85,
+        "hf_8_20": -19.85
+      }
+    },
+    "render_sec": 32.2,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 15.41,
+        "cer": 6.93,
+        "wl": 0.8579,
+        "we": 0.5873,
+        "f1": 0.0172,
+        "rms": 0.9158,
+        "missing_interior_pct": 1.13,
+        "lufs_mean": -21.79,
+        "lufs_sd": 1.02,
+        "bands_db": {
+          "hf_3_6": -17.33,
+          "hf_6_8": -20.2,
+          "hf_8_16": -19.4,
+          "hf_8_20": -19.4
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 25.67,
+        "cer": 11.77,
+        "wl": 0.8232,
+        "we": 0.5761,
+        "f1": 0.0253,
+        "rms": 0.9362,
+        "missing_interior_pct": 3.99,
+        "lufs_mean": -21.68,
+        "lufs_sd": 0.59,
+        "bands_db": {
+          "hf_3_6": -19.05,
+          "hf_6_8": -21.89,
+          "hf_8_16": -20.77,
+          "hf_8_20": -20.77
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7704,
+        "we": 0.5286,
+        "f1": 0.0297,
+        "rms": 0.9253,
+        "missing_interior_pct": 1.42,
+        "lufs_mean": -20.34,
+        "lufs_sd": 1.27,
+        "bands_db": {
+          "hf_3_6": -19.68,
+          "hf_6_8": -27.23,
+          "hf_8_16": -25.44,
+          "hf_8_20": -25.44
+        }
+      }
+    }
+  },
+  "yingmusic_svc": {
+    "model": "yingmusic_svc",
+    "mode": "screen",
+    "stress": {
+      "model": "yingmusic_svc",
+      "paradigm": "Flow-GRPO RL DiT + Style-Residual + BigVGAN v2",
+      "native_sr": 44100,
+      "streaming": "Offline / long-window chunked (25 ODE steps)",
+      "params_m": {
+        "generator_m": 305.01,
+        "dit_m": 182.86,
+        "vocoder_m": 122.15,
+        "encoder_m": 88.15,
+        "spk_m": 6.85,
+        "total_m": 400.02
+      },
+      "offline_10s_sec_median": 2.8879,
+      "offline_x_rt": 3.46,
+      "peak_vram_alloc_mb": 2342.4,
+      "peak_vram_reserved_mb": 2663.4,
+      "silence_floor_dbfs": -50.14,
+      "comb_200hz_db": 2.81,
+      "probe_bands_db": {
+        "hf_3_6": -13.2,
+        "hf_6_8": -16.39,
+        "hf_8_16": -18.77,
+        "hf_8_20": -20.26
+      }
+    },
+    "render_sec": 329.0,
+    "metrics": {
+      "en": {
+        "n": 52,
+        "wer": 9.59,
+        "cer": 4.4,
+        "wl": 0.8235,
+        "we": 0.5437,
+        "f1": 0.7212,
+        "rms": 0.8937,
+        "missing_interior_pct": 1.2,
+        "lufs_mean": -18.51,
+        "lufs_sd": 3.09,
+        "bands_db": {
+          "hf_3_6": -13.21,
+          "hf_6_8": -15.61,
+          "hf_8_16": -18.75,
+          "hf_8_20": -20.21
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 12.18,
+        "cer": 6.1,
+        "wl": 0.7318,
+        "we": 0.5185,
+        "f1": 0.7789,
+        "rms": 0.9389,
+        "missing_interior_pct": 3.09,
+        "lufs_mean": -18.08,
+        "lufs_sd": 1.63,
+        "bands_db": {
+          "hf_3_6": -14.31,
+          "hf_6_8": -15.22,
+          "hf_8_16": -18.1,
+          "hf_8_20": -19.64
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7545,
+        "we": 0.4944,
+        "f1": 0.9114,
+        "rms": 0.9313,
+        "missing_interior_pct": 0.27,
+        "lufs_mean": -14.91,
+        "lufs_sd": 3.08,
+        "bands_db": {
+          "hf_3_6": -14.24,
+          "hf_6_8": -19.64,
+          "hf_8_16": -23.89,
+          "hf_8_20": -25.39
+        }
+      }
+    }
+  }
+}

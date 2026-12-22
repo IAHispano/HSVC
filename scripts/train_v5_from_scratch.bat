@@ -1,16 +1,16 @@
 @echo off
 setlocal
 chcp 65001 >nul 2>&1
-title HSVC-Base-48k v4.2 From-Scratch Trainer
+title HSVC-Base-48k V5 From-Scratch Trainer
 
-REM One-click Windows environment installer + from-scratch trainer for HSVC-Base-48k v4.2 (48000_v4_2_spin, spin-v2).
+REM One-click Windows environment installer + from-scratch trainer for HSVC-Base-48k V5 (48000_v5, spin-v2).
 REM Uses uv + Python 3.12 + CUDA 12.8 PyTorch (no admin rights or Conda needed), then launches
-REM scripts\train_v4_2_from_scratch.py automatically (forwarding any extra CLI arguments).
+REM scripts\train_v5_from_scratch.py automatically (forwarding any extra CLI arguments).
 REM
 REM Usage (double-click or run from inside the HSVC repo):
-REM   scripts\train_v4_2_from_scratch.bat
-REM   scripts\train_v4_2_from_scratch.bat --work-dir D:\hsvc_v4_2
-REM   set HF_TOKEN=hf_... && scripts\train_v4_2_from_scratch.bat --hf-upload-repo IAHispano/HSVC-Base-48k_v4.2_21M
+REM   scripts\train_v5_from_scratch.bat
+REM   scripts\train_v5_from_scratch.bat --work-dir D:\hsvc_v5
+REM   set HF_TOKEN=hf_... && scripts\train_v5_from_scratch.bat --hf-upload-repo IAHispano/HSVC-Base-48k_v5_21M
 
 set "SCRIPT_DIR=%~dp0"
 for %%I in ("%SCRIPT_DIR%..") do set "REPO_ROOT=%%~fI"
@@ -31,7 +31,7 @@ if not defined UV_HTTP_TIMEOUT set "UV_HTTP_TIMEOUT=300"
 set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%PATH%"
 
 echo ========================================================================
-echo  HSVC-Base-48k v4.2 (48000_v4_2_spin) - Windows One-Click Setup ^& Trainer
+echo  HSVC-Base-48k V5 (48000_v5) - Windows One-Click Setup ^& Trainer
 echo ========================================================================
 echo.
 
@@ -117,10 +117,10 @@ echo [Setup] Environment installed and verified at "%VENV_DIR%"!
 echo.
 
 :launch
-echo [Launch] Starting HSVC-Base-48k v4.2 from-scratch training...
+echo [Launch] Starting HSVC-Base-48k V5 from-scratch training...
 echo          ^(Press Ctrl+C anytime to stop safely; re-run this script to auto-resume.^)
 echo.
-"%VENV_PY%" -u "%REPO_ROOT%\scripts\train_v4_2_from_scratch.py" --no-auto-install %*
+"%VENV_PY%" -u "%REPO_ROOT%\scripts\train_v5_from_scratch.py" --no-auto-install %*
 set "TRAIN_RC=%ERRORLEVEL%"
 if not "%TRAIN_RC%"=="0" (
     echo.
@@ -129,7 +129,7 @@ if not "%TRAIN_RC%"=="0" (
 )
 
 echo.
-echo [Done] HSVC-Base-48k v4.2 training finished successfully!
+echo [Done] HSVC-Base-48k V5 training finished successfully!
 call :maybe_pause
 exit /b 0
 

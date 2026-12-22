@@ -64,7 +64,7 @@ def test_resume_persists_scheduler_state_and_embedder_metadata(tmp_path):
     manifest, feat_dir = _make_synthetic_dataset(tmp_path)
     out_dir = tmp_path / "run"
     cfg_path = tmp_path / "tiny.json"
-    cfg = json.loads(Path(get_config_path("48000_v4_spec")).read_text())
+    cfg = json.loads(Path(get_config_path("48000_v5")).read_text())
     cfg["model"].update(
         {
             "bottleneck_dim": 32,
@@ -79,7 +79,6 @@ def test_resume_persists_scheduler_state_and_embedder_metadata(tmp_path):
             "num_speakers": 4,
             "spk_emb_dim": 32,
             "num_prototypes": 4,
-            "use_v4_vocoder": False,
         }
     )
     cfg["train"].update(
@@ -87,7 +86,6 @@ def test_resume_persists_scheduler_state_and_embedder_metadata(tmp_path):
             "crop_frames": 32,
             "disc_frames": 16,
             "adv_warmup_steps": 0,
-            "use_v4_disc": False,
         }
     )
     cfg_path.write_text(json.dumps(cfg))
@@ -151,7 +149,6 @@ def test_domain_invariant_ft_augmentations_train_only():
         erb_2d_bins=16,
         n_erb_bands=32,
         num_speakers=4,
-        use_v4_vocoder=False,
     )
     gen = HSVCGenerator(cfg)
     gen._ft_f0_jitter_prob = 1.0

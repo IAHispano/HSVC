@@ -1,20 +1,24 @@
-"""Tests for HSVCLoss, DualDomainDiscriminator, speaker disentanglement modules, and GAN losses."""
+"""Tests for HSVCLoss, MultiDomainSANDiscriminator, HarmonicPeakValleyLoss, speaker disentanglement, and SAN GAN losses."""
 
+import math
 import torch
 
 from hsvc import (
-    DualDomainDiscriminator,
     HSVCLoss,
     HardenedSpectralSpeakerCritic,
+    HarmonicPeakValleyLoss,
+    MultiDomainSANDiscriminator,
+    SubbandEnvelopeLoss,
     UtteranceSpeakerAdversary,
+    bigvsan_discriminator_loss,
+    bigvsan_generator_loss,
     compute_10ms_log_rms,
     compute_band_log_energy,
     compute_f0_fundamental_loss,
     compute_five_band_log_energy,
-    discriminator_loss,
-    feature_loss,
-    generator_loss,
+    relative_feature_loss,
 )
+from hsvc.vocoder.losses import compute_sub_f0_noise_loss
 
 
 def test_hsvc_loss_and_band_energy():
@@ -40,20 +44,68 @@ def test_hsvc_loss_and_band_energy():
         assert torch.isfinite(band).all()
 
 
-def test_dual_domain_discriminator_and_gan_losses():
-    disc = DualDomainDiscriminator()
-    y = torch.randn(2, 1, 480 * 20) * 0.1
-    y_hat = torch.randn(2, 1, 480 * 20) * 0.1
-    y_d_r, y_d_g, fmap_r, fmap_g = disc(y, y_hat)
+def test_multi_domain_san_discriminator_and_losses_finite_on_digital_silence():
+    """Verify MultiDomainSANDiscriminator + SAN GAN + auxiliary losses have finite gradients on digital silence."""
+    sr, hop, T = 48000, 480, 30
+    S = T * hop
+    net_d = MultiDomainSANDiscriminator(sample_rate=sr)
+    env_c = SubbandEnvelopeLoss(sr)
+    hv_c = HarmonicPeakValleyLoss(sr, hop)
+    hsvc_c = HSVCLoss(sr, hop)
 
-    loss_d, r_losses, g_losses = discriminator_loss(y_d_r, y_d_g)
-    loss_g, gen_losses = generator_loss(y_d_g)
-    loss_fm = feature_loss(fmap_r, fmap_g)
+    w = torch.cat([torch.randn(1, 1, S) * 0.1, torch.zeros(1, 1, S)], dim=0)
+    g = torch.cat([torch.randn(1, 1, S) * 0.1, torch.zeros(1, 1, S)], dim=0).requires_grad_(True)
+    f0 = torch.tensor([[300.0] * T, [0.0] * T])
+    edb = torch.tensor([[-20.0] * T, [-90.0] * T])
 
-    assert len(r_losses) == len(g_losses) == len(gen_losses) > 0
-    assert torch.isfinite(loss_d)
-    assert torch.isfinite(loss_g)
-    assert torch.isfinite(loss_fm)
+    yr, yg, _, _ = net_d(w, g.detach(), san_training=True)
+    ld, r_losses, g_losses = bigvsan_discriminator_loss(yr, yg)
+    ld.backward()
+    assert len(r_losses) == len(g_losses) == 12
+    assert torch.isfinite(ld)
+    assert all(torch.isfinite(p.grad).all() for p in net_d.parameters() if p.grad is not None)
+    net_d.normalize_san_weights()
+
+    net_d.zero_grad()
+    _, yg2, fr, fg = net_d(w, g)
+    lg, gen_losses = bigvsan_generator_loss(yg2)
+    lfm = relative_feature_loss(fr, fg)
+    assert len(gen_losses) == 12
+    losses = hsvc_c(w, g, energy_db=edb)
+    total = (
+        lg
+        + lfm
+        + env_c(g, w)
+        + hv_c(g, w, f0)
+        + compute_sub_f0_noise_loss(g, w, f0, edb, sr, hop)
+        + sum(losses.values())
+    )
+    total.backward()
+    assert torch.isfinite(total)
+    assert torch.isfinite(g.grad).all()
+
+
+def test_swap_contrast_loss_penalizes_interharmonic_noise():
+    """Verify HarmonicPeakValleyLoss.swap_contrast_loss stays ~0 on clean swaps and penalizes noise flooding."""
+    sr, hop, T = 48000, 480, 40
+    S = T * hop
+    t = torch.arange(S, dtype=torch.float32) / sr
+    clean = sum((1.0 / k) * torch.sin(2.0 * math.pi * k * 520.0 * t) for k in range(1, 16))
+    clean = (clean / clean.pow(2).mean().sqrt() * 0.1).view(1, 1, S)
+    f0 = torch.full((1, T), 520.0)
+    hv = HarmonicPeakValleyLoss(sr, hop)
+
+    tilted = sum((1.0 / (k**1.5)) * torch.sin(2.0 * math.pi * k * 520.0 * t) for k in range(1, 16))
+    tilted = (tilted / tilted.pow(2).mean().sqrt() * 0.1).view(1, 1, S).requires_grad_(True)
+    l_clean = hv.swap_contrast_loss(tilted, clean, f0, f0, margin=0.15)
+    assert l_clean.item() < 0.25
+
+    noisy = (clean + 0.04 * torch.randn_like(clean)).detach().requires_grad_(True)
+    l_noisy = hv.swap_contrast_loss(noisy, clean, f0, f0, margin=0.15)
+    assert l_noisy.item() > l_clean.item() + 0.5
+    l_noisy.backward()
+    assert torch.isfinite(noisy.grad).all()
+    assert noisy.grad.abs().sum().item() > 0.0
 
 
 def test_speaker_adversary_and_critic():
@@ -78,7 +130,6 @@ def test_speaker_adversary_and_critic():
     critic2 = HardenedSpectralSpeakerCritic(num_speakers=8, sr=48000)
     critic2.load_state_dict(sd, strict=True)
     assert bool(critic2.centroid_init[0]) and bool(critic2.centroid_init[1])
-    # Backward compatibility: loading an older checkpoint without persisted centroids
     sd_old = {k: v for k, v in sd.items() if k not in ("centroids", "centroid_init")}
     critic3 = HardenedSpectralSpeakerCritic(num_speakers=8, sr=48000)
     critic3.load_state_dict(sd_old, strict=False)
@@ -88,7 +139,6 @@ def test_speaker_adversary_and_critic():
 def test_five_band_and_f0_fundamental_loss():
     sr = 48000
     t = torch.arange(sr // 2, dtype=torch.float32) / sr
-    # Reference has strong 160 Hz fundamental + 320 Hz 2nd harmonic; swap suppresses 160 Hz by -12 dB
     y_ref = (0.30 * torch.sin(2.0 * torch.pi * 160.0 * t) + 0.15 * torch.sin(2.0 * torch.pi * 320.0 * t)).view(1, 1, -1)
     y_sup = (0.07 * torch.sin(2.0 * torch.pi * 160.0 * t) + 0.15 * torch.sin(2.0 * torch.pi * 320.0 * t)).view(1, 1, -1)
     f0 = torch.full((1, 50), 160.0)

@@ -194,12 +194,12 @@ def _cmd_download(args: argparse.Namespace) -> None:
         p = download_rmvpe(cache_dir=args.cache_dir, force=args.force)
         print(f"[HSVC] RMVPE -> {p}")
     if args.embedder or args.all:
-        emb = args.embedder or "contentvec"
+        emb = args.embedder or "spin-v2"
         load_embedder(emb, cache_dir=args.cache_dir)
         print(f"[HSVC] Embedder ({emb}) cached and verified.")
     if not (args.model or args.rmvpe or args.embedder or args.all):
-        p = download_pretrained("v4.1", cache_dir=args.cache_dir, force=args.force)
-        print(f"[HSVC] Pretrained (v3) -> {p}")
+        p = download_pretrained("v5", cache_dir=args.cache_dir, force=args.force)
+        print(f"[HSVC] Pretrained (v5) -> {p}")
 
 
 def _cmd_info(args: argparse.Namespace) -> None:
@@ -236,7 +236,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # infer
     p_inf = sub.add_parser("infer", help="Convert an audio file or directory of files.")
-    p_inf.add_argument("--model", default="v4.1", help="Local .pth path or pretrained variant ('v4.1', 'v4.1-fp16', 'v3', 'v3-fp16', 'v2', 'v2-fp16').")
+    p_inf.add_argument("--model", default="v5", help="Local .pth path or pretrained variant ('v5', 'v5-fp16').")
     p_inf.add_argument("--input", "-i", default="", help="Input audio file or directory.")
     p_inf.add_argument("--output", "-o", default="", help="Output WAV file or directory.")
     p_inf.add_argument("--speaker", "-s", default="0", help="Target speaker ID or speaker name.")
@@ -264,7 +264,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # oneshot
     p_os = sub.add_parser("oneshot", help="One-shot voice-to-voice conversion (offline or real-time streaming) from a 3-30 s reference clip.")
-    p_os.add_argument("--model", default="v4.1", help="Local HSVC .pth path or pretrained variant ('v4.1', 'v4.1-fp16', 'v3', 'v2').")
+    p_os.add_argument("--model", default="v5", help="Local HSVC .pth path or pretrained variant ('v5', 'v5-fp16').")
     p_os.add_argument("--ref-encoder", required=True, help="Path to HSVCReferenceEncoder .pth sidecar.")
     p_os.add_argument("--ref-audio", "-r", required=True, help="3-30 s target reference audio clip.")
     p_os.add_argument("--input", "-i", required=True, help="Input audio file or directory.")
@@ -291,7 +291,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--output", "-o", help="Output WAV file path.")
     p_tts.add_argument("--lang", "-l", default="en", help="Language code (en, es, fr, de, it, ru, ar, hi, ta, tr, vi, zh, ja, ko, pt).")
     p_tts.add_argument("--tts-model", help="Path to a trained HSTTS .pth checkpoint. Downloads the official base by default.")
-    p_tts.add_argument("--hsvc-model", help="HSVC voice checkpoint or variant. Defaults to the TTS package variant (v2 for legacy packages).")
+    p_tts.add_argument("--hsvc-model", help="HSVC voice checkpoint or variant. Defaults to the TTS package variant ('v5').")
     p_tts.add_argument("--speaker", "-s", help="Target speaker ID or name. Defaults to the package voice for the selected language.")
     p_tts.add_argument("--list-speakers", action="store_true", help="List package defaults and HSVC speaker names and IDs.")
     p_tts.add_argument("--ref-audio", "-r", default="", help="Optional 3-10 s reference audio for prosody style and/or one-shot timbre.")
@@ -328,18 +328,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_conv.set_defaults(func=_cmd_convert_sr)
 
     # download
-    p_dl = sub.add_parser("download", help="Download and verify official HSVC weights, RMVPE, and embedders.")
-    p_dl.add_argument("--model", nargs="*", default=None, help="Pretrained variants: v4.1, v4.1-fp16, v4.1-disc, v3, v3-fp16, v3-disc, v2, v2-fp16, v2-disc.")
+    p_dl = sub.add_parser("download", help="Download and verify official HSVC V5 weights, RMVPE, and embedders.")
+    p_dl.add_argument("--model", nargs="*", default=None, help="Pretrained variants: v5, v5-fp16, v5-disc, v5-ref-encoder, v5-ref-encoder-fp16.")
     p_dl.add_argument("--rmvpe", action="store_true", help="Download RMVPE pitch predictor.")
-    p_dl.add_argument("--embedder", default="", help="Download embedder (e.g. contentvec).")
-    p_dl.add_argument("--all", action="store_true", help="Download v4.1 generator + RMVPE + ContentVec.")
+    p_dl.add_argument("--embedder", default="", help="Download embedder (e.g. spin-v2).")
+    p_dl.add_argument("--all", action="store_true", help="Download v5 generator + RMVPE + SpIn v2.")
     p_dl.add_argument("--force", action="store_true", help="Re-download even if already cached.")
     p_dl.add_argument("--cache-dir", default=None)
     p_dl.set_defaults(func=_cmd_download)
 
     # info
     p_info = sub.add_parser("info", help="Inspect an HSVC .pth checkpoint.")
-    p_info.add_argument("checkpoint", help="Local .pth path or pretrained variant ('v4.1', 'v4.1-fp16', 'v3', 'v3-fp16', 'v2', 'v2-fp16').")
+    p_info.add_argument("checkpoint", help="Local .pth path or pretrained variant ('v5', 'v5-fp16').")
     p_info.add_argument("--json", action="store_true", help="Output raw JSON.")
     p_info.add_argument("--cache-dir", default=None)
     p_info.set_defaults(func=_cmd_info)
@@ -392,7 +392,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser = build_parser()
     args = parser.parse_args(raw_argv)
     if args.command == "download" and args.all and not args.model:
-        args.model = ["v4.1"]
+        args.model = ["v5"]
     args.func(args)
 
 

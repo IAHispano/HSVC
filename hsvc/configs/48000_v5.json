@@ -23,8 +23,7 @@
     "use_spec_res": false,
     "use_soft_limiter": true,
     "spec_2d_causal_norm": true,
-    "embedder_model": "spin-v2",
-    "use_v4_vocoder": false
+    "embedder_model": "spin-v2"
   },
   "train": {
     "seed": 42,
@@ -60,7 +59,6 @@
     "subband_env_weight": 1.0,
     "harmonic_peak_valley_weight": 5.0,
     "swap_hnr_weight": 10.0,
-    "use_v4_disc": true,
     "betas": [0.8, 0.99],
     "weight_decay": 1e-4,
     "ema_decay": 0.999,

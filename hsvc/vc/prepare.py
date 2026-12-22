@@ -991,7 +991,7 @@ def prepare_dataset_hsvc(
     max_sec: float = 8.0,
     chunk_len: float = 6.0,
     overlap_len: float = 0.3,
-    embedder: str = "contentvec",
+    embedder: str = "spin-v2",
     embedder_label: Optional[str] = None,
     f0_method: str = "rmvpe",
     rmvpe_path: Optional[str] = None,
@@ -1382,7 +1382,7 @@ def prepare_dataset_hsvc(
     for w in qa_summary["warnings"]:
         _log(f"  [QA Warning] {w}")
 
-    resolved_embedder_label = embedder_label or os.path.basename(embedder.rstrip("/\\")) or "contentvec"
+    resolved_embedder_label = embedder_label or os.path.basename(embedder.rstrip("/\\")) or "spin-v2"
     manifest = {
         "hsvc_prepare_version": 2,
         "sample_rate": sr,
@@ -1437,7 +1437,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--dataset-dir", type=str, required=True, help="Root folder containing raw audio files.")
     parser.add_argument("--output-dir", type=str, default="", help="Output directory for hsvc_prepared artifacts.")
     parser.add_argument("--exp-dir", type=str, default="", help="Optional Applio experiment dir (defaults output-dir to <exp-dir>/hsvc_prepared).")
-    parser.add_argument("--sample-rate", type=int, default=48000, help="Target sample rate in Hz (16000-48000, default: 48000).")
+    parser.add_argument("--sample-rate", type=str, default="auto", help="Target sample rate in Hz (16000-48000) or 'auto' to detect true voice bandwidth (default: auto).")
     parser.add_argument("--cut-mode", type=str, default="Automatic", choices=("Automatic", "Simple", "Skip"))
     parser.add_argument("--normalization", type=str, default="active_rms", choices=("active_rms", "pre", "post", "none"))
     parser.add_argument("--highpass", action="store_true", help="Apply 45 Hz zero-phase Butterworth high-pass filter.")
@@ -1445,7 +1445,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--max-sec", type=float, default=8.0, help="Maximum phrase length in seconds for Automatic mode.")
     parser.add_argument("--chunk-len", type=float, default=6.0, help="Chunk length in seconds for Simple mode.")
     parser.add_argument("--overlap-len", type=float, default=0.3, help="Overlap length in seconds for Simple mode.")
-    parser.add_argument("--embedder", type=str, default="contentvec", help="Embedder name or local directory.")
+    parser.add_argument("--embedder", type=str, default="spin-v2", help="Embedder name or local directory.")
     parser.add_argument("--embedder-label", type=str, default=None, help="Canonical embedder name saved in metadata.")
     parser.add_argument("--f0-method", type=str, default="rmvpe", choices=F0_METHODS, help="Pitch/voicing frontend.")
     parser.add_argument("--rmvpe-path", type=str, default=None, help="Optional local rmvpe.pt path.")

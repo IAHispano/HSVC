@@ -14,7 +14,7 @@ import importlib.machinery
 import sys
 from typing import Dict
 
-__version__ = "4.1.1"
+__version__ = "5.0.0"
 
 _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.convert": "hsvc.vc.convert",
@@ -118,14 +118,18 @@ from hsvc.vc import (
 )
 from hsvc.vocoder import (
     BandlimitedSourceGenerator,
-    DualDomainDiscriminator,
     FreqCoordSpectralBlock,
     HardenedSpectralSpeakerCritic,
+    HarmonicPeakValleyLoss,
     HSVCLoss,
+    MultiDomainSANDiscriminator,
     NeuralTimbreBank,
     StreamingConvNeXtFiLMBlock,
+    SubbandEnvelopeLoss,
     UtteranceSpeakerAdversary,
     bandlimited_pulse,
+    bigvsan_discriminator_loss,
+    bigvsan_generator_loss,
     build_erb_interpolation_matrix,
     compute_10ms_log_rms,
     compute_band_log_energy,
@@ -134,14 +138,15 @@ from hsvc.vocoder import (
     discriminator_loss,
     feature_loss,
     generator_loss,
+    relative_feature_loss,
 )
 
 __all__ = [
     "__version__",
     "BandlimitedSourceGenerator",
-    "DualDomainDiscriminator",
     "FreqCoordSpectralBlock",
     "HardenedSpectralSpeakerCritic",
+    "HarmonicPeakValleyLoss",
     "HSVCConfig",
     "HSVCGenerator",
     "HSVCLoss",
@@ -155,14 +160,18 @@ __all__ = [
     "HSVCTTS",
     "HSVCTTSConfig",
     "HSVCTTSPipeline",
+    "MultiDomainSANDiscriminator",
     "MultilingualTextFrontend",
     "NeuralTimbreBank",
     "StreamingConvNeXtFiLMBlock",
+    "SubbandEnvelopeLoss",
     "UtteranceSpeakerAdversary",
     "apply_soft_noise_gate",
     "audit_clip_acoustics",
     "bandlimited_pulse",
     "batch_convert_hsvc_checkpoint",
+    "bigvsan_discriminator_loss",
+    "bigvsan_generator_loss",
     "build_erb_interpolation_matrix",
     "calibrate_audio_active_rms",
     "cleanup_audio",
@@ -194,6 +203,7 @@ __all__ = [
     "mel_filterbank",
     "mel_frequencies",
     "prepare_dataset_hsvc",
+    "relative_feature_loss",
     "resolve_model_path",
     "slice_audio_hsvc",
     "summarize_dataset_qa",

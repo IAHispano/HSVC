@@ -26,14 +26,8 @@ import torch.nn.functional as F
 import torchaudio
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
-from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
-from hsvc.vocoder.glottal_losses import (
-    GlottalCycleEnvelopeLoss,
-    HarmonicPeakValleyLoss,
-    PhaseAlignedSpectralLoss,
-)
+from hsvc.vocoder.glottal_losses import HarmonicPeakValleyLoss
 from hsvc.vocoder.discriminators import (
-    DualDomainDiscriminator,
     HardenedSpectralSpeakerCritic,
     MultiDomainSANDiscriminator,
     UtteranceSpeakerAdversary,
@@ -49,10 +43,7 @@ from hsvc.vocoder.losses import (
     compute_f0_fundamental_loss,
     compute_five_band_log_energy,
     compute_sub_f0_noise_loss,
-    discriminator_loss,
-    feature_loss,
     five_band_log_energy_from_power,
-    generator_loss,
     relative_feature_loss,
 )
 from hsvc.vc.model import HSVCConfig, HSVCGenerator
@@ -425,12 +416,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--fallback-feat-dir", type=str, default="", help="Optional secondary feature lookup directory.")
     parser.add_argument("--out-dir", type=str, required=True, help="Output directory for checkpoints and exported packages.")
     parser.add_argument("--export-prefix", type=str, default="hsvc_base_48k", help="Base filename for exported .pth packages.")
-    parser.add_argument("--config", type=str, default="48000_base", help="Bundled config name (48000_base, 48000) or JSON path.")
+    parser.add_argument("--config", type=str, default="48000_v5", help="Bundled config name (48000_v5) or JSON path.")
     parser.add_argument("--steps", type=int, default=150000)
     parser.add_argument("--batch-size", type=int, default=None, help="Override config batch_size.")
     parser.add_argument("--num-workers", type=int, default=6)
-    parser.add_argument("--init-from", type=str, default="", help="Optional generator .pth or pretrained variant to warm-start from.")
-    parser.add_argument("--init-disc", type=str, default="", help="Optional discriminator .pth or 'v3-disc' / 'v2-disc' to warm-start from.")
+    parser.add_argument("--init-from", type=str, default="", help="Optional generator .pth or pretrained variant ('v5') to warm-start from.")
+    parser.add_argument("--init-disc", type=str, default="", help="Optional discriminator .pth or 'v5-disc' to warm-start from.")
     parser.add_argument("--preserve-speakers", action="store_true", help="Keep matching speaker embeddings when warm-starting on the same corpus.")
     parser.add_argument("--resume", action="store_true", help="Resume from <out-dir>/latest_ckpt.pt.")
     parser.add_argument("--reset-scheduler", action="store_true", help="Start a fresh monotonic cosine LR schedule on resume (e.g. for Stage-2 continuation).")
@@ -452,7 +443,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--content-anchor-embedder", type=str, default="", help="Optional separate speaker-invariant embedder for swap content anchoring (default: same as --embedder).")
     parser.add_argument("--swap-spk-scale", type=float, default=1.0, help="Multiplier on cross-speaker swap speaker CE & cosine losses (default: 1.0).")
     parser.add_argument("--grl-lambda", type=float, default=0.25)
-    parser.add_argument("--embedder", type=str, default="contentvec")
+    parser.add_argument("--embedder", type=str, default="spin-v2")
     parser.add_argument("--sampling-alpha", type=float, default=0.5, help="XLS-R language temperature alpha (0.5 balanced, 1.0 proportional).")
     parser.add_argument("--singing-ratio", type=float, default=0.25, help="Global sampling share reserved for singing domains.")
     parser.add_argument("--highpass-hz", type=float, default=0.0, help="Optional on-the-fly zero-phase Butterworth high-pass cutoff in Hz (0 = auto from manifest).")
@@ -479,7 +470,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         tcfg["batch_size"] = int(args.batch_size)
     mcfg = HSVCConfig.from_dict(cfg_json["model"])
     mcfg.use_spec_res = False
-    mcfg.embedder_model = str(args.embedder or mcfg.embedder_model or "contentvec").strip()
+    mcfg.embedder_model = str(args.embedder or mcfg.embedder_model or "spin-v2").strip()
     mcfg.num_speakers = max(mcfg.num_speakers, int(manifest["num_speakers"]) + 64)
 
     torch.manual_seed(tcfg["seed"])
@@ -488,12 +479,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     net_g = HSVCGenerator(mcfg).to(device)
     net_g._ft_hf_drop_prob = float(tcfg.get("pretrain_hf_drop_prob", 0.0))
     net_g._ft_src_mag_drop_prob = float(tcfg.get("pretrain_src_mag_drop_prob", 0.0))
-    use_v4_disc = bool(tcfg.get("use_v4_disc", mcfg.use_v4_vocoder))
-    net_d = (
-        MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(device)
-        if use_v4_disc
-        else DualDomainDiscriminator().to(device)
-    )
+    net_d = MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(device)
     net_d_pair = net_d
     net_d_single = net_d.forward_single
     if args.compile and device == "cuda":
@@ -526,22 +512,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     spk_adv = UtteranceSpeakerAdversary(mcfg.bottleneck_dim, mcfg.num_speakers).to(device)
     spk_critic = HardenedSpectralSpeakerCritic(mcfg.num_speakers, sr=mcfg.sample_rate).to(device)
     criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(device)
-    env_loss_weight = float(tcfg.get("subband_env_weight", 1.0 if mcfg.use_v4_vocoder else 0.0))
+    env_loss_weight = float(tcfg.get("subband_env_weight", 1.0))
     env_criterion = SubbandEnvelopeLoss(sample_rate=mcfg.sample_rate).to(device) if env_loss_weight > 0.0 else None
-    phase_spec_weight = float(tcfg.get("phase_aligned_spec_weight", 200.0)) if mcfg.use_v4_vocoder else 0.0
-    cycle_env_weight = float(tcfg.get("glottal_cycle_env_weight", 30.0)) if mcfg.use_v4_vocoder else 0.0
-    harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0 if mcfg.use_v4_vocoder else 0.0))
-    phase_max_hz = float(tcfg.get("phase_aligned_max_hz", 6000.0))
-    phase_spec_crit = (
-        PhaseAlignedSpectralLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in, max_hz=phase_max_hz).to(device)
-        if phase_spec_weight > 0.0
-        else None
-    )
-    cycle_env_crit = (
-        GlottalCycleEnvelopeLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(device)
-        if cycle_env_weight > 0.0
-        else None
-    )
+    harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 5.0))
     harm_valley_crit = (
         HarmonicPeakValleyLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(device)
         if harm_valley_weight > 0.0
@@ -624,35 +597,9 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     lr_g = float(args.lr_g) if float(args.lr_g) > 0.0 else float(tcfg["learning_rate"])
     lr_d = float(args.lr_d) if float(args.lr_d) > 0.0 else float(tcfg["disc_learning_rate"])
-    enc_lr_scale = (
-        float(args.encoder_lr_scale)
-        if float(args.encoder_lr_scale) > 0.0
-        else float(tcfg.get("encoder_lr_scale", 1.0))
-    )
     warmup_steps = int(args.warmup_steps) if int(args.warmup_steps) >= 0 else int(tcfg.get("warmup_steps", 0))
     lr_final_ratio = float(tcfg.get("lr_final_ratio", 0.05))
-
-    resume_has_two_groups = bool(
-        resume_ck is not None and len(resume_ck.get("optim_g", {}).get("param_groups", [])) == 2
-    )
-    if mcfg.use_v4_vocoder and ((has_warm and enc_lr_scale < 1.0) or resume_has_two_groups):
-        v4_dec_params = [
-            p for n, p in net_g.named_parameters() if n.startswith(("fir_vocoder.", "v4_prosody_proj."))
-        ]
-        enc_params = [
-            p for n, p in net_g.named_parameters() if not n.startswith(("fir_vocoder.", "v4_prosody_proj."))
-        ]
-        g_param_groups = [
-            {"params": v4_dec_params + list(spk_adv.parameters()), "lr": lr_g},
-            {"params": enc_params, "lr": lr_g * enc_lr_scale},
-        ]
-        print(
-            f"[HSVC-Pretrain] Differential warm-start LR: v4_decoder={lr_g:.2e}, "
-            f"v3_encoder={lr_g * enc_lr_scale:.2e} (scale={enc_lr_scale:.2f}), warmup={warmup_steps}",
-            flush=True,
-        )
-    else:
-        g_param_groups = [{"params": list(net_g.parameters()) + list(spk_adv.parameters()), "lr": lr_g}]
+    g_param_groups = [{"params": list(net_g.parameters()) + list(spk_adv.parameters()), "lr": lr_g}]
 
     use_fused = (device == "cuda") and torch.cuda.is_bf16_supported()
     optim_g = torch.optim.AdamW(
@@ -815,41 +762,17 @@ def main(argv: Optional[List[str]] = None) -> None:
                 else:
                     content_g = content
 
-                if mcfg.use_v4_vocoder:
-                    aper_t, tens_t = compute_aperiodicity_tension_100hz(
-                        wave[:, 0], mcfg.sample_rate, f0, f0.shape[1]
-                    )
-                else:
-                    aper_t = tens_t = None
-
-                v4_aux = None
                 with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                    if mcfg.use_v4_vocoder:
-                        y_hat, z_content, _, v4_aux = net_g(
-                            content_g,
-                            f0,
-                            vuv_conf,
-                            energy_db,
-                            hf_energy_db,
-                            sid,
-                            aperiodicity=aper_t,
-                            tension=tens_t,
-                            target_wave=wave,
-                            return_v4_aux=True,
-                            return_bottleneck=True,
-                            reduce_artifacts=False,
-                        )
-                    else:
-                        y_hat, z_content, _ = net_g(
-                            content_g,
-                            f0,
-                            vuv_conf,
-                            energy_db,
-                            hf_energy_db,
-                            sid,
-                            return_bottleneck=True,
-                            reduce_artifacts=False,
-                        )
+                    y_hat, z_content, _ = net_g(
+                        content_g,
+                        f0,
+                        vuv_conf,
+                        energy_db,
+                        hf_energy_db,
+                        sid,
+                        return_bottleneck=True,
+                        reduce_artifacts=False,
+                    )
 
                 total_s = wave.shape[-1]
                 d_start = int(np.random.randint(0, total_s - disc_samples + 1)) if total_s > disc_samples else 0
@@ -861,12 +784,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                 grad_norm_d = None
                 if step >= adv_warmup:
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        if use_v4_disc:
-                            y_d_r, y_d_g, _, _ = net_d_pair(wave_d, yhat_d.detach(), san_training=True)
-                            loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
-                        else:
-                            y_d_r, y_d_g, _, _ = net_d_pair(wave_d, yhat_d.detach())
-                            loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
+                        y_d_r, y_d_g, _, _ = net_d_pair(wave_d, yhat_d.detach(), san_training=True)
+                        loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
                     if torch.isfinite(loss_d):
                         optim_d.zero_grad(set_to_none=True)
                         scaler_d.scale(loss_d).backward()
@@ -875,8 +794,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                         if math.isfinite(grad_norm_d):
                             scaler_d.step(optim_d)
                             scaler_d.update()
-                            if use_v4_disc:
-                                net_d.normalize_san_weights()
+                            net_d.normalize_san_weights()
                         else:
                             optim_d.zero_grad(set_to_none=True)
                             scaler_d.update()
@@ -898,15 +816,6 @@ def main(argv: Optional[List[str]] = None) -> None:
                     loss_env = env_criterion(y_hat, wave)
                     losses["envelope"] = loss_env
                     loss_spec = loss_spec + env_loss_weight * loss_env
-                if v4_aux is not None:
-                    if phase_spec_crit is not None and phase_spec_weight > 0.0:
-                        loss_ps = phase_spec_crit(v4_aux["wav_harm"], wave, f0)
-                        losses["phase_spec"] = loss_ps
-                        loss_spec = loss_spec + phase_spec_weight * loss_ps
-                    if cycle_env_crit is not None and cycle_env_weight > 0.0:
-                        loss_ce = cycle_env_crit(y_hat, wave, v4_aux["aligned_turns"], f0)
-                        losses["cycle_env"] = loss_ce
-                        loss_spec = loss_spec + cycle_env_weight * loss_ce
                 if harm_valley_crit is not None and harm_valley_weight > 0.0:
                     loss_hv = harm_valley_crit(y_hat, wave, f0)
                     losses["harm_valley"] = loss_hv
@@ -939,14 +848,9 @@ def main(argv: Optional[List[str]] = None) -> None:
                         with torch.no_grad():
                             _, fmap_r = net_d_single(wave_d, san_training=False, return_fmaps=True)
                         y_d_g, fmap_g = net_d_single(yhat_d, san_training=False, return_fmaps=True)
-                    if use_v4_disc:
-                        l_gen, _ = bigvsan_generator_loss(y_d_g)
-                        l_fm = relative_feature_loss(fmap_r, fmap_g)
-                        loss_g1 = loss_spec + 0.80 * loss_grl + 0.45 * loss_spk_r + adv_weight * (4.0 * l_gen + 3.0 * l_fm)
-                    else:
-                        l_gen, _ = generator_loss(y_d_g)
-                        l_fm = feature_loss(fmap_r, fmap_g)
-                        loss_g1 = loss_spec + 0.80 * loss_grl + 0.45 * loss_spk_r + adv_weight * (l_gen + 1.5 * l_fm)
+                    l_gen, _ = bigvsan_generator_loss(y_d_g)
+                    l_fm = relative_feature_loss(fmap_r, fmap_g)
+                    loss_g1 = loss_spec + 0.80 * loss_grl + 0.45 * loss_spk_r + adv_weight * (4.0 * l_gen + 3.0 * l_fm)
                     loss_adv_val = float(l_gen.item())
                     feat_match_val = float(l_fm.item())
                     net_d.requires_grad_(True)
@@ -966,53 +870,31 @@ def main(argv: Optional[List[str]] = None) -> None:
                     else:
                         ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
                     f0_swap = f0 * ratio.unsqueeze(1)
-                    swap_v4_aux = None
                     with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                        if mcfg.use_v4_vocoder:
-                            y_swap, swap_v4_aux = net_g(
-                                content_g,
-                                f0_swap,
-                                vuv_conf,
-                                energy_db,
-                                hf_energy_db,
-                                tgt_sid,
-                                aperiodicity=aper_t,
-                                tension=tens_t,
-                                reduce_artifacts=False,
-                                return_v4_aux=True,
-                            )
-                        else:
-                            y_swap = net_g(
-                                content_g,
-                                f0_swap,
-                                vuv_conf,
-                                energy_db,
-                                hf_energy_db,
-                                tgt_sid,
-                                aperiodicity=aper_t,
-                                tension=tens_t,
-                                reduce_artifacts=False,
-                            )
+                        y_swap = net_g(
+                            content_g,
+                            f0_swap,
+                            vuv_conf,
+                            energy_db,
+                            hf_energy_db,
+                            tgt_sid,
+                            reduce_artifacts=False,
+                        )
                     # Train discriminator on detached cross-speaker swaps so 48 kHz discriminators
                     # actively suppress periodic 4-10 kHz glottal-spike blind spots on y_swap.
                     if float(args.swap_disc_weight) > 0.0 and adv_weight > 0.0:
                         with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
-                            if use_v4_disc:
-                                y_d_r2, y_d_s2, _, _ = net_d_pair(
-                                    wave_d, y_swap[..., d_start : d_start + disc_samples].detach(), san_training=True
-                                )
-                                loss_d_sw, _, _ = bigvsan_discriminator_loss(y_d_r2, y_d_s2)
-                            else:
-                                y_d_r2, y_d_s2, _, _ = net_d_pair(wave_d, y_swap[..., d_start : d_start + disc_samples].detach())
-                                loss_d_sw, _, _ = discriminator_loss(y_d_r2, y_d_s2)
+                            y_d_r2, y_d_s2, _, _ = net_d_pair(
+                                wave_d, y_swap[..., d_start : d_start + disc_samples].detach(), san_training=True
+                            )
+                            loss_d_sw, _, _ = bigvsan_discriminator_loss(y_d_r2, y_d_s2)
                         optim_d.zero_grad(set_to_none=True)
                         scaler_d.scale(float(args.swap_disc_weight) * adv_weight * loss_d_sw).backward()
                         scaler_d.unscale_(optim_d)
                         torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0)
                         scaler_d.step(optim_d)
                         scaler_d.update()
-                        if use_v4_disc:
-                            net_d.normalize_san_weights()
+                        net_d.normalize_san_weights()
 
                     sc_logits_s, sc_emb_s = spk_critic(y_swap, active_mask, apply_specaug=True)
                     loss_swap_ce = F.cross_entropy(sc_logits_s, tgt_sid, label_smoothing=0.1)
@@ -1085,45 +967,14 @@ def main(argv: Optional[List[str]] = None) -> None:
                             san_training=False,
                             return_fmaps=False,
                         )
-                    loss_swap_adv = (
-                        4.0 * bigvsan_generator_loss(y_d_s)[0]
-                        if use_v4_disc
-                        else generator_loss(y_d_s)[0]
-                    )
+                    loss_swap_adv = 4.0 * bigvsan_generator_loss(y_d_s)[0]
                     net_d.requires_grad_(True)
-                    swap_hnr_weight = float(tcfg.get("swap_hnr_weight", 10.0 if mcfg.use_v4_vocoder else 0.0))
+                    swap_hnr_weight = float(tcfg.get("swap_hnr_weight", 10.0))
                     loss_swap_hnr = (
                         harm_valley_crit.swap_contrast_loss(y_swap, wave, f0_swap, f0, margin=0.15)
                         if (harm_valley_crit is not None and swap_hnr_weight > 0.0)
                         else wave.new_tensor(0.0)
                     )
-                    # Direct non-harmonic-to-harmonic ratio guard on voiced swaps:
-                    # prevents speech target speakers from collapsing wav_harm and flooding
-                    # Path B (wav_noise) + Path C (wav_res) on high-F0 singing conversions.
-                    loss_swap_nhr = wave.new_tensor(0.0)
-                    if mcfg.use_v4_vocoder and v4_aux is not None and swap_v4_aux is not None:
-                        v_nhr = ((f0_swap > 140.0) & (f0 > 140.0) & (energy_db > -50.0)).float()
-                        if v_nhr.sum() > 4.0:
-                            hop_n = mcfg.hop_in
-                            h_sw = swap_v4_aux["wav_harm"][:, 0].float().unfold(1, hop_n, hop_n)
-                            n_sw = (y_swap[:, 0].float() - swap_v4_aux["wav_harm"][:, 0].float()).unfold(1, hop_n, hop_n)
-                            with torch.no_grad():
-                                h_rf = v4_aux["wav_harm"][:, 0].detach().float().unfold(1, hop_n, hop_n)
-                                n_rf = (y_hat[:, 0].detach().float() - v4_aux["wav_harm"][:, 0].detach().float()).unfold(1, hop_n, hop_n)
-                                t_m = min(v_nhr.shape[1], h_sw.shape[1], h_rf.shape[1])
-                                vm = v_nhr[:, :t_m]
-                                log_nhr_rf = 0.5 * (
-                                    torch.log(n_rf[:, :t_m].square().mean(dim=-1) + 1e-10)
-                                    - torch.log(h_rf[:, :t_m].square().mean(dim=-1) + 1e-10)
-                                )
-                            t_m = min(v_nhr.shape[1], h_sw.shape[1], h_rf.shape[1])
-                            vm = v_nhr[:, :t_m]
-                            log_nhr_sw = 0.5 * (
-                                torch.log(n_sw[:, :t_m].square().mean(dim=-1) + 1e-10)
-                                - torch.log(h_sw[:, :t_m].square().mean(dim=-1) + 1e-10)
-                            )
-                            # Allow +0.25 nepers (~2.2 dB) tolerance above source non-harmonic ratio
-                            loss_swap_nhr = (F.relu(log_nhr_sw - log_nhr_rf - 0.25) * vm).sum() / vm.sum().clamp_min(1.0)
                     loss_swap_sub_f0 = (
                         compute_sub_f0_noise_loss(y_swap, wave, f0_swap, energy_db, mcfg.sample_rate, mcfg.hop_in)
                         if (use_unshifted and float(args.sub_f0_weight) > 0.0)
@@ -1140,7 +991,6 @@ def main(argv: Optional[List[str]] = None) -> None:
                         + 1.8 * loss_swap_hf
                         + 1.2 * loss_swap_low
                         + swap_hnr_weight * loss_swap_hnr
-                        + 4.0 * loss_swap_nhr
                         + float(args.sub_f0_weight) * loss_swap_sub_f0
                     )
                     if content_anchor is not None and ys_16k_all is not None:
@@ -1160,7 +1010,6 @@ def main(argv: Optional[List[str]] = None) -> None:
                     last_swap_tb["swap_rms_loss"] = float(loss_swap_rms.item())
                     last_swap_tb["swap_adv_loss"] = float(loss_swap_adv.item())
                     last_swap_tb["swap_hnr_loss"] = float(loss_swap_hnr.item())
-                    last_swap_tb["swap_nhr_loss"] = float(loss_swap_nhr.item())
                     last_swap_tb["swap_sub_f0_loss"] = float(loss_swap_sub_f0.item())
                     scaler_g.scale(swap_ramp * swap_loss).backward()
 

@@ -18,22 +18,21 @@ from hsvc.vc.model import HSVCGenerator
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
 from hsvc.vc.streaming import HSVCStreamer
-from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
 
 AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a")
 
 
 class HSVCPipeline:
-    """Complete universal multi-sample-rate voice conversion pipeline for HSVC.
+    """Complete universal multi-sample-rate voice conversion pipeline for HSVC V5.
 
-    Accepts either a local ``.pth`` checkpoint path or an official pretrained variant
-    name (``"v4.1"``, ``"v4.1-fp16"``, ``"v3"``, ``"v3-fp16"``, ``"v2"``, ``"v2-fp16"``) which is downloaded and cached automatically.
-    RMVPE and ContentVec weights are also downloaded automatically when omitted.
+    Accepts either a local ``.pth`` checkpoint path or an official V5 pretrained variant
+    name (``"v5"``, ``"v5-fp16"``) which is downloaded and cached automatically.
+    RMVPE and SpIn v2 embedder weights are also downloaded automatically when omitted.
     """
 
     def __init__(
         self,
-        model_path: str = "v4.1",
+        model_path: str = "v5",
         device: Optional[str] = None,
         embedder_name: str = "auto",
         rmvpe_path: Optional[str] = None,
@@ -61,7 +60,7 @@ class HSVCPipeline:
         )
         self.rmvpe = RMVPE0Predictor(resolved_rmvpe, device=self.device)
         resolved_embedder = (
-            str(getattr(self.model.config, "embedder_model", "contentvec") or "contentvec")
+            str(getattr(self.model.config, "embedder_model", "spin-v2") or "spin-v2")
             if (not embedder_name or str(embedder_name).strip().lower() == "auto")
             else str(embedder_name)
         )
@@ -81,7 +80,7 @@ class HSVCPipeline:
     @classmethod
     def from_pretrained(
         cls,
-        variant: str = "v4.1",
+        variant: str = "v5",
         device: Optional[str] = None,
         target_sr: Optional[int] = None,
         embedder_name: str = "auto",
@@ -263,9 +262,8 @@ class HSVCPipeline:
         audio: np.ndarray,
         orig_sr: int,
         index_rate: float = 0.0,
-        return_v4: bool = False,
     ):
-        """Extract aligned 100 Hz ContentVec, RMVPE F0/VUV confidence, and fullband/HF energy curves."""
+        """Extract aligned 100 Hz SpIn v2 / HuBERT, RMVPE F0/VUV confidence, and fullband/HF energy curves."""
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
         wav_sr = (
@@ -301,16 +299,7 @@ class HSVCPipeline:
         content = F.interpolate(c50_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
 
         wav_sr_t = torch.from_numpy(wav_sr).to(self.device).unsqueeze(0)
-        if return_v4:
-            # Match training highpass_hz=45.0 so infrasonic (<45 Hz) room rumble
-            # does not inflate energy_db / aperiodicity on silent unvoiced frames.
-            from hsvc.vc.prepare import apply_zero_phase_highpass
-
-            wav_ctrl = apply_zero_phase_highpass(wav_sr, self.sr, cutoff_hz=45.0)
-            wav_ctrl_t = torch.from_numpy(wav_ctrl).to(self.device).unsqueeze(0)
-        else:
-            wav_ctrl_t = wav_sr_t
-        e_t, hf_t = compute_energy_100hz_torch(wav_ctrl_t, self.sr, n_frames)
+        e_t, hf_t = compute_energy_100hz_torch(wav_sr_t, self.sr, n_frames)
         f0_t = torch.from_numpy(f0).to(self.device).unsqueeze(0)
         vuv_t = torch.from_numpy(vuv_conf).to(self.device).unsqueeze(0)
         f0_t, vuv_t, e_t, hf_t, voice_floor_db = clean_hsvc_controls(f0_t, vuv_t, e_t, hf_t)
@@ -323,18 +312,11 @@ class HSVCPipeline:
             keep_mask = torch.where(f0_t > 1.0, torch.ones_like(unv_keep), unv_keep)[0].cpu().numpy()[:, None]
             content = (content * keep_mask + content_raw * (1.0 - keep_mask)).astype(np.float32)
 
-        if return_v4:
-            ap_t, tn_t = compute_aperiodicity_tension_100hz(wav_ctrl_t, self.sr, f0_t, n_frames)
-            aper = ap_t[0].cpu().numpy()
-            tens = tn_t[0].cpu().numpy()
-
         f0 = f0_t[0].cpu().numpy()
         vuv_conf = vuv_t[0].cpu().numpy()
         energy_db = e_t[0].cpu().numpy()
         hf_energy_db = hf_t[0].cpu().numpy()
 
-        if return_v4:
-            return content, f0, vuv_conf, energy_db, hf_energy_db, aper, tens
         return content, f0, vuv_conf, energy_db, hf_energy_db
 
     @torch.inference_mode()
@@ -373,16 +355,9 @@ class HSVCPipeline:
             ref_timbre = None
         sid = 0 if ref_timbre is not None else self.resolve_speaker(speaker_id)
 
-        use_v4 = bool(self.model.config.use_v4_vocoder)
-        if use_v4:
-            content, f0, vuv_conf, energy_db, hf_energy_db, aper, tens = self.extract_features(
-                work_audio, orig_sr, index_rate=index_rate, return_v4=True
-            )
-        else:
-            content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
-                work_audio, orig_sr, index_rate=index_rate, return_v4=False
-            )
-            aper = tens = None
+        content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
+            work_audio, orig_sr, index_rate=index_rate
+        )
 
         if pitch_shift != 0.0:
             f0 = np.where(f0 > 1.0, f0 * (2.0 ** (pitch_shift / 12.0)), 0.0)
@@ -400,8 +375,6 @@ class HSVCPipeline:
                 chunk_frames=eff_chunk,
                 noise_scale=noise_scale,
                 ref_timbre=ref_timbre,
-                aperiodicity=aper,
-                tension=tens,
                 reduce_artifacts=reduce_artifacts,
             )
         else:
@@ -410,13 +383,9 @@ class HSVCPipeline:
             vc_t = torch.from_numpy(vuv_conf).unsqueeze(0).to(self.device)
             e_t = torch.from_numpy(energy_db).unsqueeze(0).to(self.device)
             hf_t = torch.from_numpy(hf_energy_db).unsqueeze(0).to(self.device)
-            ap_t = torch.from_numpy(aper).unsqueeze(0).to(self.device) if aper is not None else None
-            tn_t = torch.from_numpy(tens).unsqueeze(0).to(self.device) if tens is not None else None
             sid_t = torch.tensor([sid], dtype=torch.long, device=self.device)
             out = self.model(
                 c_t, f0_t, vc_t, e_t, hf_t, sid_t,
-                aperiodicity=ap_t,
-                tension=tn_t,
                 noise_scale=noise_scale,
                 ref_timbre=ref_timbre,
                 reduce_artifacts=reduce_artifacts,

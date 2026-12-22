@@ -2,36 +2,33 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
-[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M)
 [![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](paper/HSVC_Technical_Report.pdf)
 
-**A harmonic-spectral architecture for speech and singing voice conversion, with native 48 kHz synthesis, multi-rate checkpoint adaptation, and windowed feature streaming.**
+**A strictly causal 48 kHz harmonic-spectral architecture for speech and singing voice conversion, one-shot vocal-color cloning, and multilingual TTS, with automatic multi-rate bandwidth adaptation (`sample_rate="auto"`) and 80 ms real-time streaming.**
 
-> **Current release: HSVC v4.1.1** (`48000_v4_spec`): `Spec2D` harmonic-spectral vocoder with an exact-linear soft limiter, a 12-head SAN discriminator, harmonic contrast losses, domain-invariant single-speaker fine-tuning, and active-RMS loudness calibration. The base checkpoint scores **69.9 ± 1.0 VC** on `vc-benchmark` (**+5.1 dB brighter** 8–20 kHz than v3), and 100-epoch `p225` fine-tuning (13 min on RTX 3060 Ti) outperforms 200-epoch RVC v2 (44 min) in English/Spanish WER, pitch tracking across all cohorts, singing loudness stability, silence floor (−240 vs. −52.8 dBFS), and 8× faster offline / 10.1 ms real-time streaming synthesis.
+> **Current release: HSVC V5** (`48000_v5`): 100% from-scratch native **SpIn v2** + **Causal `Spec2D`** (`CausalFreqGroupNorm`, exact 0.00 future leakage beyond 50 ms) + exact-linear soft limiter (`±0.85`) + 12-head SAN discriminator + decoupled ContentVec anchor. Ranks **#1** (`67.8 ± 1.8` Multi-Spk / `67.6 ± 1.8` One-Shot, `14–0` Holm–Bonferroni) on the 4,768-evaluation, 10-paradigm `vc-benchmark` suite (`79.1× RT` offline, `9.9 / 14.4 ms` 80 ms streaming, `-240.0 dBFS` silence & pauses, `0.918–0.922` Pitch F1 at `+12 st` octave-up), while 100-epoch `p225` fine-tuning (13 min on RTX 3060 Ti) cuts Spanish WER to **13.84–15.40%** vs. 21.22% for 200-epoch RVC v2 (44 min).
 
 Developed by [AI Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio), HSVC is also available as a standalone Python package for research, training, and integration into custom audio pipelines.
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
+[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
 ## At a glance
 
-| | HSVC Base v4.1 (default) |
+| | HSVC Base V5 (default) |
 | :--- | :--- |
-| Config | `48000_v4_spec` (`Spec2D` + soft limiter + 12-head SAN) |
-| Native sample rate | 48 kHz |
-| Evaluated output rates | 32, 40, 44.1, and 48 kHz |
-| Generator parameters | 21.80M |
-| Discriminator parameters | 5.06M (12-head `MultiDomainSANDiscriminator`) |
-| Released training checkpoint | 15k steps, warm-started from v3 (350k) |
-| Generator checkpoint size | 83.2 MiB (FP32) / 41.7 MiB (FP16) |
-| VC Score (`vc-benchmark`) | 69.9 ± 1.0 (15–1 Holm–Bonferroni wins–losses) |
-| Speed / VRAM (RTX 3060 Ti) | 81.7× RT offline (1,631 MB) · 10.2 ms per 80 ms chunk (979 MB) |
-| Training audio | 729.80 hours |
-| Training speaker IDs | 597 |
-| Languages | 15 |
-| Interfaces | Python API and CLI |
+| Config | `48000_v5` (Causal `Spec2D` + SpIn v2 + soft limiter + 12-head SAN) |
+| Native sample rate | 48 kHz (adapts continuously to `16–48 kHz` or `auto`) |
+| Generator / RefEnc / Disc | `21.80M` G · `2.62M` One-Shot RefEnc · `5.06M` 12-head SAN Disc |
+| Released checkpoint | 330k steps from scratch on 756h multilingual speech + singing |
+| Generator checkpoint size | `83.24 MiB` (FP32) / `41.66 MiB` (FP16) · RefEnc `5.06 MiB` (FP16) |
+| `vc-benchmark` (4,320 evals) | **67.8 ± 1.8** Multi-Spk / **67.6 ± 1.8** One-Shot (`14–0` Holm–Bonferroni) |
+| `+12 st` Pitch Stress (448 evals) | **0.918–0.922** Pitch F1 (`4.1–4.2%` oct err vs `17.0–50.5%` external SVC) |
+| Speed / VRAM (RTX 3060 Ti) | **79.1× RT** offline (`1,643 MiB`) · **9.9 / 14.4 ms** per 80 ms chunk |
+| Training corpus | 729.80 hours · 597 speaker IDs · 15 languages |
+| Interfaces | Python API, CLI (`hsvc`), and Applio WebUI / Realtime |
 | Source code license | MIT |
 
 ## Features
@@ -54,7 +51,7 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 | :--- | :--- | :--- | :--- |
 | **HSVC Voice-to-Voice** | `hsvc.vc` (`hsvc infer`) | Offline + real-time streaming | Fixed/fine-tuned speakers, `HSVCStreamer.stream_chunk` |
 | **HSVC One-Shot** | `hsvc.vc` (`hsvc oneshot`) | Offline + real-time streaming | 3–30 s reference via `HSVCReferenceEncoder`; zero per-frame latency once cached or injected |
-| **HSTTS** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 15-language Matcha-style OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz (`small 6.00M` / `base 16.26M`, `0.45 MB` Style LoRA) |
+| **HSTTS** | `hsvc.tts` (`hsvc tts`, `hsvc train-tts`) | Trained voices, one-shot, & Style LoRA | 9-language eSpeak-IPA OT-CFM predicting HSVC's `256-d` `z_content` + 4 prosody channels at 50 Hz ([HSTTS-Base-48k_v5_31M](https://huggingface.co/IAHispano/HSTTS-Base-48k_v5_31M), `30.64M`, `21.7–22.1× RT`, `7.75%` EN WER one-shot / `0.899` WavLM-SV native VC reuse) |
 | **Vocoder DSP Core** | `hsvc.vocoder` | Shared harmonic-spectral core | Closed-form $O(C)$ excitation, learned complex filters, discriminators & losses |
 | **HSVocoder (Standalone)** | [IAHispano/HSVocoder](https://github.com/IAHispano/HSVocoder) | Dual-mode mel / mel+F0 neural vocoder | Separate standalone repository for mel-to-waveform neural vocoding |
 
@@ -72,16 +69,17 @@ hsvc/
 
 ```bash
 # Offline one-shot conversion
-hsvc oneshot --model v4.1 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out.wav
+hsvc oneshot --model v5 --ref-encoder HSVC-Base-48k_v5_21M_ref_encoder_fp16.pth -r target_ref.wav -i input.wav -o out.wav
 
 # Real-time chunked streaming one-shot conversion
-hsvc oneshot --model v4.1 --ref-encoder ref_enc.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming
+hsvc oneshot --model v5 --ref-encoder HSVC-Base-48k_v5_21M_ref_encoder_fp16.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming
 ```
 
 ```python
-from hsvc import HSVCPipeline, HSVCStreamer
+from hsvc import HSVCPipeline, HSVCStreamer, download_pretrained
 
-pipe = HSVCPipeline.from_pretrained("v4.1", ref_encoder_path="ref_enc.pth")
+ref_enc = download_pretrained("v5-ref-encoder-fp16")
+pipe = HSVCPipeline.from_pretrained("v5", ref_encoder_path=ref_enc)
 pipe.set_oneshot_reference("target_ref.wav", inject_sid=0)  # zero-overhead once injected
 
 # Offline or streaming file conversion using the cached one-shot voice
@@ -94,45 +92,22 @@ streamer = HSVCStreamer(pipe.model, context_frames=40, crossfade_samples=240)
 
 ### Multilingual Text-to-Speech (`HSTTS` / `hsvc.tts`)
 
-`HSTTS` learns to predict the frozen HSVC encoder's 256-dimensional content latent and four prosody controls at 50 Hz. The paired HSVC decoder renders them at 48 kHz. Fresh TTS training uses the official `v3` checkpoint by default.
+`HSTTS` learns to predict the frozen HSVC V5 encoder's 256-dimensional content latent and four prosody controls at 50 Hz. The paired HSVC V5 decoder (or any user's fine-tuned HSVC V5 voice, or one-shot `HSVCReferenceEncoder`) renders them at 48 kHz.
 
-Install the IPA frontend with `pip install -e ".[tts]"`. On first generation,
-HSVC downloads and verifies [HSTTS V3 Base](https://huggingface.co/IAHispano/HSTTS-Base-48k_v3_31M)
-and the paired HSVC V3 decoder for built-in voices. The checkpoints are cached
-under `~/.cache/hsvc/` (or `$HSVC_CACHE_DIR/`) for offline use.
+Install the IPA frontend with `pip install -e ".[tts]"`. On first generation, HSVC downloads and verifies [HSTTS-Base-48k_v5_31M](https://huggingface.co/IAHispano/HSTTS-Base-48k_v5_31M) and the paired HSVC V5 decoder. Checkpoints are cached under `~/.cache/hsvc/` (or `$HSVC_CACHE_DIR/`).
 
 ```bash
 hsvc tts --list-speakers
-hsvc tts --lang es --steps 6 \
+hsvc tts --lang es --steps 8 \
   --text "Hola. ¿Escuchaste ese ruido?" --output saludo.wav
 ```
 
-`--list-speakers` lists languages, default speakers, and built-in V3 voices
-without downloading weights. Use `--speaker` to select a voice by name or ID,
-`--device cpu` to run on CPU, and `--target-f0` to set the base pitch.
-`--length-scale` adjusts speed relative to the checkpoint's default timing for
-the selected language. Use `--tts-model path/to/hstts.pth` for another TTS
-checkpoint, or `--hsvc-model path/to/finetune.pth` for a compatible V3 voice
-fine-tune. A single-speaker fine-tune selects its trained voice automatically.
-
-```python
-from hsvc import HSTTSPipeline, get_tts_options
-
-options = get_tts_options()
-pipe = HSTTSPipeline()
-audio, sr, meta = pipe.synthesize("Hello from HSTTS.", lang="en", n_steps=6)
-```
-
-To train a new TTS checkpoint with the same HSVC base:
+To train a new TTS checkpoint with HSVC V5:
 
 ```bash
-hsvc train-tts --config tts_medium --hsvc-ckpt v3 --manifest manifest.json \
+hsvc train-tts --config tts_medium --hsvc-ckpt v5 --manifest manifest.json \
   --feat-dir features --transcripts transcripts.jsonl --output-dir runs/hstts
 ```
-
-The manifest uses the HSVC pretraining `train` split. The transcript file has one JSON object per line with `id`, `text`, and `lang`. Each ID joins a manifest entry and its cached feature file. Add `--resume` to continue full training from the latest checkpoint in the same output directory with the original `--steps`.
-
-New TTS packages record the official HSVC variant and text frontend used during training. Older packages default to `v2`. For packages trained on a local HSVC checkpoint, pass the paired checkpoint through `--hsvc-model` for synthesis.
 
 ## Installation
 
@@ -172,13 +147,13 @@ pip install -e ".[dev]"     # pytest
 Convert an audio file using the official pretrained model:
 
 ```bash
-hsvc infer --model v4.1 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
+hsvc infer --model v5 -i input.wav -o output.wav --speaker exp_ex01 --pitch 0
 ```
 
 To discover the available pretrained speakers:
 
 ```bash
-hsvc infer --model v4.1 --list-speakers
+hsvc infer --model v5 --list-speakers
 ```
 
 ### Python
@@ -186,7 +161,7 @@ hsvc infer --model v4.1 --list-speakers
 ```python
 from hsvc import HSVCPipeline
 
-pipe = HSVCPipeline.from_pretrained("v4.1")  # or "v4.1-fp16" (legacy "v3" / "v2" also available)
+pipe = HSVCPipeline.from_pretrained("v5")  # or "v5-fp16"
 
 print(pipe.list_speakers()[:10])
 
@@ -199,16 +174,16 @@ pipe.convert_file(
 )
 ```
 
-The pretrained generator, RMVPE, and ContentVec weights are downloaded and SHA-256 verified automatically. Files are stored in `~/.cache/hsvc` by default; set `HSVC_CACHE_DIR` to use another directory.
+The pretrained generator, RMVPE, and SpIn v2 embedder weights are downloaded and SHA-256 verified automatically. Files are stored in `~/.cache/hsvc` by default; set `HSVC_CACHE_DIR` to use another directory.
 
 The examples above convert to an existing pretrained speaker. For a custom target voice, see [fine-tuning](#fine-tuning).
 
 ### Multi-rate inference
 
-The same 48 kHz checkpoint can be adapted to a different supported sample rate without retraining:
+The same 48 kHz checkpoint can be adapted to any supported sample rate (`16000–48000 Hz`) without retraining:
 
 ```python
-pipe_32k = HSVCPipeline.from_pretrained("v4.1-fp16", target_sr=32000)
+pipe_32k = HSVCPipeline.from_pretrained("v5-fp16", target_sr=32000)
 pipe_32k.convert_file("input.wav", "output_32k.wav", speaker_id="exp_ex01")
 ```
 
@@ -220,25 +195,19 @@ hsvc infer --model my_voice.pth -i ./inputs/ -o ./outputs/ --target-sr 40000
 
 ## Pretrained models
 
-The default [HSVC-Base-48k_v4.1_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M) release (alongside legacy [HSVC-Base-48k_v3_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v3_21M) and [HSVC-Base-48k_v2_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v2_21M) archives) is hosted on Hugging Face.
+The official [HSVC-Base-48k_v5_21M](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) release is hosted on Hugging Face.
 
 | Model alias | Component | File | Size |
 | :--- | :--- | :--- | ---: |
-| `v4.1` *(default)* | FP32 generator (`48000_v4_spec`, 15k peak) | `HSVC-Base-48k_v4.1_21M.pth` | 83.2 MiB |
-| `v4.1-fp16` | FP16 generator (`48000_v4_spec`, 15k peak) | `HSVC-Base-48k_v4.1_21M_fp16.pth` | 41.7 MiB |
-| `v4.1-disc` | 12-head `MultiDomainSANDiscriminator` | `HSVC-Base-48k_v4.1_21M_d.pth` | 19.4 MiB |
-| `v3` *(legacy)* | FP32 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M.pth` | 81.5 MiB |
-| `v3-fp16` | FP16 generator (`v3.1-5k`) | `HSVC-Base-48k_v3_21M_fp16.pth` | 40.8 MiB |
-| `v3-disc` | Swap-hardened `DualDomainDiscriminator` | `HSVC-Base-48k_v3_21M_d.pth` | 42.0 MiB |
-| `v2` *(legacy)* | FP32 generator (`156k`) | `HSVC-Base-48k_v2_21M.pth` | 81.5 MiB |
-| `v2-fp16` | FP16 generator (`156k`) | `HSVC-Base-48k_v2_21M_fp16.pth` | 40.8 MiB |
-| `v2-disc` | Discriminator (`156k`) | `HSVC-Base-48k_v2_21M_d.pth` | 42.0 MiB |
-
-Use `v4.1` or `v4.1-fp16` for inference and fine-tuning (`69.9 ± 1.0` VC Score, `+5.1 dB` richer 8–20 kHz harmonic extension over `v3`, exact linear soft limiter below `±0.85`, `54%` smaller 12-head SAN discriminator, and faster 30-epoch single-speaker convergence). Legacy `v3` and `v2` remain available via explicit aliases.
+| `v5` *(default)* | FP32 generator (`48000_v5`, 330k from scratch) | `HSVC-Base-48k_v5_21M.pth` | 83.24 MiB |
+| `v5-fp16` | FP16 generator (`48000_v5`, 330k from scratch) | `HSVC-Base-48k_v5_21M_fp16.pth` | 41.66 MiB |
+| `v5-disc` | 12-head `MultiDomainSANDiscriminator` | `HSVC-Base-48k_v5_21M_d.pth` | 19.42 MiB |
+| `v5-ref-encoder` | One-Shot `HSVCReferenceEncoder` (FP32) | `HSVC-Base-48k_v5_21M_ref_encoder.pth` | 10.10 MiB |
+| `v5-ref-encoder-fp16` | One-Shot `HSVCReferenceEncoder` (FP16) | `HSVC-Base-48k_v5_21M_ref_encoder_fp16.pth` | 5.06 MiB |
 
 ```bash
-hsvc download --all  # v4.1 generator, RMVPE, and ContentVec
-hsvc download --model v4.1 v4.1-fp16 v4.1-disc
+hsvc download --all  # v5 generator, RMVPE, and SpIn v2
+hsvc download --model v5 v5-fp16 v5-disc v5-ref-encoder-fp16
 ```
 
 <details>
@@ -246,15 +215,11 @@ hsvc download --model v4.1 v4.1-fp16 v4.1-disc
 
 | Model alias | SHA-256 |
 | :--- | :--- |
-| `v4.1` | `55c4b44d165310a2530fea68bc18a07c6c7cb82db2f709afb9a12405b0c3cc94` |
-| `v4.1-fp16` | `acc437c8e4cb065f546d1428e0174ab270f2122f28c4239ce188ce503b81c9ce` |
-| `v4.1-disc` | `ce702d965d3885d99aa2acfe27c0d5ae7261af18ee792b69f7367d360fe559d1` |
-| `v3` | `e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327` |
-| `v3-fp16` | `a913e645fa1ce7f146cdbca5eca4dc35464bdc2e6de1cb8368de53e40dc0e0c7` |
-| `v3-disc` | `85ab8d911fe2068c89b344242fc970687dd6b77dd562ffb87a0afdd2780067e6` |
-| `v2` | `8d3cbf8ea14377e404ccd84c0c7a470686371d5e223f86a1aed52dd77e3d467c` |
-| `v2-fp16` | `48943469f97206ea8cf72cba1ed48f228cd58f3a4aa3cb6459e31f5589bd20a1` |
-| `v2-disc` | `834deec81f2d7d28e5e800c43ce8f5602bd6291774d607c7b83c80758c2f132d` |
+| `v5` | `aa37d08b03a6e0ee31852fcae65314fe490428192ed435674ee5dceae5be3763` |
+| `v5-fp16` | `52835da0d3c95834ec86808d35d31680c5dd930c1915c9ad74bc6efb9efca5eb` |
+| `v5-disc` | `c463d0f088550739a5851e3f36e841d3004d5f1d2e17d99daa5f0a7fc17c58ce` |
+| `v5-ref-encoder` | `c53e15efa0726497f5c20a0d91e5bf066ef48d6c67976c4159ace5df518aa784` |
+| `v5-ref-encoder-fp16` | `7be85ce8508065d1a5ac97ec5c90782688c7e671e813801626a8e6625c456091` |
 
 </details>
 
@@ -320,13 +285,13 @@ The training command automatically:
 
 Additional options include `--fp16-export`, `--sample-rate 40000` for native 40 kHz fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for Applio experiment directories.
 
-### One-click from-scratch pretraining (v4.2)
+### One-click from-scratch pretraining (V5)
 
-To train `48000_v4_spec` from scratch with no pretrained weights on a single consumer GPU, run the launcher from inside the repo. It installs the environment, downloads the 756 h corpus and precomputed features, picks the batch size for your VRAM, and resumes automatically if interrupted. On a 12 GB card (RTX 4070) the default is 200k steps at batch size 12.
+To train `48000_v5` from scratch with no pretrained weights on a single consumer GPU, run the launcher from inside the repo. It installs the environment, downloads the 756 h corpus and precomputed features, picks the batch size for your VRAM, and resumes automatically if interrupted.
 
 ```bash
-bash scripts/train_v4_2_from_scratch.sh          # Linux
-scripts\train_v4_2_from_scratch.bat              # Windows (double-click works)
+bash scripts/train_v5_from_scratch.sh          # Linux
+scripts\train_v5_from_scratch.bat              # Windows (double-click works)
 ```
 
 The disk requirement is about 210 GiB; pass `--work-dir` to place the data on another drive. The private features dataset needs a Hugging Face read token, set through `HF_TOKEN` or entered at the prompt.
@@ -369,7 +334,7 @@ hsvc convert-sr --input my_voice.pth --output my_voice_32k_fp16.pth --target-sr 
 Batch-export multiple sample rates:
 
 ```bash
-hsvc convert-sr --input v4.1 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
+hsvc convert-sr --input v5 --out-dir ./converted --rates 32000 40000 44100 48000 --fp16
 ```
 
 Inspect a checkpoint:

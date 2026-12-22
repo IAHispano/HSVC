@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hsvc"
-version = "4.1.1"
+version = "5.0.0"
 description = "HSVC — Unified 48 kHz Harmonic-Spectral Voice Suite (Voice-to-Voice, One-Shot Real-Time, and Multilingual HSVC-TTS)"
 readme = "README.md"
 license = "MIT"
@@ -74,7 +74,7 @@ hsvc = "hsvc.cli:main"
 [project.urls]
 Homepage = "https://github.com/IAHispano/HSVC"
 Repository = "https://github.com/IAHispano/HSVC"
-"Pretrained Weights" = "https://huggingface.co/IAHispano/HSVC-Base-48k_v4.1_21M"
+"Pretrained Weights" = "https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M"
 "Standalone Vocoder" = "https://github.com/IAHispano/HSVocoder"
 "VC Benchmark" = "https://github.com/IAHispano/vc-benchmark"
 Applio = "https://github.com/IAHispano/Applio"

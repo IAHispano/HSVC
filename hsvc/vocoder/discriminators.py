@@ -1,4 +1,4 @@
-"""Dual-domain discriminators and SpecAugment-hardened speaker disentanglement critics for HSVC."""
+"""Multi-domain SAN discriminator and SpecAugment-hardened speaker disentanglement critics for HSVC V5."""
 
 import math
 from typing import Optional, Tuple
@@ -28,142 +28,6 @@ class _GradReverse(Function):
 def grad_reverse(x: torch.Tensor, lambd: float = 1.0) -> torch.Tensor:
     """Apply identity forward and negated-scaled backward gradient reversal."""
     return _GradReverse.apply(x, lambd)
-
-
-class CompactPeriodDisc(nn.Module):
-    """
-    Lightweight Multi-Period Discriminator sub-network operating on 2D reshaped waveforms.
-
-    Args:
-        period (int): Prime period used to fold the 1D waveform into 2D periodic columns.
-    """
-
-    def __init__(self, period: int):
-        super().__init__()
-        self.period = period
-        chs = [1, 16, 64, 256, 512, 512]
-        strides = [3, 3, 3, 3, 1]
-        self.convs = nn.ModuleList(
-            [
-                weight_norm(nn.Conv2d(chs[i], chs[i + 1], (5, 1), (strides[i], 1), padding=(2, 0)))
-                for i in range(len(strides))
-            ]
-        )
-        self.post = weight_norm(nn.Conv2d(512, 1, (3, 1), 1, padding=(1, 0)))
-
-    def forward(self, x: torch.Tensor):
-        fmap = []
-        B, C, T = x.shape
-        if T % self.period != 0:
-            x = F.pad(x, (0, self.period - (T % self.period)), mode="reflect")
-        x = x.view(B, C, -1, self.period)
-        for conv in self.convs:
-            x = F.leaky_relu(conv(x), 0.1)
-            fmap.append(x)
-        x = self.post(x)
-        fmap.append(x)
-        return torch.flatten(x, 1, -1), fmap
-
-
-class HannSTFTDisc(nn.Module):
-    """
-    Multi-Resolution STFT Discriminator using a Hann window on linear + log magnitudes.
-
-    Args:
-        n_fft (int): STFT FFT size.
-        hop (int): STFT hop size in samples.
-        win (int): Hann window length in samples.
-    """
-
-    def __init__(self, n_fft: int, hop: int, win: int):
-        super().__init__()
-        self.n_fft = n_fft
-        self.hop = hop
-        self.win = win
-        self.register_buffer("window", torch.hann_window(win), persistent=False)
-        self.convs = nn.ModuleList(
-            [
-                weight_norm(nn.Conv2d(2, 32, (3, 9), stride=(1, 1), padding=(1, 4))),
-                weight_norm(nn.Conv2d(32, 32, (3, 9), stride=(2, 2), padding=(1, 4))),
-                weight_norm(nn.Conv2d(32, 64, (3, 9), stride=(2, 2), padding=(1, 4))),
-                weight_norm(nn.Conv2d(64, 64, (3, 9), stride=(2, 2), padding=(1, 4))),
-                weight_norm(nn.Conv2d(64, 64, (3, 3), stride=(1, 1), padding=(1, 1))),
-            ]
-        )
-        self.post = weight_norm(nn.Conv2d(64, 1, (3, 3), 1, padding=(1, 1)))
-
-    def forward(self, x: torch.Tensor):
-        fmap = []
-        with torch.amp.autocast(device_type=x.device.type, enabled=False):
-            stft = torch.stft(
-                x.float().squeeze(1),
-                self.n_fft,
-                self.hop,
-                self.win,
-                self.window,
-                center=True,
-                return_complex=True,
-            )
-            mag = stft.abs()
-            log_mag = torch.log(mag.clamp_min(1e-5))
-            h = torch.stack([mag, log_mag], dim=1).transpose(2, 3).to(x.dtype)
-        for conv in self.convs:
-            h = F.leaky_relu(conv(h), 0.1)
-            fmap.append(h)
-        h = self.post(h)
-        fmap.append(h)
-        return torch.flatten(h, 1, -1), fmap
-
-
-class DualDomainDiscriminator(nn.Module):
-    """
-    Combined waveform-period (MPD: 2, 3, 5, 7, 11) and 3-scale Hann STFT discriminator.
-
-    Evaluates real and generated 48 kHz audio in both time-periodic and time-frequency
-    domains, returning logits and intermediate feature maps for hinge/LSGAN + FM losses.
-    """
-
-    def __init__(self):
-        super().__init__()
-        self.discs = nn.ModuleList(
-            [CompactPeriodDisc(p) for p in [2, 3, 5, 7, 11]]
-            + [
-                HannSTFTDisc(512, 128, 512),
-                HannSTFTDisc(1024, 256, 1024),
-                HannSTFTDisc(2048, 512, 2048),
-            ]
-        )
-
-    def forward_single(self, x: torch.Tensor, san_training: bool = False, return_fmaps: bool = True):
-        """Run all discriminators on a single waveform tensor without real/fake concatenation."""
-        outs, fmaps_all = [], []
-        for d in self.discs:
-            out, fm = d(x)
-            outs.append(out)
-            if return_fmaps:
-                fmaps_all.append(fm)
-        return outs, fmaps_all
-
-    def forward(self, y: torch.Tensor, y_hat: torch.Tensor):
-        """
-        Discriminate real waveforms ``y`` against generated waveforms ``y_hat``.
-
-        Args:
-            y (torch.Tensor): Real 48 kHz waveforms, shape [B, 1, Samples].
-            y_hat (torch.Tensor): Generated 48 kHz waveforms, shape [B, 1, Samples].
-
-        Returns:
-            Tuple[list, list, list, list]: (real_logits, gen_logits, real_fmaps, gen_fmaps).
-        """
-        y_rs, y_gs, f_rs, f_gs = [], [], [], []
-        for d in self.discs:
-            yr, fr = d(y)
-            yg, fg = d(y_hat)
-            y_rs.append(yr)
-            y_gs.append(yg)
-            f_rs.append(fr)
-            f_gs.append(fg)
-        return y_rs, y_gs, f_rs, f_gs
 
 
 class UtteranceSpeakerAdversary(nn.Module):
@@ -635,8 +499,8 @@ class MultiDomainSANDiscriminator(nn.Module):
     def forward(self, y: torch.Tensor, y_hat: torch.Tensor, san_training: bool = False):
         """Discriminate real ``y`` against generated ``y_hat`` in a single batched pass per head.
 
-        Returns ``(y_rs, y_gs, f_rs, f_gs)`` matching ``DualDomainDiscriminator``'s contract.
-        When ``san_training=True``, each element of ``y_rs``/``y_gs`` is a ``(fun, dir)`` tuple.
+        Returns ``(y_rs, y_gs, f_rs, f_gs)``. When ``san_training=True``, each element of
+        ``y_rs``/``y_gs`` is a ``(fun, dir)`` tuple for SAN direction/function splitting.
         """
         B = y.shape[0]
         joint = torch.cat((y, y_hat), dim=0)

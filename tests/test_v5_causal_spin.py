@@ -1,4 +1,4 @@
-"""Unit and integration tests for HSVC v4.2 (spin-v2 + Causal Spec2D + Fast Pretraining)."""
+"""Unit and integration tests for HSVC V5 (spin-v2 + Causal Spec2D + Fast Pretraining)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from hsvc.vc.pretrain import (
 )
 from hsvc.vc.reextract_embedder import reextract_embedder_features
 from hsvc.vc.streaming import HSVCStreamer
-from hsvc.vocoder.discriminators import DualDomainDiscriminator, MultiDomainSANDiscriminator
+from hsvc.vocoder.discriminators import MultiDomainSANDiscriminator
 from hsvc.vocoder.losses import compute_five_band_log_energy, five_band_log_energy_from_power
 
 
@@ -82,8 +82,8 @@ def test_causal_spec2d_strict_bounded_lookahead():
     assert global_leak > 1e-4, f"Expected non-causal GroupNorm to leak across time, got {global_leak}"
 
 
-def test_v4_2_config_and_export_roundtrip(tmp_path: Path):
-    cfg_path = get_config_path("48000_v4_2_spin")
+def test_v5_config_and_export_roundtrip(tmp_path: Path):
+    cfg_path = get_config_path("48000_v5")
     with open(cfg_path, encoding="utf-8") as f:
         cfg_json = json.load(f)
 
@@ -94,7 +94,7 @@ def test_v4_2_config_and_export_roundtrip(tmp_path: Path):
     assert mcfg.use_spec_res is False
 
     model = HSVCGenerator(mcfg).eval()
-    pkg_path = tmp_path / "hsvc_v4_2_spin.pth"
+    pkg_path = tmp_path / "hsvc_v5.pth"
     model.export_package(str(pkg_path), speaker_map={"spk0": 0})
 
     raw = torch.load(pkg_path, map_location="cpu", weights_only=True)
@@ -112,7 +112,7 @@ def test_discriminator_forward_single_matches_forward():
     y = torch.randn(2, 1, 16384) * 0.1
     y_hat = torch.randn(2, 1, 16384) * 0.1
 
-    for disc in (MultiDomainSANDiscriminator(sample_rate=48000).eval(), DualDomainDiscriminator().eval()):
+    for disc in (MultiDomainSANDiscriminator(sample_rate=48000).eval(),):
         with torch.no_grad():
             y_rs, y_gs, f_rs, f_gs = disc(y, y_hat)
             y_gs_s, f_gs_s = disc.forward_single(y_hat, san_training=False, return_fmaps=True)
@@ -168,7 +168,7 @@ def test_limit_loudness_lookahead_stability_and_silence():
     assert float(np.sqrt(np.mean(out[: int(1.5 * sr)] ** 2))) > float(np.sqrt(np.mean(sig[: int(1.5 * sr)] ** 2)))
 
 
-def test_reextract_and_v4_2_pretrain_smoke(tmp_path: Path):
+def test_reextract_and_v5_pretrain_smoke(tmp_path: Path):
     """End-to-end CPU smoke test: reextract_embedder -> pretrain 0->2 -> resume 2->4."""
     sr = 48000
     n_frames = 90
@@ -232,13 +232,13 @@ def test_reextract_and_v4_2_pretrain_smoke(tmp_path: Path):
         assert str(d["embedder"].item()) == "spin-v2"
         assert float(d["f0_100hz"][0]) == pytest.approx(160.0)
 
-    # Run 0 -> 2 and resume 2 -> 4 with 48000_v4_2_spin on CPU (tiny batch, anchor disabled for fast CPU test)
+    # Run 0 -> 2 and resume 2 -> 4 with 48000_v5 on CPU (tiny batch, anchor disabled for fast CPU test)
     base_argv = [
         "--manifest", str(manifest_path),
         "--feat-dir", str(feat_dir),
         "--out-dir", str(out_dir),
-        "--export-prefix", "v4_2_smoke",
-        "--config", "48000_v4_2_spin",
+        "--export-prefix", "v5_smoke",
+        "--config", "48000_v5",
         "--embedder", "spin-v2",
         "--batch-size", "2",
         "--num-workers", "0",
@@ -255,7 +255,7 @@ def test_reextract_and_v4_2_pretrain_smoke(tmp_path: Path):
         pretrain_main([*base_argv, "--steps", "2"])
         pretrain_main([*base_argv, "--steps", "4", "--resume"])
 
-    exported = out_dir / "v4_2_smoke.pth"
+    exported = out_dir / "v5_smoke.pth"
     assert exported.is_file()
     raw = torch.load(exported, map_location="cpu", weights_only=True)
     assert raw["embedder_model"] == "spin-v2"

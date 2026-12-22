@@ -205,7 +205,7 @@ def extract_features(
     feat_dir: str,
     sample_rate: int = 48000,
     device: Optional[str] = None,
-    embedder: str = "contentvec",
+    embedder: str = "spin-v2",
     rmvpe_path: Optional[str] = None,
     reuse_feat_dir: str = "",
     readers: int = 6,
@@ -369,7 +369,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--max-sec", type=float, default=30.0)
     parser.add_argument("--holdout-speakers", type=str, default="", help="Comma-separated speaker folder names to exclude from train.")
     parser.add_argument("--device", type=str, default=None)
-    parser.add_argument("--embedder", type=str, default="contentvec")
+    parser.add_argument("--embedder", type=str, default="spin-v2")
     parser.add_argument("--rmvpe-path", type=str, default=None)
     parser.add_argument("--readers", type=int, default=6)
     parser.add_argument("--writers", type=int, default=4)

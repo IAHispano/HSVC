@@ -49,14 +49,8 @@ except ImportError:  # pragma: no cover
             pass
 
 from hsvc.audio import compute_energy_100hz_torch
-from hsvc.vocoder.aperiodicity import compute_aperiodicity_tension_100hz
-from hsvc.vocoder.glottal_losses import (
-    GlottalCycleEnvelopeLoss,
-    HarmonicPeakValleyLoss,
-    PhaseAlignedSpectralLoss,
-)
+from hsvc.vocoder.glottal_losses import HarmonicPeakValleyLoss
 from hsvc.vocoder.discriminators import (
-    DualDomainDiscriminator,
     HardenedSpectralSpeakerCritic,
     MultiDomainSANDiscriminator,
     UtteranceSpeakerAdversary,
@@ -69,9 +63,6 @@ from hsvc.vocoder.losses import (
     bigvsan_generator_loss,
     compute_10ms_log_rms,
     compute_band_log_energy,
-    discriminator_loss,
-    feature_loss,
-    generator_loss,
     relative_feature_loss,
 )
 from hsvc.vc.model import HSVCConfig, HSVCGenerator
@@ -510,9 +501,9 @@ def train_hsvc(
     exp_dir: str = "",
     manifest_path: str = "",
     feat_dir: str = "",
-    config_path: str = "48000_v4_spec",
-    base_package: str = "v4.1",
-    base_discriminator: str = "v4.1-disc",
+    config_path: str = "48000_v5",
+    base_package: str = "v5",
+    base_discriminator: str = "v5-disc",
     epochs: int = 0,
     steps: int = 800,
     save_every_epoch: int = 10,
@@ -746,25 +737,11 @@ def train_hsvc(
         else:
             raise ValueError("Provide one of: data_dir, (manifest_path + feat_dir), or exp_dir.")
 
-        upgraded_v4_keys = set()
         if finetune_mode:
-            want_v4 = bool(cfg_json["model"].get("use_v4_vocoder", False))
             base_pkg_meta = torch.load(resolved_base, map_location="cpu", weights_only=True)
-            base_is_v4 = bool(base_pkg_meta.get("config", {}).get("use_v4_vocoder", False))
-            base_embedder = str(base_pkg_meta.get("embedder_model") or "contentvec").strip().lower()
+            base_embedder = str(base_pkg_meta.get("embedder_model") or "spin-v2").strip().lower()
             del base_pkg_meta
-            if want_v4 and not base_is_v4:
-                net_g, spk_map, new_keys = HSVCGenerator.upgrade_from_package(
-                    resolved_base, v4_overrides=cfg_json["model"], device=resolved_dev
-                )
-                upgraded_v4_keys = set(new_keys)
-                print(
-                    f"[HSVC-v4] Upgraded pretrained v3 -> HSVC-v4 Natural Vocoder "
-                    f"({len(upgraded_v4_keys)} new zero-init v4 tensors): {resolved_base}",
-                    flush=True,
-                )
-            else:
-                net_g, spk_map = HSVCGenerator.from_package(resolved_base, device=resolved_dev)
+            net_g, spk_map = HSVCGenerator.from_package(resolved_base, device=resolved_dev)
             if sr_int and sr_int != net_g.config.sample_rate:
                 net_g.adapt_sample_rate(sr_int)
                 print(
@@ -778,7 +755,7 @@ def train_hsvc(
             with torch.no_grad():
                 net_g.timbre_bank.global_emb.weight[0] = net_g.timbre_bank.global_emb.weight[:n_trained].mean(dim=0)
                 net_g.timbre_bank.proto_values.weight[0] = net_g.timbre_bank.proto_values.weight[:n_trained].mean(dim=0)
-            cur_embedder = str(embedder or "contentvec").strip().lower()
+            cur_embedder = str(embedder or "spin-v2").strip().lower()
             ft_content_lr = float(tcfg.get("finetune_content_lr", 0.0))
             if cur_embedder == base_embedder and ft_content_lr <= 0.0:
                 for mod in (net_g.content_norm, net_g.content_down):
@@ -801,21 +778,17 @@ def train_hsvc(
             print(
                 f"[HSVC] Pretraining from scratch ({resolved_cfg}, sr={mcfg.sample_rate} Hz, "
                 f"speakers={len(speaker_map)}, swap={'on' if use_swap else 'off'}, "
-                f"use_v4={mcfg.use_v4_vocoder}, use_spec_res={mcfg.use_spec_res})",
+                f"use_spec_res={mcfg.use_spec_res})",
                 flush=True,
             )
 
-        if cfg_json["model"].get("use_soft_limiter", False):
+        if cfg_json["model"].get("use_soft_limiter", True):
             net_g.config.use_soft_limiter = True
         ema_g = copy.deepcopy(net_g).eval()
         for p in ema_g.parameters():
             p.requires_grad_(False)
 
-        use_v4_disc = bool(tcfg.get("use_v4_disc", mcfg.use_v4_vocoder))
-        if use_v4_disc:
-            net_d = MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(resolved_dev)
-        else:
-            net_d = DualDomainDiscriminator().to(resolved_dev)
+        net_d = MultiDomainSANDiscriminator(sample_rate=mcfg.sample_rate).to(resolved_dev)
         disc_loaded = False
         if resolved_disc:
             d_ck = torch.load(resolved_disc, map_location="cpu", weights_only=False)
@@ -832,22 +805,9 @@ def train_hsvc(
                 )
 
         criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(resolved_dev)
-        env_loss_weight = float(tcfg.get("subband_env_weight", 1.0 if mcfg.use_v4_vocoder else 0.0))
+        env_loss_weight = float(tcfg.get("subband_env_weight", 1.0))
         env_criterion = SubbandEnvelopeLoss(sample_rate=mcfg.sample_rate).to(resolved_dev) if env_loss_weight > 0.0 else None
-        phase_spec_weight = float(tcfg.get("phase_aligned_spec_weight", 200.0)) if mcfg.use_v4_vocoder else 0.0
-        cycle_env_weight = float(tcfg.get("glottal_cycle_env_weight", 30.0)) if mcfg.use_v4_vocoder else 0.0
-        harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 10.0 if mcfg.use_v4_vocoder else 0.0))
-        phase_max_hz = float(tcfg.get("phase_aligned_max_hz", 6000.0))
-        phase_spec_crit = (
-            PhaseAlignedSpectralLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in, max_hz=phase_max_hz).to(resolved_dev)
-            if phase_spec_weight > 0.0
-            else None
-        )
-        cycle_env_crit = (
-            GlottalCycleEnvelopeLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(resolved_dev)
-            if cycle_env_weight > 0.0
-            else None
-        )
+        harm_valley_weight = float(tcfg.get("harmonic_peak_valley_weight", 5.0))
         harm_valley_crit = (
             HarmonicPeakValleyLoss(sample_rate=mcfg.sample_rate, hop_length=mcfg.hop_in).to(resolved_dev)
             if harm_valley_weight > 0.0
@@ -916,9 +876,6 @@ def train_hsvc(
         elif not finetune_mode:
             backbone_named_params = []
             backbone_init = None
-            v4_vocoder_named_params = []
-            v4_vocoder_init = None
-            v4_vocoder_l2_scale = 5.0
             optim_g = torch.optim.AdamW(
                 net_g.parameters(),
                 lr=tcfg["learning_rate"],
@@ -927,36 +884,6 @@ def train_hsvc(
                 fused=use_fused,
             )
         else:
-            v4_new_params = [
-                p for n, p in net_g.named_parameters() if p.requires_grad and n in upgraded_v4_keys
-            ]
-            freeze_v4_res = bool(
-                mcfg.use_v4_vocoder
-                and not upgraded_v4_keys
-                and tcfg.get("finetune_freeze_v4_residual", True)
-            )
-            if freeze_v4_res:
-                frozen_n = 0
-                for n, p in net_g.named_parameters():
-                    if n.startswith("fir_vocoder.res_"):
-                        p.requires_grad_(False)
-                        frozen_n += p.numel()
-                if frozen_n > 0:
-                    print(
-                        f"[HSVC-v4] Froze Gabor residual bank during fine-tuning ({frozen_n:,} params) "
-                        "to preserve out-of-range high-F0 harmonic cleanliness.",
-                        flush=True,
-                    )
-            v4_vocoder_named_params = (
-                [
-                    (n, p)
-                    for n, p in net_g.named_parameters()
-                    if p.requires_grad and n.startswith("fir_vocoder.") and n not in upgraded_v4_keys
-                ]
-                if (mcfg.use_v4_vocoder and not upgraded_v4_keys)
-                else []
-            )
-            v4_vocoder_names = {n for n, _ in v4_vocoder_named_params}
             _dec_prefixes = (
                 "dec_1d_blocks.",
                 "latent_to_2d.",
@@ -969,10 +896,7 @@ def train_hsvc(
                 [
                     (n, p)
                     for n, p in net_g.named_parameters()
-                    if p.requires_grad
-                    and n.startswith(_dec_prefixes)
-                    and n not in upgraded_v4_keys
-                    and n not in v4_vocoder_names
+                    if p.requires_grad and n.startswith(_dec_prefixes)
                 ]
                 if "finetune_decoder_lr" in tcfg
                 else []
@@ -993,8 +917,6 @@ def train_hsvc(
                 for n, p in net_g.named_parameters()
                 if p.requires_grad
                 and not n.startswith("timbre_bank.")
-                and n not in upgraded_v4_keys
-                and n not in v4_vocoder_names
                 and n not in decoder_names
                 and n not in content_names
             ]
@@ -1003,8 +925,6 @@ def train_hsvc(
             content_l2_weight = float(tcfg.get("finetune_content_l2_sp_weight", 2e-4))
             decoder_init = {n: p.detach().clone() for n, p in decoder_named_params}
             decoder_l2_scale = float(tcfg.get("finetune_decoder_l2_sp_scale", 0.0))
-            v4_vocoder_init = {n: p.detach().clone() for n, p in v4_vocoder_named_params}
-            v4_vocoder_l2_scale = float(tcfg.get("finetune_v4_vocoder_l2_sp_scale", 5.0))
             param_groups = [
                 {"params": net_g.timbre_bank.parameters(), "lr": tcfg["finetune_timbre_lr"]},
                 {
@@ -1040,22 +960,6 @@ def train_hsvc(
                         f"hf_db drop p={net_g._ft_hf_drop_prob:.2f}).",
                         flush=True,
                     )
-            if v4_vocoder_named_params:
-                v4_voc_lr = float(tcfg.get("finetune_v4_vocoder_lr", 1.2e-5))
-                param_groups.append({"params": [p for _, p in v4_vocoder_named_params], "lr": v4_voc_lr})
-                print(
-                    f"[HSVC-v4] Anchored fir_vocoder fine-tuning ({sum(p.numel() for _, p in v4_vocoder_named_params):,} params) "
-                    f"at lr={v4_voc_lr:.1e}, l2_sp_scale={v4_vocoder_l2_scale:.1f}x",
-                    flush=True,
-                )
-            if v4_new_params:
-                v4_head_lr = float(tcfg.get("finetune_v4_head_lr", 1.5e-4))
-                param_groups.append({"params": v4_new_params, "lr": v4_head_lr})
-                print(
-                    f"[HSVC-v4] Unanchored v4 vocoder heads ({sum(p.numel() for p in v4_new_params):,} params) "
-                    f"at lr={v4_head_lr:.1e}",
-                    flush=True,
-                )
             optim_g = torch.optim.AdamW(
                 param_groups,
                 betas=tuple(tcfg["betas"]),
@@ -1071,8 +975,6 @@ def train_hsvc(
             decoder_named_params = []
             decoder_init = None
             decoder_l2_scale = 0.0
-            v4_vocoder_named_params = []
-            v4_vocoder_init = None
         elif not finetune_mode:
             content_named_params = []
             content_init = None
@@ -1136,7 +1038,7 @@ def train_hsvc(
         if finetune_mode and disc_loaded:
             adv_warmup = 0
         elif finetune_mode:
-            adv_warmup = 150 if use_v4_disc else 50
+            adv_warmup = 150
         else:
             adv_warmup = tcfg["adv_warmup_steps"]
         dataset_length_str = _format_duration(getattr(ds, "total_duration_s", 0.0))
@@ -1259,41 +1161,17 @@ def train_hsvc(
                     else:
                         content_g = content
 
-                    if mcfg.use_v4_vocoder:
-                        aper_t, tens_t = compute_aperiodicity_tension_100hz(
-                            wave[:, 0], mcfg.sample_rate, f0, f0.shape[1]
-                        )
-                    else:
-                        aper_t = tens_t = None
-
-                    v4_aux = None
                     with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                        if mcfg.use_v4_vocoder:
-                            y_hat, z_content, _, v4_aux = net_g(
-                                content_g,
-                                f0,
-                                vuv_conf,
-                                energy_db,
-                                hf_energy_db,
-                                sid,
-                                aperiodicity=aper_t,
-                                tension=tens_t,
-                                target_wave=wave,
-                                return_v4_aux=True,
-                                return_bottleneck=True,
-                                reduce_artifacts=False,
-                            )
-                        else:
-                            y_hat, z_content, _ = net_g(
-                                content_g,
-                                f0,
-                                vuv_conf,
-                                energy_db,
-                                hf_energy_db,
-                                sid,
-                                return_bottleneck=True,
-                                reduce_artifacts=False,
-                            )
+                        y_hat, z_content, _ = net_g(
+                            content_g,
+                            f0,
+                            vuv_conf,
+                            energy_db,
+                            hf_energy_db,
+                            sid,
+                            return_bottleneck=True,
+                            reduce_artifacts=False,
+                        )
 
                     total_s = wave.shape[-1]
                     d_start = int(np.random.randint(0, total_s - disc_samples + 1)) if total_s > disc_samples else 0
@@ -1307,26 +1185,20 @@ def train_hsvc(
                     grad_norm_d = None
                     if step >= adv_warmup:
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
-                            if use_v4_disc:
-                                y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach(), san_training=True)
-                                loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
-                            else:
-                                y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach())
-                                loss_d, _, _ = discriminator_loss(y_d_r, y_d_g)
+                            y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach(), san_training=True)
+                            loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
                         loss_d_val = float(loss_d.item())
-                        if use_v4_disc or (not finetune_mode) or (loss_d_val >= 0.35):
-                            optim_d.zero_grad(set_to_none=True)
-                            if use_scaler:
-                                scaler.scale(loss_d).backward()
-                                scaler.unscale_(optim_d)
-                                grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
-                                scaler.step(optim_d)
-                            else:
-                                loss_d.backward()
-                                grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
-                                optim_d.step()
-                            if use_v4_disc:
-                                net_d.normalize_san_weights()
+                        optim_d.zero_grad(set_to_none=True)
+                        if use_scaler:
+                            scaler.scale(loss_d).backward()
+                            scaler.unscale_(optim_d)
+                            grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
+                            scaler.step(optim_d)
+                        else:
+                            loss_d.backward()
+                            grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
+                            optim_d.step()
+                        net_d.normalize_san_weights()
 
                     losses = criterion(wave, y_hat, energy_db=energy_db)
                     loss_g1 = (
@@ -1341,15 +1213,6 @@ def train_hsvc(
                         loss_env = env_criterion(y_hat, wave)
                         losses["envelope"] = loss_env
                         loss_g1 = loss_g1 + env_loss_weight * loss_env
-                    if v4_aux is not None:
-                        if phase_spec_crit is not None and phase_spec_weight > 0.0:
-                            loss_ps = phase_spec_crit(v4_aux["wav_harm"], wave, f0)
-                            losses["phase_spec"] = loss_ps
-                            loss_g1 = loss_g1 + phase_spec_weight * loss_ps
-                        if cycle_env_crit is not None and cycle_env_weight > 0.0:
-                            loss_ce = cycle_env_crit(y_hat, wave, v4_aux["aligned_turns"], f0)
-                            losses["cycle_env"] = loss_ce
-                            loss_g1 = loss_g1 + cycle_env_weight * loss_ce
                     if harm_valley_crit is not None and harm_valley_weight > 0.0:
                         loss_hv = harm_valley_crit(y_hat, wave, f0)
                         losses["harm_valley"] = loss_hv
@@ -1362,10 +1225,6 @@ def train_hsvc(
                             if decoder_init is not None and decoder_named_params and decoder_l2_scale > 0.0:
                                 l2_sp = l2_sp + decoder_l2_scale * sum(
                                     (p - decoder_init[n]).pow(2).sum() for n, p in decoder_named_params
-                                )
-                            if v4_vocoder_init is not None and v4_vocoder_named_params:
-                                l2_sp = l2_sp + v4_vocoder_l2_scale * sum(
-                                    (p - v4_vocoder_init[n]).pow(2).sum() for n, p in v4_vocoder_named_params
                                 )
                             loss_g1 = loss_g1 + l2_sp_weight * l2_sp
                         if content_init is not None and content_named_params and content_l2_weight > 0.0:
@@ -1396,18 +1255,11 @@ def train_hsvc(
                             with torch.no_grad():
                                 _, fmap_r = net_d.forward_single(wave_d, san_training=False, return_fmaps=True)
                             y_d_g, fmap_g = net_d.forward_single(yhat_d, san_training=False, return_fmaps=True)
-                        if use_v4_disc:
-                            l_gen = bigvsan_generator_loss(y_d_g)[0]
-                            l_fm = relative_feature_loss(fmap_r, fmap_g)
-                            adv_gen_val = float(l_gen.item())
-                            feat_match_val = float(l_fm.item())
-                            loss_g1 = loss_g1 + adv_weight * (4.0 * l_gen + 3.0 * l_fm)
-                        else:
-                            l_gen = generator_loss(y_d_g)[0]
-                            l_fm = feature_loss(fmap_r, fmap_g)
-                            adv_gen_val = float(l_gen.item())
-                            feat_match_val = float(l_fm.item())
-                            loss_g1 = loss_g1 + adv_weight * (l_gen + 1.5 * l_fm)
+                        l_gen = bigvsan_generator_loss(y_d_g)[0]
+                        l_fm = relative_feature_loss(fmap_r, fmap_g)
+                        adv_gen_val = float(l_gen.item())
+                        feat_match_val = float(l_fm.item())
+                        loss_g1 = loss_g1 + adv_weight * (4.0 * l_gen + 3.0 * l_fm)
                         net_d.requires_grad_(True)
 
                     optim_g.zero_grad(set_to_none=True)
@@ -1433,8 +1285,6 @@ def train_hsvc(
                                 energy_db,
                                 hf_energy_db,
                                 tgt_sid,
-                                aperiodicity=aper_t,
-                                tension=tens_t,
                                 reduce_artifacts=False,
                             )
                         sc_logits_s, sc_emb_s = spk_critic(y_swap, active_mask, apply_specaug=True)
@@ -1482,11 +1332,7 @@ def train_hsvc(
                                 san_training=False,
                                 return_fmaps=False,
                             )
-                        loss_swap_adv = (
-                            4.0 * bigvsan_generator_loss(y_d_s)[0]
-                            if use_v4_disc
-                            else generator_loss(y_d_s)[0]
-                        )
+                        loss_swap_adv = 4.0 * bigvsan_generator_loss(y_d_s)[0]
                         net_d.requires_grad_(True)
                         swap_ramp = min(1.0, (step - tcfg["swap_start_steps"]) / 3000.0)
                         swap_loss = (
@@ -1655,9 +1501,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--manifest", default="")
     p.add_argument("--feat-dir", default="")
     p.add_argument("--output-dir", default="")
-    p.add_argument("--config", default="48000_v4_spec", help="Bundled config name (48000_v4_spec, 48000_v4, 48000_base, 48000) or JSON path")
-    p.add_argument("--base-package", default="v4.1", help="Pretrained variant ('v4.1', 'v3', 'v2') or local .pth path ('' with --from-scratch)")
-    p.add_argument("--base-discriminator", default="v4.1-disc", help="Pretrained discriminator ('v4.1-disc', 'v3-disc', 'v2-disc') or local _d.pth path")
+    p.add_argument("--config", default="48000_v5", help="Bundled config name (48000_v5) or JSON path")
+    p.add_argument("--base-package", default="v5", help="Pretrained variant ('v5', 'v5-fp16') or local .pth path ('' with --from-scratch)")
+    p.add_argument("--base-discriminator", default="v5-disc", help="Pretrained discriminator ('v5-disc') or local _d.pth path")
     p.add_argument("--from-scratch", action="store_true", help="Train from scratch instead of fine-tuning from pretrained base")
     p.add_argument("--epochs", type=int, default=0)
     p.add_argument("--steps", type=int, default=800)

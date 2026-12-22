@@ -41,7 +41,7 @@ def paired_tts_decoder(metadata, hsvc_checkpoint=None):
             return trained
         if metadata.get("hsvc_sha256"):
             raise ValueError("This TTS package uses a local HSVC checkpoint. Pass its path as hsvc_checkpoint.")
-        return "v2"
+        return "v5"
     if trained and is_pretrained_variant(str(hsvc_checkpoint)):
         trained_family = _variant(trained).removesuffix("-fp16")
         requested_family = _variant(hsvc_checkpoint).removesuffix("-fp16")
@@ -51,16 +51,16 @@ def paired_tts_decoder(metadata, hsvc_checkpoint=None):
 
 
 @lru_cache(maxsize=1)
-def _v3_catalog():
-    path = Path(__file__).resolve().parents[1] / "configs" / "hsvc_v3_voices.json"
+def _v5_catalog():
+    path = Path(__file__).resolve().parents[1] / "configs" / "hsvc_v5_voices.json"
     catalog = json.loads(path.read_text(encoding="utf-8"))
-    if catalog["checkpoint_sha256"] != PRETRAINED_MODELS["v3"][2]:
-        raise RuntimeError("The V3 voice catalog does not match the paired checkpoint.")
+    if catalog["checkpoint_sha256"] != PRETRAINED_MODELS["v5"][2]:
+        raise RuntimeError("The V5 voice catalog does not match the paired checkpoint.")
     return catalog
 
 
-def _uses_builtin_v3(decoder):
-    return _variant(decoder) in ("v3", "v3-fp16") and not Path(decoder).is_file()
+def _uses_builtin_v5(decoder):
+    return _variant(decoder) in ("v5", "v5-fp16") and not Path(decoder).is_file()
 
 
 def _mapped_speaker_id(speaker, speaker_map, num_speakers):
@@ -78,8 +78,8 @@ def default_tts_speaker(metadata, lang, decoder, speaker_map, num_speakers):
     speaker = preset.get("speaker")
     if _mapped_speaker_id(speaker, speaker_map, num_speakers) is not None:
         return speaker
-    if _uses_builtin_v3(decoder):
-        speaker = _v3_catalog()["default_speakers"].get(lang)
+    if _uses_builtin_v5(decoder):
+        speaker = _v5_catalog()["default_speakers"].get(lang)
         if speaker in speaker_map:
             return speaker
     return min(speaker_map.values(), default=0)
@@ -111,8 +111,8 @@ def _tts_metadata(path):
 
 
 def _decoder_voices(decoder, cache_dir):
-    if _uses_builtin_v3(decoder):
-        speakers = [dict(voice, languages=list(voice["languages"])) for voice in _v3_catalog()["speakers"]]
+    if _uses_builtin_v5(decoder):
+        speakers = [dict(voice, languages=list(voice["languages"])) for voice in _v5_catalog()["speakers"]]
         return speakers, max(voice["id"] for voice in speakers) + 1
     from hsvc.vc.model import is_hsvc_checkpoint
 
@@ -135,7 +135,7 @@ def _decoder_voices(decoder, cache_dir):
 def get_tts_options(tts_model=None, hsvc_checkpoint=None, cache_dir=None):
     """Read advertised languages, default speakers and named decoder voices.
 
-    Discovery for the official V3 base uses bundled metadata and works before
+    Discovery for the official V5 base uses bundled metadata and works before
     the checkpoint is downloaded.
     """
     if tts_model:
@@ -143,8 +143,8 @@ def get_tts_options(tts_model=None, hsvc_checkpoint=None, cache_dir=None):
         metadata, languages = _tts_metadata(path)
     else:
         path = default_tts_model_path(cache_dir)
-        metadata = {"hsvc_variant": "v3"}
-        languages = [lang for lang in SUPPORTED_LANGUAGES if lang in _v3_catalog()["default_speakers"]]
+        metadata = {"hsvc_variant": "v5"}
+        languages = [lang for lang in SUPPORTED_LANGUAGES if lang in _v5_catalog()["default_speakers"]]
     decoder = paired_tts_decoder(metadata, hsvc_checkpoint)
     speakers, count = _decoder_voices(decoder, cache_dir)
     speaker_map = {voice["name"]: voice["id"] for voice in speakers}
@@ -162,7 +162,7 @@ def get_tts_options(tts_model=None, hsvc_checkpoint=None, cache_dir=None):
 
 
 def builtin_voice_pitch(decoder):
-    """Return the pitch priors of the bundled V3 speaker IDs."""
-    if not _uses_builtin_v3(decoder):
+    """Return the pitch priors of the bundled V5 speaker IDs."""
+    if not _uses_builtin_v5(decoder):
         return {}
-    return {entry["id"]: entry["pitch_hz"] for entry in _v3_catalog()["speakers"] if "pitch_hz" in entry}
+    return {entry["id"]: entry["pitch_hz"] for entry in _v5_catalog()["speakers"] if "pitch_hz" in entry}

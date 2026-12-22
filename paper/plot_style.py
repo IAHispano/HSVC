@@ -254,14 +254,3 @@ def add_panel_cards(
             zorder=-19, clip_on=False,
         )
         fig.patches.append(card)
-
-        # Crisp top semantic accent hairline inside card
-        accent = accents[idx] if accents and idx < len(accents) else C_NAVY
-        bar = mpatches.FancyBboxPatch(
-            (x0 + 0.012, y1 - 0.0068), max(0.01, w - 0.024), 0.0060,
-            boxstyle="round,pad=0.0,rounding_size=0.0025",
-            transform=fig.transFigure,
-            facecolor=accent, edgecolor="none", alpha=0.88,
-            zorder=-18, clip_on=False,
-        )
-        fig.patches.append(bar)

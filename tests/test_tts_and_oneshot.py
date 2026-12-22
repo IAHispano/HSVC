@@ -68,7 +68,7 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
             ):
                 options = get_tts_options(cache_dir=directory)
                 self.assertIsNone(options["tts_model"])
-                self.assertEqual(options["hsvc_decoder"], "v3")
+                self.assertEqual(options["hsvc_decoder"], "v5")
                 self.assertEqual(set(options["languages"]), {"ar", "en", "es", "hi", "pt", "ru", "ta", "tr", "vi"})
                 self.assertGreater(len(options["speakers"]), 500)
 
@@ -77,7 +77,7 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
             torch.save({
                 "architecture": "hsvc_tts",
                 "metadata": {
-                    "hsvc_variant": "v3",
+                    "hsvc_variant": "v5",
                     "languages": ["en", "es"],
                     "speaker_presets": {"en": {"speaker": "hifi_6097"}},
                 },
@@ -246,7 +246,7 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         generator = HSVCGenerator(HSVCConfig())
         with tempfile.TemporaryDirectory() as temp_dir:
             package = Path(temp_dir) / "tts.pth"
-            for metadata, variant in ((None, "v2"), ({"hsvc_variant": "v3", "phonemizer_active": False}, "v3")):
+            for metadata, variant in ((None, "v5"), ({"hsvc_variant": "v5", "phonemizer_active": False}, "v5")):
                 with self.subTest(variant=variant):
                     tts.export_package(package, metadata=metadata)
                     with (
@@ -261,7 +261,7 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
     def test_tts_preview_selects_language_voice_and_rejects_mismatches(self) -> None:
         tts = HSTTS(load_tts_config("small")).eval()
         tts.package_metadata = {
-            "hsvc_variant": "v3",
+            "hsvc_variant": "v5",
             "languages": ["en", "es"],
             "speaker_presets": {"es": {"speaker": "spanish", "target_f0_hz": 195}},
         }
@@ -270,13 +270,13 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
             patch("hsvc.tts.pipeline.resolve_model_path", return_value="hs.pth") as resolve,
             patch("hsvc.tts.pipeline.HSVCGenerator.from_package", return_value=(generator, {"spanish": 1})),
         ):
-            with self.assertRaisesRegex(ValueError, "expects HSVC v3"):
-                HSTTSPipeline(tts, hsvc_checkpoint="v2", device="cpu")
+            with self.assertRaisesRegex(ValueError, "expects HSVC v5"):
+                HSTTSPipeline(tts, hsvc_checkpoint="v5-disc", device="cpu")
             resolve.assert_not_called()
-            pipe = HSTTSPipeline(tts, hsvc_checkpoint="v3-fp16", device="cpu", use_phonemizer=False)
+            pipe = HSTTSPipeline(tts, hsvc_checkpoint="v5-fp16", device="cpu", use_phonemizer=False)
         tts.package_metadata["phonemizer_active"] = True
         with self.assertRaisesRegex(ValueError, "expects eSpeak IPA"):
-            HSTTSPipeline(tts, hsvc_checkpoint="v3", device="cpu", use_phonemizer=False)
+            HSTTSPipeline(tts, hsvc_checkpoint="v5", device="cpu", use_phonemizer=False)
         with self.assertRaisesRegex(ValueError, "supports en, es"):
             pipe.synthesize("Bonjour", lang="fr")
         with self.assertRaisesRegex(ValueError, "outside"):
@@ -340,13 +340,13 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertIs(hsvc.losses.HSVCLoss, hsvc.vocoder.HSVCLoss)
         self.assertIs(hsvc.HSTTS, hsvc.tts.HSTTS)
 
-    def test_hstts_end_to_end_with_local_v3_checkpoint(self) -> None:
-        v3_ckpt = Path("/home/pascal/Applio/logs/pretrain_v3/hsvc_base_48k_v3/hsvc_base_48k_v3_280k.pth")
-        if not v3_ckpt.is_file():
-            self.skipTest("Local HSVC v3 checkpoint not present")
+    def test_hstts_end_to_end_with_local_v5_checkpoint(self) -> None:
+        v5_ckpt = Path("/home/pascal/.cache/Applio/hsvc_v5_release_stage/HSVC-Base-48k_v5_21M/HSVC-Base-48k_v5_21M.pth")
+        if not v5_ckpt.is_file():
+            self.skipTest("Local HSVC V5 checkpoint not present")
 
         tts = HSTTS(load_tts_config("small")).eval()
-        pipe = HSTTSPipeline(tts, hsvc_checkpoint=v3_ckpt, device="cpu", use_phonemizer=False)
+        pipe = HSTTSPipeline(tts, hsvc_checkpoint=v5_ckpt, device="cpu", use_phonemizer=False)
         wav, sr, meta = pipe.synthesize(
             "Testing unified HSVC and HSTTS synthesis at forty eight kilohertz.",
             lang="en",

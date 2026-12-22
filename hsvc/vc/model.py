@@ -10,7 +10,6 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from hsvc.audio import mel_frequencies
-from hsvc.vocoder.linear_fir import LinearFIRVocoder
 from hsvc.vocoder.source import BandlimitedSourceGenerator
 from hsvc.vocoder.spectral import (
     FreqCoordSpectralBlock,
@@ -88,20 +87,9 @@ class HSVCConfig:
     silence_slope_db: float = 3.0
     nyquist_ratio: float = 0.99
     use_spec_res: bool = False
-    use_soft_limiter: bool = False
-    spec_2d_causal_norm: bool = False
-    embedder_model: str = "contentvec"
-    # HSVC-v4 Linear Block-FIR Vocoder extensions (disabled by default for v1-v3 compatibility)
-    use_v4_vocoder: bool = False
-    v4_silence_zero_db: float = -82.0
-    v4_control_dim: int = 256
-    v4_control_blocks: int = 4
-    v4_noise_band_min_hz: float = 200.0
-    v4_noise_taps: int = 280
-    v4_scatter_init_logit: float = 2.4
-    v4_residual_dim: int = 320
-    v4_residual_blocks: int = 5
-    v4_residual_ceiling: float = 0.75
+    use_soft_limiter: bool = True
+    spec_2d_causal_norm: bool = True
+    embedder_model: str = "spin-v2"
 
     @staticmethod
     def stft_params_for_sr(target_sr: int, ref_sr: int = 48000) -> dict:
@@ -190,28 +178,7 @@ class HSVCGenerator(nn.Module):
             ]
         )
 
-        if c.use_v4_vocoder:
-            self.v4_prosody_proj = nn.Linear(2, c.hidden_dim)
-            nn.init.zeros_(self.v4_prosody_proj.weight)
-            nn.init.zeros_(self.v4_prosody_proj.bias)
-            self.fir_vocoder = LinearFIRVocoder(
-                hidden_dim=c.hidden_dim,
-                spk_dim=c.spk_dim,
-                sample_rate=c.sample_rate,
-                hop_in=c.hop_in,
-                control_dim=c.v4_control_dim,
-                control_blocks=c.v4_control_blocks,
-                noise_band_min_hz=c.v4_noise_band_min_hz,
-                noise_taps=c.v4_noise_taps,
-                scatter_init_logit=c.v4_scatter_init_logit,
-                residual_dim=c.v4_residual_dim,
-                residual_blocks=c.v4_residual_blocks,
-                residual_ceiling=c.v4_residual_ceiling,
-                ref_sample_rate=c.ref_sample_rate,
-            )
-            return
-
-        # 5. 200 Hz sub-frame refinement (5 ms hop, 1-frame = 5 ms lookahead) — legacy v1-v3 path
+        # 5. 200 Hz sub-frame refinement (5 ms hop, 1-frame = 5 ms lookahead)
         dec_cfg = [(1, 1), (2, 0), (1, 0), (2, 0)][: c.n_dec_1d_layers]
         self.dec_1d_blocks = nn.ModuleList(
             [
@@ -417,10 +384,6 @@ class HSVCGenerator(nn.Module):
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         source_f0_sr: Optional[torch.Tensor] = None,
         source_noise: Optional[torch.Tensor] = None,
-        aperiodicity: Optional[torch.Tensor] = None,
-        tension: Optional[torch.Tensor] = None,
-        target_wave: Optional[torch.Tensor] = None,
-        return_v4_aux: bool = False,
         *,
         reduce_artifacts: Optional[bool] = None,
     ):
@@ -431,20 +394,9 @@ class HSVCGenerator(nn.Module):
         B, T, _ = z_content.shape
         samples = T * c.hop_in
 
-        # Fuse content, prosody, optional v4 aperiodicity/tension, and speaker timbre prototypes
+        # Fuse content, prosody, and speaker timbre prototypes
         prosody, g_sil = self.build_prosody_features(f0_100hz, vuv_conf, energy_db, hf_energy_db)
         proj_in = self.content_up(z_content) + self.prosody_proj(prosody)
-        if c.use_v4_vocoder:
-            if aperiodicity is None:
-                aper_t = torch.zeros_like(f0_100hz)
-            else:
-                aper_t = aperiodicity.to(device=z_content.device, dtype=z_content.dtype)
-            if tension is None:
-                tens_t = torch.zeros_like(f0_100hz)
-            else:
-                tens_t = tension.to(device=z_content.device, dtype=z_content.dtype)
-            v4_cue = torch.stack([aper_t, tens_t], dim=-1).to(dtype=proj_in.dtype)
-            proj_in = proj_in + self.v4_prosody_proj(v4_cue)
         base_feat = self.in_norm(proj_in)
         spk, local_timbre = self.timbre_bank(base_feat, sid, ref_timbre=ref_timbre)
         if self.training:
@@ -454,27 +406,6 @@ class HSVCGenerator(nn.Module):
         # 100 Hz temporal encoding
         for blk in self.enc_blocks:
             h = blk(h, spk)
-
-        if c.use_v4_vocoder:
-            audio, end_turns, v4_aux = self.fir_vocoder(
-                h=h,
-                spk=spk,
-                f0_100hz=f0_100hz,
-                vuv_conf=vuv_conf,
-                energy_db=energy_db,
-                g_sil=g_sil,
-                silence_zero_db=c.v4_silence_zero_db,
-                noise_scale=noise_scale,
-                init_turns=init_turns,
-                source_f0_sr=source_f0_sr,
-                source_noise=source_noise,
-                target_wave=target_wave,
-                aperiodicity=aper_t,
-                tension=tens_t,
-            )
-            if return_v4_aux:
-                return audio, end_turns, v4_aux
-            return audio, end_turns
 
         T_stft = samples // c.hop_dec + 1
         h2 = F.interpolate(h, size=T_stft, mode="linear", align_corners=False)
@@ -595,18 +526,14 @@ class HSVCGenerator(nn.Module):
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         source_f0_sr: Optional[torch.Tensor] = None,
         source_noise: Optional[torch.Tensor] = None,
-        aperiodicity: Optional[torch.Tensor] = None,
-        tension: Optional[torch.Tensor] = None,
-        target_wave: Optional[torch.Tensor] = None,
-        return_v4_aux: bool = False,
         *,
         reduce_artifacts: Optional[bool] = None,
     ):
         """
-        Full forward pass from 100 Hz ContentVec and prosody controls to 48 kHz audio.
+        Full forward pass from 100 Hz SpIn v2 / HuBERT content and prosody controls to 48 kHz audio.
         """
         z_content = self.encode_content(content_100hz)
-        dec_out = self.decode_from_content(
+        audio, end_turns = self.decode_from_content(
             z_content,
             f0_100hz,
             vuv_conf,
@@ -616,20 +543,10 @@ class HSVCGenerator(nn.Module):
             init_turns=init_turns,
             source_f0_sr=source_f0_sr,
             source_noise=source_noise,
-            aperiodicity=aperiodicity,
-            tension=tension,
-            target_wave=target_wave,
-            return_v4_aux=return_v4_aux,
             noise_scale=noise_scale,
             reduce_artifacts=reduce_artifacts,
             ref_timbre=ref_timbre,
         )
-        if return_v4_aux and self.config.use_v4_vocoder:
-            audio, end_turns, v4_aux = dec_out
-            if return_bottleneck:
-                return audio, z_content, end_turns, v4_aux
-            return audio, v4_aux
-        audio, end_turns = dec_out
         if return_bottleneck:
             return audio, z_content, end_turns
         return audio
@@ -681,10 +598,6 @@ class HSVCGenerator(nn.Module):
         self.config.win_dec = params["win_dec"]
         self.config.n_fft_dec = params["n_fft_dec"]
         self.n_bins_dec = params["n_fft_dec"] // 2 + 1
-
-        if self.config.use_v4_vocoder:
-            self.fir_vocoder.adapt_sample_rate(self.config.sample_rate, self.config.hop_in)
-            return self
 
         self.source_gen = BandlimitedSourceGenerator(
             self.config.sample_rate,
@@ -786,56 +699,3 @@ class HSVCGenerator(nn.Module):
         """
         pkg = torch.load(path, map_location="cpu", weights_only=True)
         return cls.from_checkpoint_dict(pkg, device=device, target_sr=target_sr)
-
-    @classmethod
-    def upgrade_from_package(
-        cls,
-        path: str,
-        v4_overrides: Optional[dict] = None,
-        device: str = "cpu",
-        target_sr: Optional[int] = None,
-    ) -> Tuple["HSVCGenerator", dict, list]:
-        """Warm-start an HSVC-v4 Linear Block-FIR generator from a pretrained HSVC v2/v3 package.
-
-        All shared content bottleneck, prosody frontend, NeuralTimbreBank, and 100 Hz acoustic
-        encoder weights load identically; the HSVC-v4 Block-FIR decoder and aperiodicity/tension
-        projection initialize cleanly.
-
-        Returns:
-            Tuple of ``(model, speaker_map, new_param_names)``.
-        """
-        pkg = torch.load(path, map_location="cpu", weights_only=True)
-        cfg_dict = dict(pkg["config"])
-        cfg_dict["use_v4_vocoder"] = True
-        cfg_dict.setdefault("silence_thresh_db", -72.0)
-        cfg_dict.setdefault("silence_slope_db", 4.5)
-        if v4_overrides:
-            for k, v in v4_overrides.items():
-                if k in HSVCConfig.__dataclass_fields__ and (
-                    k.startswith("v4_")
-                    or k in ("use_v4_vocoder", "silence_thresh_db", "silence_slope_db")
-                ):
-                    cfg_dict[k] = v
-        cfg = HSVCConfig.from_dict(cfg_dict)
-        model = cls(cfg)
-        state = {k: v.float() if v.is_floating_point() else v for k, v in pkg["weight"].items()}
-        incompatible = model.load_state_dict(state, strict=False)
-        allowed_legacy_prefixes = (
-            "source_gen.",
-            "dec_1d_blocks.",
-            "latent_to_2d.",
-            "src_to_2d.",
-            "spec_2d_blocks.",
-            "head_1d.",
-            "head_2d.",
-        )
-        unexpected = [
-            k for k in incompatible.unexpected_keys if not k.startswith(allowed_legacy_prefixes)
-        ]
-        if unexpected:
-            raise RuntimeError(f"Unexpected keys when upgrading to HSVC-v4 ({cfg.vocoder_backend}): {unexpected}")
-        new_keys = list(incompatible.missing_keys)
-        model = model.to(device).eval()
-        if target_sr is not None and int(target_sr) != model.config.sample_rate:
-            model.adapt_sample_rate(int(target_sr))
-        return model, pkg.get("speaker_map", {}), new_keys

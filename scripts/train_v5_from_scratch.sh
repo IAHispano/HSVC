@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# One-click environment installer + from-scratch trainer for HSVC-Base-48k v4.2 (48000_v4_2_spin, spin-v2).
+# One-click environment installer + from-scratch trainer for HSVC-Base-48k V5 (48000_v5, spin-v2).
 # Uses the same uv + Python 3.12 + CUDA 12.8 PyTorch workflow as Applio, then launches
-# scripts/train_v4_2_from_scratch.py automatically (forwarding any extra CLI arguments).
+# scripts/train_v5_from_scratch.py automatically (forwarding any extra CLI arguments).
 #
 # Usage (from inside the HSVC repo):
-#   bash scripts/train_v4_2_from_scratch.sh
-#   bash scripts/train_v4_2_from_scratch.sh --work-dir /mnt/ssd/hsvc_v4_2
-#   HF_TOKEN=hf_... bash scripts/train_v4_2_from_scratch.sh --hf-upload-repo IAHispano/hsvc-v4-2-checkpoints
+#   bash scripts/train_v5_from_scratch.sh
+#   bash scripts/train_v5_from_scratch.sh --work-dir /mnt/ssd/hsvc_v5
+#   HF_TOKEN=hf_... bash scripts/train_v5_from_scratch.sh --hf-upload-repo IAHispano/HSVC-Base-48k_v5_21M
 set -euo pipefail
 
 GREEN='\033[0;32m'
@@ -26,7 +26,7 @@ export UV_HTTP_TIMEOUT="${UV_HTTP_TIMEOUT:-300}"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
 if [[ "$(uname -s)" != "Linux" ]]; then
-    err "This bash installer is for Linux. On Windows, run: scripts\\train_v4_2_from_scratch.bat"
+    err "This bash installer is for Linux. On Windows, run: scripts\\train_v5_from_scratch.bat"
     exit 1
 fi
 
@@ -76,6 +76,6 @@ else
     log "Environment successfully installed and verified at $VENV_DIR!"
 fi
 
-# 3. Launch HSVC-v4.2 from-scratch training (auto-downloads corpus + features & auto-resumes)
-log "Starting HSVC-Base-48k v4.2 from-scratch training..."
-exec "$VENV_PY" -u "$REPO_ROOT/scripts/train_v4_2_from_scratch.py" --no-auto-install "$@"
+# 3. Launch HSVC V5 from-scratch training (auto-downloads corpus + features & auto-resumes)
+log "Starting HSVC-Base-48k V5 from-scratch training..."
+exec "$VENV_PY" -u "$REPO_ROOT/scripts/train_v5_from_scratch.py" --no-auto-install "$@"

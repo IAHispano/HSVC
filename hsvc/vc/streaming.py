@@ -68,8 +68,6 @@ class HSVCStreamer:
         sid: int = 0,
         noise_scale: float = 1.0,
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
-        aperiodicity_chunk: Optional[np.ndarray] = None,
-        tension_chunk: Optional[np.ndarray] = None,
         *,
         reduce_artifacts: Optional[bool] = None,
     ) -> np.ndarray:
@@ -83,32 +81,18 @@ class HSVCStreamer:
         vc_new = torch.from_numpy(vuv_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
         e_new = torch.from_numpy(energy_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
         hf_new = torch.from_numpy(hf_energy_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
-        ap_new = (
-            torch.from_numpy(aperiodicity_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
-            if aperiodicity_chunk is not None
-            else torch.zeros_like(f0_new)
-        )
-        tn_new = (
-            torch.from_numpy(tension_chunk.astype(np.float32)).unsqueeze(0).to(self.device)
-            if tension_chunk is not None
-            else torch.zeros_like(f0_new)
-        )
 
         if self._rt_ctx is None:
-            c_win, f0_win, vc_win, e_win, hf_win, ap_win, tn_win = (
-                c_new, f0_new, vc_new, e_new, hf_new, ap_new, tn_new
-            )
+            c_win, f0_win, vc_win, e_win, hf_win = c_new, f0_new, vc_new, e_new, hf_new
             past_len = 0
         else:
-            pc, pf0, pvc, pe, phf, pap, ptn = self._rt_ctx
+            pc, pf0, pvc, pe, phf = self._rt_ctx
             past_len = int(pf0.shape[1])
             c_win = torch.cat((pc, c_new), dim=1)
             f0_win = torch.cat((pf0, f0_new), dim=1)
             vc_win = torch.cat((pvc, vc_new), dim=1)
             e_win = torch.cat((pe, e_new), dim=1)
             hf_win = torch.cat((phf, hf_new), dim=1)
-            ap_win = torch.cat((pap, ap_new), dim=1)
-            tn_win = torch.cat((ptn, tn_new), dim=1)
 
         T_win = int(f0_win.shape[1])
         win_samples = T_win * self.hop_in
@@ -121,13 +105,7 @@ class HSVCStreamer:
             self._rt_noise = torch.cat((self._rt_noise, extra), dim=-1)
 
         sid_t = torch.tensor([int(sid)], dtype=torch.long, device=self.device)
-        use_v4 = bool(getattr(self.model.config, "use_v4_vocoder", False))
-        extra_kwargs = {}
-        if use_v4:
-            extra_kwargs["aperiodicity"] = ap_win
-            extra_kwargs["tension"] = tn_win
-        if reduce_artifacts is not None:
-            extra_kwargs["reduce_artifacts"] = reduce_artifacts
+        extra_kwargs = {"reduce_artifacts": reduce_artifacts} if reduce_artifacts is not None else {}
         wav_win = self.model(
             c_win,
             f0_win,
@@ -166,8 +144,7 @@ class HSVCStreamer:
         if drop_frames > 0:
             drop_samples = drop_frames * self.hop_in
             cycles = source_f0_sr[:, :drop_samples].sum(dim=1, keepdim=True, dtype=torch.float64)
-            phase_mod = 2.0 if use_v4 else 1.0
-            self._rt_init_turns = (self._rt_init_turns + cycles / float(self.sample_rate)).remainder(phase_mod)
+            self._rt_init_turns = (self._rt_init_turns + cycles / float(self.sample_rate)).remainder(1.0)
             self._rt_noise = self._rt_noise[:, drop_samples:]
         self._rt_ctx = (
             c_win[:, drop_frames:].detach(),
@@ -175,8 +152,6 @@ class HSVCStreamer:
             vc_win[:, drop_frames:].detach(),
             e_win[:, drop_frames:].detach(),
             hf_win[:, drop_frames:].detach(),
-            ap_win[:, drop_frames:].detach(),
-            tn_win[:, drop_frames:].detach(),
         )
         self._rt_total_emitted += T_new
         return np.clip(seg, -1.0, 1.0)
@@ -193,8 +168,6 @@ class HSVCStreamer:
         chunk_frames: int = 8,
         noise_scale: float = 1.0,
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
-        aperiodicity: Optional[np.ndarray] = None,
-        tension: Optional[np.ndarray] = None,
         *,
         reduce_artifacts: Optional[bool] = None,
     ) -> np.ndarray:
@@ -207,25 +180,13 @@ class HSVCStreamer:
         vc_all = torch.from_numpy(vuv_conf.astype(np.float32)).unsqueeze(0).to(self.device)
         e_all = torch.from_numpy(energy_db.astype(np.float32)).unsqueeze(0).to(self.device)
         hf_all = torch.from_numpy(hf_energy_db.astype(np.float32)).unsqueeze(0).to(self.device)
-        ap_all = (
-            torch.from_numpy(aperiodicity.astype(np.float32)).unsqueeze(0).to(self.device)
-            if aperiodicity is not None
-            else None
-        )
-        tn_all = (
-            torch.from_numpy(tension.astype(np.float32)).unsqueeze(0).to(self.device)
-            if tension is not None
-            else None
-        )
 
         clean_f0 = clean_source_f0(f0_all)
         init_turns = f0_all.new_zeros((1, 1), dtype=torch.float64)
         source_noise = f0_all.new_empty((1, 0))
         noise_start = 0
 
-        use_v4 = bool(getattr(self.model.config, "use_v4_vocoder", False))
         artifact_options = {"reduce_artifacts": reduce_artifacts} if reduce_artifacts is not None else {}
-        phase_mod = 2.0 if use_v4 else 1.0
         out_chunks = []
         prev_tail = None
         extra_tail_frames = 1
@@ -252,12 +213,6 @@ class HSVCStreamer:
                 source_noise = torch.cat((source_noise, new_noise), dim=-1)
             noise_start = win_start
 
-            v4_kwargs = {}
-            if use_v4 and ap_all is not None:
-                v4_kwargs["aperiodicity"] = ap_all[:, win_start:win_end]
-            if use_v4 and tn_all is not None:
-                v4_kwargs["tension"] = tn_all[:, win_start:win_end]
-
             wav_win = self.model(
                 c_all[:, win_start:win_end],
                 f0_all[:, win_start:win_end],
@@ -270,7 +225,6 @@ class HSVCStreamer:
                 source_noise=source_noise,
                 noise_scale=noise_scale,
                 ref_timbre=ref_timbre,
-                **v4_kwargs,
                 **artifact_options,
             )[0, 0].cpu().float().numpy()
 
@@ -278,7 +232,7 @@ class HSVCStreamer:
             advance = (next_start - win_start) * self.hop_in
             if advance:
                 cycles = source_f0_sr[:, :advance].sum(dim=1, keepdim=True, dtype=torch.float64)
-                init_turns = (init_turns + cycles / self.sample_rate).remainder(phase_mod)
+                init_turns = (init_turns + cycles / self.sample_rate).remainder(1.0)
 
             local_start = (pos - win_start) * self.hop_in
             local_end = (chunk_end - win_start) * self.hop_in

@@ -16,6 +16,7 @@ from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 from torch.utils.data import BatchSampler, DataLoader, Dataset, RandomSampler, WeightedRandomSampler
 
 from hsvc.hub import PRETRAINED_ALIASES, _sha256_file, is_pretrained_variant, resolve_model_path
@@ -40,6 +41,44 @@ def _feat_path(feat_dir: str, cid: str) -> str:
     if os.path.isfile(p):
         return p
     return os.path.join(feat_dir, f"{cid}.npz")
+
+
+def _pack_prosody_50hz(
+    T_50: int,
+    f0_100: np.ndarray,
+    vuv_100: np.ndarray,
+    e_100: np.ndarray,
+    hf_100: np.ndarray,
+    spk_median_f0: Optional[float] = None,
+) -> Tuple[torch.Tensor, float]:
+    """Pack 100 Hz prosody arrays into 50 Hz ``[T_50, 4]`` tensor (bit-exact to ``pack_hsvc_targets``)."""
+
+    def _down50(arr: np.ndarray) -> torch.Tensor:
+        t = torch.from_numpy(np.ascontiguousarray(arr, dtype=np.float32)).view(1, 1, -1)
+        return F.interpolate(t, size=T_50, mode="linear", align_corners=False)[0, 0]
+
+    f0_arr = np.asarray(f0_100, dtype=np.float32).reshape(-1)
+    voiced = f0_arr > 40.0
+    if spk_median_f0 is None or spk_median_f0 <= 40.0:
+        med_f0 = float(np.median(f0_arr[voiced])) if voiced.any() else 180.0
+    else:
+        med_f0 = float(spk_median_f0)
+
+    if voiced.any():
+        v_idx = np.flatnonzero(voiced).astype(np.float32)
+        v_vals = np.clip(np.log2(np.maximum(f0_arr[voiced], 40.0) / max(med_f0, 40.0)), -2.0, 2.0).astype(np.float32)
+        grid = np.arange(len(f0_arr), dtype=np.float32)
+        log_f0_cont = np.interp(grid, v_idx, v_vals).astype(np.float32)
+        rel_log_f0 = _down50(log_f0_cont).clamp(-2.0, 2.0)
+    else:
+        rel_log_f0 = torch.zeros(T_50, dtype=torch.float32)
+
+    vuv_50 = _down50(vuv_100).clamp(0.0, 1.0)
+    e_50 = _down50(e_100).clamp(-80.0, 0.0)
+    hf_50 = _down50(hf_100).clamp(-80.0, 0.0)
+    e_norm = ((e_50 + 80.0) / 80.0).clamp(0.0, 1.0)
+    hf_norm = ((hf_50 + 80.0) / 80.0).clamp(0.0, 1.0)
+    return torch.stack([rel_log_f0, vuv_50, e_norm, hf_norm], dim=-1), med_f0
 
 
 class HSVCTTSFeatureDataset(Dataset):
@@ -155,34 +194,61 @@ class HSVCTTSFeatureDataset(Dataset):
             re_db = re_db[s * 2 : (s + 250) * 2]
             rhf = rhf[s * 2 : (s + 250) * 2]
 
+        pros_y, med_f0 = _pack_prosody_50hz(c50.shape[0], f0, vuv, e, hf)
+        pros_r, _ = _pack_prosody_50hz(rc50.shape[0], rf0, rvuv, re_db, rhf, spk_median_f0=med_f0)
+
         return {
             "tokens": torch.tensor(toks, dtype=torch.long),
             "lang_id": lang_id,
-            "c50": torch.from_numpy(c50),
-            "f0": torch.from_numpy(f0),
-            "vuv": torch.from_numpy(vuv),
-            "e": torch.from_numpy(e),
-            "hf": torch.from_numpy(hf),
-            "rc50": torch.from_numpy(rc50),
-            "rf0": torch.from_numpy(rf0),
-            "rvuv": torch.from_numpy(rvuv),
-            "re": torch.from_numpy(re_db),
-            "rhf": torch.from_numpy(rhf),
+            "c50": torch.from_numpy(np.ascontiguousarray(c50, dtype=np.float32)),
+            "pros_y": pros_y,
+            "rc50": torch.from_numpy(np.ascontiguousarray(rc50, dtype=np.float32)),
+            "pros_r": pros_r,
         }
 
 
 def collate_tts_batch(batch: List[Dict]) -> Dict:
     B = len(batch)
     max_x = max(b["tokens"].shape[0] for b in batch)
+    max_y = max(b["c50"].shape[0] for b in batch)
+    max_r = max(b["rc50"].shape[0] for b in batch)
+    c_dim = batch[0]["c50"].shape[-1]
+
     tokens = torch.zeros(B, max_x, dtype=torch.long)
     x_lengths = torch.zeros(B, dtype=torch.long)
     lang_ids = torch.zeros(B, dtype=torch.long)
+    c50_y = torch.zeros(B, max_y, c_dim, dtype=torch.float32)
+    pros_y = torch.zeros(B, max_y, 4, dtype=torch.float32)
+    y_lengths = torch.zeros(B, dtype=torch.long)
+    c50_r = torch.zeros(B, max_r, c_dim, dtype=torch.float32)
+    pros_r = torch.zeros(B, max_r, 4, dtype=torch.float32)
+    ref_lengths = torch.zeros(B, dtype=torch.long)
+
     for i, b in enumerate(batch):
         lx = b["tokens"].shape[0]
+        ly = b["c50"].shape[0]
+        lr = b["rc50"].shape[0]
         tokens[i, :lx] = b["tokens"]
         x_lengths[i] = lx
         lang_ids[i] = b["lang_id"]
-    return {"tokens": tokens, "x_lengths": x_lengths, "lang_ids": lang_ids, "raw_items": batch}
+        c50_y[i, :ly] = b["c50"]
+        pros_y[i, :ly] = b["pros_y"]
+        y_lengths[i] = ly
+        c50_r[i, :lr] = b["rc50"]
+        pros_r[i, :lr] = b["pros_r"]
+        ref_lengths[i] = lr
+
+    return {
+        "tokens": tokens,
+        "x_lengths": x_lengths,
+        "lang_ids": lang_ids,
+        "c50_y": c50_y,
+        "pros_y": pros_y,
+        "y_lengths": y_lengths,
+        "c50_r": c50_r,
+        "pros_r": pros_r,
+        "ref_lengths": ref_lengths,
+    }
 
 
 class DurationBatchSampler(BatchSampler):
@@ -244,7 +310,7 @@ def train(args: argparse.Namespace) -> None:
     if hsvc_model_name is None:
         if source_metadata.get("hsvc_sha256"):
             raise ValueError("Pass the local HSVC checkpoint used by this TTS model via --hsvc-ckpt.")
-        hsvc_model_name = "v2" if args.init_from else PRETRAINED_ALIASES["default"]
+        hsvc_model_name = PRETRAINED_ALIASES["default"]
     resolved_hsvc = resolve_model_path(hsvc_model_name, cache_dir=args.cache_dir)
     hsvc_sha256 = _sha256_file(Path(resolved_hsvc))
     if source_metadata.get("hsvc_sha256", hsvc_sha256) != hsvc_sha256:
@@ -370,6 +436,7 @@ def train(args: argparse.Namespace) -> None:
         dataset,
         num_workers=args.num_workers,
         collate_fn=collate_tts_batch,
+        pin_memory=(device.type == "cuda"),
         persistent_workers=args.num_workers > 0,
         **batch_options,
     )
@@ -416,38 +483,30 @@ def train(args: argparse.Namespace) -> None:
         for batch in loader:
             if step >= args.steps:
                 break
-            tokens = batch["tokens"].to(device)
-            x_lengths = batch["x_lengths"].to(device)
-            lang_ids = batch["lang_ids"].to(device)
+            tokens = batch["tokens"].to(device, non_blocking=True)
+            x_lengths = batch["x_lengths"].to(device, non_blocking=True)
+            lang_ids = batch["lang_ids"].to(device, non_blocking=True)
+            y_lengths = batch["y_lengths"].to(device, non_blocking=True)
+            c50_y = batch["c50_y"].to(device, non_blocking=True)
+            pros_y = batch["pros_y"].to(device, non_blocking=True)
 
-            y_list, r_list = [], []
-            for item in batch["raw_items"]:
-                y_lat, med_f0 = pack_hsvc_targets(hsvc_model, item["c50"], item["f0"], item["vuv"], item["e"], item["hf"])
-                r_lat, _ = pack_hsvc_targets(
-                    hsvc_model, item["rc50"], item["rf0"], item["rvuv"], item["re"], item["rhf"], spk_median_f0=med_f0
-                )
-                y_list.append(y_lat)
-                r_list.append(r_lat)
-
-            B = len(y_list)
-            D = y_list[0].shape[-1]
-            max_y = max(y.shape[0] for y in y_list)
-            max_r = max(r.shape[0] for r in r_list)
-            target_y = torch.zeros(B, max_y, D, device=device)
-            y_lengths = torch.zeros(B, dtype=torch.long, device=device)
-            ref_y = torch.zeros(B, max_r, D, device=device)
-            ref_lengths = torch.zeros(B, dtype=torch.long, device=device)
-            for i, (yl, rl) in enumerate(zip(y_list, r_list)):
-                target_y[i, : yl.shape[0]] = yl
-                y_lengths[i] = yl.shape[0]
-                ref_y[i, : rl.shape[0]] = rl
-                ref_lengths[i] = rl.shape[0]
+            drop_ref = random.random() < 0.25
+            with torch.no_grad():
+                z_y = hsvc_model.encode_content(c50_y).float()
+                y_mask = (torch.arange(z_y.shape[1], device=device)[None, :] < y_lengths[:, None]).unsqueeze(-1)
+                target_y = torch.cat([z_y, pros_y], dim=-1) * y_mask
+                if drop_ref:
+                    ref_y = ref_lengths = None
+                else:
+                    ref_lengths = batch["ref_lengths"].to(device, non_blocking=True)
+                    c50_r = batch["c50_r"].to(device, non_blocking=True)
+                    pros_r = batch["pros_r"].to(device, non_blocking=True)
+                    z_r = hsvc_model.encode_content(c50_r).float()
+                    r_mask = (torch.arange(z_r.shape[1], device=device)[None, :] < ref_lengths[:, None]).unsqueeze(-1)
+                    ref_y = torch.cat([z_r, pros_r], dim=-1) * r_mask
 
             optim.zero_grad(set_to_none=True)
             with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=use_amp):
-                # Train the prompt-free path used for normal speaker-ID synthesis too.
-                if random.random() < 0.25:
-                    ref_y = ref_lengths = None
                 losses = model.compute_loss(
                     tokens, x_lengths, lang_ids, target_y, y_lengths, ref_latents=ref_y, ref_lengths=ref_lengths
                 )

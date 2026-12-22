@@ -1,0 +1,119 @@
+{
+  "model": "hsvc_v5_oneshot",
+  "mode": "screen",
+  "stress": {
+    "model": "hsvc_v5_oneshot",
+    "paradigm": "Native Spin-v2 Causal Harmonic-Source iSTFT + RefEncoder (Zero-Shot)",
+    "native_sr": 48000,
+    "streaming": "Native causal 80 ms block (50 ms horizon)",
+    "params_m": {
+      "generator_m": 21.8,
+      "ref_encoder_m": 2.64,
+      "total_m": 174.44
+    },
+    "offline_10s_sec_median": 0.1353,
+    "offline_x_rt": 73.91,
+    "peak_vram_alloc_mb": 1731.5,
+    "peak_vram_reserved_mb": 1900.0,
+    "silence_floor_dbfs": -240.0,
+    "comb_200hz_db": 4.1,
+    "probe_bands_db": {
+      "hf_3_6": -15.34,
+      "hf_6_8": -17.09,
+      "hf_8_16": -18.43,
+      "hf_8_20": -20.02
+    }
+  },
+  "metrics": {
+    "en": {
+      "n": 52,
+      "wer": 7.56,
+      "cer": 3.25,
+      "wl": 0.764,
+      "we": 0.3308,
+      "f1": 0.8543,
+      "rms": 0.9485,
+      "missing_interior_pct": 0.71,
+      "lufs_mean": -20.99,
+      "lufs_sd": 0.52,
+      "bands_db": {
+        "hf_3_6": -13.77,
+        "hf_6_8": -17.06,
+        "hf_8_16": -22.18,
+        "hf_8_20": -23.66
+      }
+    },
+    "es": {
+      "n": 40,
+      "wer": 13.58,
+      "cer": 6.7,
+      "wl": 0.7376,
+      "we": 0.2357,
+      "f1": 0.8171,
+      "rms": 0.9781,
+      "missing_interior_pct": 0.95,
+      "lufs_mean": -21.57,
+      "lufs_sd": 0.41,
+      "bands_db": {
+        "hf_3_6": -16.15,
+        "hf_6_8": -21.32,
+        "hf_8_16": -32.27,
+        "hf_8_20": -33.91
+      }
+    },
+    "singers": {
+      "n": 36,
+      "wer": null,
+      "cer": null,
+      "wl": 0.7198,
+      "we": 0.202,
+      "f1": 0.9576,
+      "rms": 0.9823,
+      "missing_interior_pct": 0.14,
+      "lufs_mean": -19.94,
+      "lufs_sd": 0.91,
+      "bands_db": {
+        "hf_3_6": -18.1,
+        "hf_6_8": -22.73,
+        "hf_8_16": -30.87,
+        "hf_8_20": -32.54
+      }
+    }
+  },
+  "vocal_color_within_singer": {
+    "es_phrase": {
+      "ref_global_cosine": 0.7123,
+      "ref_proto_cosine": 0.9487,
+      "melody_preservation_f1_A_vs_B": 0.9357,
+      "bands_A_rap": {
+        "hf_3_6": -24.32,
+        "hf_6_8": -27.42,
+        "hf_8_16": -38.14,
+        "hf_8_20": -39.87
+      },
+      "bands_B_sing": {
+        "hf_3_6": -22.16,
+        "hf_6_8": -24.81,
+        "hf_8_16": -36.96,
+        "hf_8_20": -38.62
+      }
+    },
+    "sing_phrase": {
+      "ref_global_cosine": 0.7123,
+      "ref_proto_cosine": 0.9487,
+      "melody_preservation_f1_A_vs_B": 0.9953,
+      "bands_A_rap": {
+        "hf_3_6": -9.71,
+        "hf_6_8": -19.26,
+        "hf_8_16": -25.18,
+        "hf_8_20": -26.92
+      },
+      "bands_B_sing": {
+        "hf_3_6": -19.2,
+        "hf_6_8": -23.05,
+        "hf_8_16": -34.56,
+        "hf_8_20": -36.32
+      }
+    }
+  }
+}

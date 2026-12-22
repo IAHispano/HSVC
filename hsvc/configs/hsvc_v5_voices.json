@@ -1,4 +1,4 @@
-{"checkpoint_sha256": "e1830f95e40791cf08e41da503dbdd99c6b5a232024f6c473f0cfa370c857327",
+{"checkpoint_sha256": "aa37d08b03a6e0ee31852fcae65314fe490428192ed435674ee5dceae5be3763",
 "default_speakers": {"en": "hifi_6097", "es": "es_ar_f_04766", "ar": "ar_clartts_spk0", "hi": "hi_indictts_spk0", "pt": "ptbr_edresson", "ru": "ru_ruslan", "ta": "ta_indictts_1", "tr": "tr_s_la", "vi": "vi_adam"},
 "speakers": [
   {"id": 0, "name": "ar_asc_spk0", "languages": ["ar"], "pitch_hz": 126.5},

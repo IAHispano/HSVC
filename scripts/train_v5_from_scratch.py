@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-click from-scratch pretraining launcher for HSVC-Base-48k v4.2 (48000_v4_2_spin).
+"""One-click from-scratch pretraining launcher for HSVC-Base-48k V5 (48000_v5).
 
 Designed for single-GPU consumer cards (tuned for RTX 3060 Ti 8 GB & RTX 4070 12 GB, BF16)
 on Linux or Windows. For automatic environment setup, run the companion script:
@@ -21,7 +21,7 @@ What it does automatically (100% resumable if interrupted or rebooted):
      manifest from `IAHispano/hsvc-48k-flac-756h-features` (566,463 clips, 597 speakers).
   5. Converts cached .npz content features in-place to `spin-v2` via tight length-bucketed
      BF16 batching (~20-35 min, 0 GiB extra disk, 16 resumable shards; skipped if already done).
-  6. Launches full from-scratch training of HSVC-v4.2 (`48000_v4_2_spin`: spin-v2 +
+  6. Launches full from-scratch training of HSVC V5 (`48000_v5`: spin-v2 +
      causal per-frame Spec2D + soft_headroom_limit + 12-head MultiDomainSANDiscriminator +
      HarmonicPeakValley + swap_contrast + SubbandEnvelope + 45 Hz HPF + spin-v2 anchor +
      pretrain HF bandwidth-extension dropout + cached real discriminator fmaps + torch.compile)
@@ -157,7 +157,7 @@ def detect_gpu_profile() -> Tuple[str, float, int, float, float, int]:
     bf16_ok = bool(info["bf16"])
     log(f"Detected GPU: {gpu_name} ({vram_gib:.1f} GiB VRAM, BF16={'yes' if bf16_ok else 'no'})")
 
-    # Safe peak VRAM targets for 48000_v4_2_spin (disc_frames=48 + cached fmap_r)
+    # Safe peak VRAM targets for 48000_v5 (disc_frames=48 + cached fmap_r)
     if vram_gib >= 36.0:
         bs, lr_g, lr_d = 48, 2.5e-4, 1.8e-4
     elif vram_gib >= 22.0:
@@ -234,7 +234,7 @@ def stream_extract_audio_archive(
         return
     target = audio_v1 if name == "v1_wavs.tar" else audio_v2
     url = f"{CORPUS_BASE_URL}/{name}?download=true"
-    headers = {"User-Agent": "hsvc-v4.2-trainer/1.0"}
+    headers = {"User-Agent": "hsvc-v5-trainer/1.0"}
     if hf_token:
         headers["Authorization"] = f"Bearer {hf_token}"
 
@@ -435,7 +435,7 @@ def upload_milestones_to_hf(
                 repo_id=repo_id,
                 repo_type="model",
                 operations=ops,
-                commit_message=f"HSVC-v4.2 from-scratch sync ({step_label})",
+                commit_message=f"HSVC V5 from-scratch sync ({step_label})",
             )
             uploaded_cache.update(sigs)
             log(f"Backed up {len(ops)} file(s) to HF {repo_id} ({step_label}).")
@@ -447,7 +447,7 @@ def upload_milestones_to_hf(
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        description="One-click from-scratch pretraining for HSVC-Base-48k v4.2 (48000_v4_2_spin)."
+        description="One-click from-scratch pretraining for HSVC-Base-48k V5 (48000_v5)."
     )
     p.add_argument(
         "--work-dir",
@@ -455,7 +455,7 @@ def parse_args() -> argparse.Namespace:
         default=REPO_ROOT / "runs" / "v4_2_from_scratch",
         help="SSD directory for corpus audio, extracted features, and checkpoints (~210 GiB required).",
     )
-    p.add_argument("--config", type=str, default="48000_v4_2_spin", help="Bundled config name or JSON path (default: 48000_v4_2_spin).")
+    p.add_argument("--config", type=str, default="48000_v5", help="Bundled config name or JSON path (default: 48000_v5).")
     p.add_argument("--embedder", type=str, default="spin-v2", help="Content embedder to pretrain with (default: spin-v2).")
     p.add_argument("--steps", type=int, default=150000, help="Total training steps from scratch (default: 150,000).")
     p.add_argument("--batch-size", type=int, default=0, help="Override auto-selected batch size (0 = auto; 12 on 8 GB / 16 on 12 GB).")
@@ -512,7 +512,7 @@ def main() -> None:
     use_compile = (not args.no_compile) and (importlib.util.find_spec("triton") is not None)
 
     log("=" * 72)
-    log(f"HSVC-Base-48k v4.2 ({args.config}, embedder={args.embedder}) — FROM-SCRATCH PRETRAINING")
+    log(f"HSVC-Base-48k V5 ({args.config}, embedder={args.embedder}) — FROM-SCRATCH PRETRAINING")
     log(f"  GPU          : {gpu_name} ({vram_gib:.1f} GiB)")
     log(f"  Mode         : 100% FROM SCRATCH (no pretrained G or D weights)")
     log(f"  Config       : {args.config} (causal Spec2D + soft_headroom_limit + 12-head SAN + {args.embedder})")
@@ -608,7 +608,7 @@ def main() -> None:
         subprocess.run(reextract_cmd, cwd=str(REPO_ROOT), env=env, check=True)
 
     cmd = build_train_cmd(manifest_path, feat_dir)
-    log("Launching HSVC-v4.2 from-scratch training...")
+    log("Launching HSVC V5 from-scratch training...")
     log("$ " + " ".join(cmd))
 
     train_log_path = out_dir / "train.log"
