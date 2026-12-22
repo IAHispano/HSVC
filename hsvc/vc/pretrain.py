@@ -449,6 +449,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--content-noise", type=float, default=0.05)
     parser.add_argument("--content-anchor-weight", type=float, default=6.0)
     parser.add_argument("--content-anchor-hinge", type=float, default=0.84)
+    parser.add_argument("--content-anchor-embedder", type=str, default="", help="Optional separate speaker-invariant embedder for swap content anchoring (default: same as --embedder).")
+    parser.add_argument("--swap-spk-scale", type=float, default=1.0, help="Multiplier on cross-speaker swap speaker CE & cosine losses (default: 1.0).")
     parser.add_argument("--grl-lambda", type=float, default=0.25)
     parser.add_argument("--embedder", type=str, default="contentvec")
     parser.add_argument("--sampling-alpha", type=float, default=0.5, help="XLS-R language temperature alpha (0.5 balanced, 1.0 proportional).")
@@ -553,10 +555,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     content_anchor = None
     cv_resampler = None
     if args.content_anchor_weight > 0.0:
-        content_anchor = load_embedder(args.embedder).to(device).eval()
+        ca_name = str(args.content_anchor_embedder or args.embedder).strip()
+        content_anchor = load_embedder(ca_name).to(device).eval()
         for p in content_anchor.parameters():
             p.requires_grad_(False)
         cv_resampler = torchaudio.transforms.Resample(mcfg.sample_rate, 16000).to(device)
+        print(f"[HSVC-Pretrain] Content anchor: {ca_name} (w={args.content_anchor_weight}, hinge={args.content_anchor_hinge}) | swap_spk_scale={args.swap_spk_scale}", flush=True)
 
     params_g = sum(p.numel() for p in net_g.parameters()) / 1e6
     params_d = sum(p.numel() for p in net_d.parameters()) / 1e6
@@ -1126,9 +1130,10 @@ def main(argv: Optional[List[str]] = None) -> None:
                         else wave.new_tensor(0.0)
                     )
                     swap_ramp = min(1.0, (step - swap_start) / 3000.0)
+                    spk_sc = float(args.swap_spk_scale)
                     swap_loss = (
-                        0.70 * loss_swap_ce
-                        + 2.8 * loss_swap_cos
+                        (0.70 * spk_sc) * loss_swap_ce
+                        + (2.8 * spk_sc) * loss_swap_cos
                         + loss_swap_rms
                         + 25.0 * loss_swap_sil
                         + 1.5 * loss_swap_adv
