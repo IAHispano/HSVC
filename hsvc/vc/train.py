@@ -521,10 +521,10 @@ def train_hsvc(
     cleanup: bool = False,
     cache_data_in_gpu: bool = False,
     fp16_export: bool = False,
-    sample_rate: int = 0,
+    sample_rate: Union[int, str] = 0,
     batch_size: int = 6,
     device: Optional[str] = None,
-    embedder: str = "contentvec",
+    embedder: str = "auto",
     rmvpe_path: Optional[str] = None,
     cache_dir: Optional[str] = None,
     content_anchor_weight: float = -1.0,
@@ -557,14 +557,53 @@ def train_hsvc(
         resolved_disc = _resolve_optional_checkpoint(base_discriminator, cache_dir=cache_dir)
         finetune_mode = bool(resolved_base)
 
+        # Auto-detect true effective vocal sample rate from actual dataset audio (ignoring upsampled noise floors)
+        sr_int = 0
+        if isinstance(sample_rate, str) and sample_rate.strip().lower() == "auto":
+            from hsvc.audio import detect_dataset_sample_rate
+
+            sr_source = data_dir
+            if not sr_source and exp_dir:
+                for sub in ("sliced_audios", "sliced_audios_16k"):
+                    cand = os.path.join(exp_dir, sub)
+                    if os.path.isdir(cand):
+                        sr_source = cand
+                        break
+            if sr_source:
+                sr_info = detect_dataset_sample_rate(sr_source, max_sr=int(mcfg.ref_sample_rate))
+                sr_int = int(sr_info["selected_sr"])
+                print(
+                    f"[HSVC Auto-SR] Analyzed {sr_info['clips_analyzed']} clips: "
+                    f"header={sr_info['median_header_sr']} Hz, effective voice BW={sr_info['median_effective_bw_hz']/1000:.2f} kHz "
+                    f"-> adapting training to {sr_int} Hz",
+                    flush=True,
+                )
+            else:
+                sr_int = int(mcfg.sample_rate)
+        else:
+            sr_int = int(sample_rate) if sample_rate else 0
+
         if not finetune_mode:
             mcfg.use_spec_res = False
-            if sample_rate and int(sample_rate) != mcfg.sample_rate:
-                for k, v in HSVCConfig.stft_params_for_sr(int(sample_rate), ref_sr=mcfg.ref_sample_rate).items():
+            if sr_int and sr_int != mcfg.sample_rate:
+                for k, v in HSVCConfig.stft_params_for_sr(sr_int, ref_sr=mcfg.ref_sample_rate).items():
                     setattr(mcfg, k, v)
 
-        eff_sr = int(sample_rate) if sample_rate else mcfg.sample_rate
+        eff_sr = sr_int if sr_int else mcfg.sample_rate
         eff_hop = int(round(eff_sr / 100.0))
+
+        # Auto-match embedder to base checkpoint when embedder == "auto"
+        if not embedder or str(embedder).strip().lower() == "auto":
+            if resolved_base and os.path.isfile(resolved_base):
+                _bmeta = torch.load(resolved_base, map_location="cpu", weights_only=False)
+                embedder = str(
+                    _bmeta.get("embedder_model")
+                    or (_bmeta.get("config") or {}).get("embedder_model")
+                    or mcfg.embedder_model
+                    or "contentvec"
+                )
+            else:
+                embedder = str(mcfg.embedder_model or "contentvec")
 
         # Standalone audio folder mode: auto-prepare slices + features into <output_dir>/prepared
         if data_dir and not exp_dir and not manifest_path:
@@ -726,8 +765,8 @@ def train_hsvc(
                 )
             else:
                 net_g, spk_map = HSVCGenerator.from_package(resolved_base, device=resolved_dev)
-            if sample_rate and int(sample_rate) != net_g.config.sample_rate:
-                net_g.adapt_sample_rate(int(sample_rate))
+            if sr_int and sr_int != net_g.config.sample_rate:
+                net_g.adapt_sample_rate(sr_int)
                 print(
                     f"[HSVC] Adapted universal pretrained ({net_g.config.ref_sample_rate} Hz) -> "
                     f"{net_g.config.sample_rate} Hz (hop={net_g.config.hop_in}/{net_g.config.hop_dec}, fft={net_g.config.n_fft_dec})",
@@ -1628,11 +1667,11 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--cleanup", action="store_true", default=False)
     p.add_argument("--cache-data-in-gpu", action="store_true", default=False)
     p.add_argument("--fp16-export", action="store_true", default=False)
-    p.add_argument("--sample-rate", type=int, default=0, help="Target sample rate (24000/32000/40000/44100/48000); 0 keeps base SR")
+    p.add_argument("--sample-rate", type=str, default="0", help="Target sample rate (16000..48000, e.g. 34000/40000/44100/48000), 'auto' to detect true voice bandwidth, or '0' to keep base SR")
     p.add_argument("--batch-size", type=int, default=6)
     p.add_argument("--gpu", default="", help="GPU index specifier (e.g. '0', '0-1', or '-' for CPU)")
     p.add_argument("--device", default=None)
-    p.add_argument("--embedder", default="contentvec")
+    p.add_argument("--embedder", default="auto", help="Speech embedder ('auto' matches base checkpoint)")
     p.add_argument("--rmvpe-path", default=None)
     p.add_argument("--content-anchor-weight", type=float, default=-1.0)
     p.add_argument("--content-anchor-hinge", type=float, default=-1.0)

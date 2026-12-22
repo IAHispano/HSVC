@@ -67,8 +67,11 @@ from hsvc.audio import (
     apply_soft_noise_gate,
     cleanup_audio,
     compute_energy_100hz_torch,
+    detect_clip_effective_bandwidth,
+    detect_dataset_sample_rate,
     mel_filterbank,
     mel_frequencies,
+    quantize_hsvc_sample_rate,
 )
 from hsvc.hub import (
     download_pretrained,

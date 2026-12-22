@@ -264,6 +264,72 @@ class TestHSVCPrepareDSP(unittest.TestCase):
             loss_sub = compute_sub_f0_noise_loss(wav_t.unsqueeze(0), wav_t.unsqueeze(0), f0_t.unsqueeze(0), e_t.unsqueeze(0), self.sr, 480)
             self.assertAlmostEqual(float(loss_sub.item()), 0.0, places=5)
 
+    def test_auto_effective_sample_rate_ignores_hf_noise_and_adapts_arbitrary_sr(self):
+        """Verify Auto-SR rejects stationary HF hiss above a true voice cutoff and adapts to arbitrary rates (e.g. 34k/40k)."""
+        from scipy.signal import butter, sosfiltfilt
+        from hsvc.audio import detect_dataset_sample_rate
+        from hsvc.vc.model import HSVCConfig, HSVCGenerator
+
+        rng = np.random.default_rng(123)
+        sr = 48000
+        dur = 4.0
+        n = int(sr * dur)
+        t = np.arange(n, dtype=np.float32) / sr
+        # Realistic speech-like envelope: active phrases alternating with pauses
+        env = ((np.sin(2.0 * np.pi * 1.1 * t) > -0.1).astype(np.float32))
+        # Modulated broadband speech + sibilant bursts across full 0..24 kHz
+        raw_voice = env * (
+            0.35 * np.sin(2.0 * np.pi * 220.0 * t)
+            + 0.25 * np.sin(2.0 * np.pi * 660.0 * t)
+            + 0.08 * rng.standard_normal(n).astype(np.float32)
+        )
+        # 1. 40k voice (cutoff 19.5 kHz) + stationary -46 dBFS noise in 20–24 kHz inside a 48 kHz file -> must pick 40000!
+        sos_lp40 = butter(10, 19500.0 / 24000.0, btype="low", output="sos")
+        sos_hp20 = butter(10, 20200.0 / 24000.0, btype="high", output="sos")
+        v40 = sosfiltfilt(sos_lp40, raw_voice).astype(np.float32)
+        hiss = sosfiltfilt(sos_hp20, rng.standard_normal(n).astype(np.float32)).astype(np.float32)
+        hiss = hiss / (np.sqrt(np.mean(hiss ** 2)) + 1e-9) * (10.0 ** (-46.0 / 20.0))
+
+        # 2. Arbitrary 34k voice (cutoff 16.5 kHz) + stationary noise above 17 kHz inside 48 kHz -> must pick 34000!
+        sos_lp34 = butter(10, 16500.0 / 24000.0, btype="low", output="sos")
+        sos_hp17 = butter(10, 17200.0 / 24000.0, btype="high", output="sos")
+        v34 = sosfiltfilt(sos_lp34, raw_voice).astype(np.float32)
+        hiss34 = sosfiltfilt(sos_hp17, rng.standard_normal(n).astype(np.float32)).astype(np.float32)
+        hiss34 = hiss34 / (np.sqrt(np.mean(hiss34 ** 2)) + 1e-9) * (10.0 ** (-46.0 / 20.0))
+
+        with tempfile.TemporaryDirectory() as td:
+            p48 = os.path.join(td, "full48.wav")
+            p40 = os.path.join(td, "v40_plus_hiss.wav")
+            p34 = os.path.join(td, "v34_plus_hiss.wav")
+            sf.write(p48, raw_voice, sr)
+            sf.write(p40, np.clip(v40 + hiss, -1.0, 1.0), sr)
+            sf.write(p34, np.clip(v34 + hiss34, -1.0, 1.0), sr)
+
+            r48 = detect_dataset_sample_rate(p48)
+            r40 = detect_dataset_sample_rate(p40)
+            r34 = detect_dataset_sample_rate(p34)
+            self.assertEqual(r48["selected_sr"], 48000, r48)
+            self.assertEqual(r40["selected_sr"], 40000, r40)
+            self.assertEqual(r34["selected_sr"], 34000, r34)
+
+        # Verify HSVCGenerator adapts cleanly to arbitrary non-standard 34,000 Hz!
+        gen = HSVCGenerator(HSVCConfig(n_enc_layers=2, n_dec_1d_layers=1, n_spec_2d_layers=1, hidden_dim=32, bottleneck_dim=16, content_dim=32, spk_dim=16, num_protos=4, spec_2d_channels=16, n_erb_bands=64, erb_2d_bins=32, spec_2d_causal_norm=True, use_soft_limiter=True)).eval()
+        gen.adapt_sample_rate(34000)
+        self.assertEqual(gen.config.sample_rate, 34000)
+        self.assertEqual(gen.config.hop_in, 340)
+        self.assertEqual(gen.config.hop_dec, 170)
+        with torch.inference_mode():
+            y = gen(
+                torch.randn(1, 20, 32),
+                torch.full((1, 20), 220.0),
+                torch.ones(1, 20),
+                torch.full((1, 20), -18.0),
+                torch.full((1, 20), -28.0),
+                torch.tensor([0]),
+            )
+        self.assertEqual(y.shape, (1, 1, 20 * 340))
+        self.assertTrue(torch.isfinite(y).all())
+
 
 if __name__ == "__main__":
     unittest.main()

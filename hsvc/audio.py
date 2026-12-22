@@ -566,3 +566,241 @@ def limit_loudness_lookahead(
     # Preserve exact digital silence where input was bit-exact zero
     out = np.where(x == 0.0, 0.0, out)
     return out.astype(np.float32)
+
+
+_AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a", ".opus")
+
+
+def detect_clip_effective_bandwidth(
+    audio: np.ndarray,
+    sample_rate: int,
+    max_sec: float = 30.0,
+    band_step_hz: float = 500.0,
+    rel_thresh_db: float = -54.0,
+    mod_thresh_db: float = 7.0,
+    dyn_thresh_db: float = 6.0,
+) -> dict:
+    """Estimate the true active vocal bandwidth of a clip, rejecting high-frequency stationary noise.
+
+    Instead of trusting file header sample rates (which are often upsampled from 22/32/40 kHz
+    or MP3-cut with flat hiss above the vocal cutoff), analyzes narrow high-frequency subbands
+    above 4 kHz and requires **both**:
+      1. Audible energy relative to the 0.3–4 kHz vocal core (``P95_active - core_P95 >= rel_thresh_db``), and
+      2. Speech-correlated temporal modulation (``P95_active - quiet_median >= mod_thresh_db`` and
+         ``P95_active - P20_active >= dyn_thresh_db``) so stationary noise shelves above a true
+         voice cutoff (e.g. 40 kHz voice + 20–24 kHz hiss inside a 48 kHz container) are ignored.
+
+    Returns:
+        dict: ``header_sr``, ``effective_bw_hz``, ``raw_effective_sr``, and ``duration_sec``.
+    """
+    x = np.asarray(audio, dtype=np.float32)
+    if x.ndim > 1:
+        x = x.mean(axis=1)
+    sr = int(sample_rate)
+    dur_sec = float(len(x)) / float(max(sr, 1))
+    if len(x) < max(2048, sr // 2) or float(np.max(np.abs(x))) < 1e-6:
+        return {
+            "header_sr": sr,
+            "effective_bw_hz": float(sr) * 0.5,
+            "raw_effective_sr": float(sr),
+            "duration_sec": dur_sec,
+        }
+
+    # For long recordings (> max_sec), pick active vocal windows + a quiet reference slice
+    # rather than fixed start/end chunks (which often land in silent intros/outros of song stems).
+    max_n = int(max_sec * sr)
+    if len(x) > max_n:
+        win_n = sr  # 1-second scan windows
+        n_win = len(x) // win_n
+        if n_win >= 4:
+            rms_w = np.sqrt(np.mean(x[: n_win * win_n].reshape(n_win, win_n) ** 2, axis=1) + 1e-12)
+            order = np.argsort(rms_w)
+            n_pick = max(4, int(max_sec))
+            n_quiet = max(2, min(4, n_pick // 6))
+            n_act = min(n_win - n_quiet, n_pick - n_quiet)
+            chosen = np.sort(np.concatenate([order[:n_quiet], order[-n_act:]]))
+            x = np.concatenate([x[i * win_n : (i + 1) * win_n] for i in chosen])
+        else:
+            x = x[:max_n]
+
+    n_fft = 2048 if sr >= 32000 else 1024
+    hop = n_fft // 4
+    win = np.hanning(n_fft).astype(np.float32)
+    n_frames = max(1, (len(x) - n_fft) // hop + 1)
+    if n_frames < 8:
+        return {
+            "header_sr": sr,
+            "effective_bw_hz": float(sr) * 0.5,
+            "raw_effective_sr": float(sr),
+            "duration_sec": dur_sec,
+        }
+
+    idx = np.arange(n_fft)[None, :] + np.arange(n_frames)[:, None] * hop
+    frames = x[idx] * win[None, :]
+    spec = np.fft.rfft(frames, axis=1)
+    pwr = (spec.real ** 2 + spec.imag ** 2) / (n_fft * float(np.sum(win ** 2))) + 1e-18
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / sr)
+
+    core_mask = (freqs >= 300.0) & (freqs <= 4000.0)
+    core_db = 10.0 * np.log10(np.mean(pwr[:, core_mask], axis=1) + 1e-18)
+    core_p95 = float(np.percentile(core_db, 95))
+    active_mask = core_db >= (core_p95 - 22.0)
+    quiet_mask = core_db <= (core_p95 - 32.0)
+    if int(active_mask.sum()) < 5:
+        active_mask = core_db >= float(np.median(core_db))
+
+    nyq = 0.5 * float(sr)
+    eff_bw = min(nyq, 4000.0)
+    consec_dead = 0
+    f_lo = 4000.0
+    while f_lo < nyq - 100.0:
+        f_hi = min(nyq, f_lo + band_step_hz)
+        bm = (freqs >= f_lo) & (freqs < f_hi)
+        if np.any(bm):
+            b_db = 10.0 * np.log10(np.mean(pwr[:, bm], axis=1) + 1e-18)
+            p95_act = float(np.percentile(b_db[active_mask], 95))
+            p20_act = float(np.percentile(b_db[active_mask], 20))
+            rel_db = p95_act - core_p95
+            dyn_db = p95_act - p20_act
+            if int(quiet_mask.sum()) >= 5:
+                mod_db = p95_act - float(np.median(b_db[quiet_mask]))
+                has_voice_mod = mod_db >= mod_thresh_db
+            else:
+                has_voice_mod = dyn_db >= dyn_thresh_db
+
+            if (rel_db >= rel_thresh_db) and has_voice_mod:
+                eff_bw = f_hi
+                consec_dead = 0
+            else:
+                consec_dead += 1
+                if consec_dead >= 3:
+                    break
+        f_lo += band_step_hz
+
+    raw_eff_sr = min(float(sr), 2.0 * eff_bw)
+    return {
+        "header_sr": sr,
+        "effective_bw_hz": round(float(eff_bw), 1),
+        "raw_effective_sr": round(float(raw_eff_sr), 1),
+        "duration_sec": round(dur_sec, 2),
+    }
+
+
+def quantize_hsvc_sample_rate(
+    raw_sr: float,
+    max_header_sr: int = 48000,
+    min_sr: int = 16000,
+    max_sr: int = 48000,
+    step_hz: int = 2000,
+) -> int:
+    """Snap a continuous effective sample rate to an exact HSVC-compatible multi-rate target.
+
+    Supports arbitrary continuous rates in ``[min_sr, max_sr]`` at ``step_hz`` granularity
+    (default 2,000 Hz, where both 10 ms ``hop_in`` and 5 ms ``hop_dec`` are exact integers),
+    while preserving exact ``44100 Hz`` when a 44.1 kHz dataset genuinely uses its full band.
+    """
+    cap = min(int(max_sr), max(int(min_sr), int(max_header_sr)))
+    # Preserve exact 44.1 kHz when the container is 44.1 kHz and voice reaches >= 20.2 kHz
+    if int(max_header_sr) == 44100 and raw_sr >= 40400.0 and 44100 <= int(max_sr):
+        return 44100
+    # f_hi is already the upper edge of the last active 500 Hz band, so round cleanly without extra inflation
+    target = min(float(cap), float(raw_sr))
+    step = max(200, int(step_hz))
+    snapped = int(round(target / float(step))) * step
+    snapped = max(int(min_sr), min(int(max_sr), snapped))
+    if snapped > cap:
+        snapped = max(int(min_sr), (cap // step) * step)
+    return snapped
+
+
+def detect_dataset_sample_rate(
+    source,
+    max_clips: int = 24,
+    min_sr: int = 16000,
+    max_sr: int = 48000,
+    step_hz: int = 2000,
+) -> dict:
+    """Detect the true duration-weighted median effective sample rate of an audio dataset.
+
+    Args:
+        source: Directory path, single audio file path, or sequence of audio file paths.
+        max_clips: Maximum evenly-spaced files to analyze (default: 24).
+        min_sr: Lower bound for adapted HSVC sample rate (default: 16000).
+        max_sr: Upper bound for adapted HSVC sample rate (default: 48000).
+        step_hz: Quantization granularity in Hz (default: 2000 -> exact integer hops).
+
+    Returns:
+        dict: ``selected_sr``, ``median_header_sr``, ``median_effective_bw_hz``,
+        ``raw_effective_sr``, and ``clips_analyzed``.
+    """
+    import soundfile as sf
+
+    files: list[str] = []
+    if isinstance(source, (str, os.PathLike)):
+        p = str(source)
+        if os.path.isfile(p):
+            files = [p]
+        elif os.path.isdir(p):
+            for root, _, names in os.walk(p):
+                for fn in sorted(names):
+                    if fn.lower().endswith(_AUDIO_EXTS):
+                        files.append(os.path.join(root, fn))
+    else:
+        files = [str(x) for x in source if os.path.isfile(str(x))]
+
+    if not files:
+        return {
+            "selected_sr": int(max_sr),
+            "median_header_sr": int(max_sr),
+            "median_effective_bw_hz": float(max_sr) * 0.5,
+            "raw_effective_sr": float(max_sr),
+            "clips_analyzed": 0,
+        }
+
+    files = sorted(files)
+    if len(files) > max_clips:
+        pick = np.linspace(0, len(files) - 1, num=max_clips, dtype=int)
+        files = [files[i] for i in pick]
+
+    bws, raws, hdrs, weights = [], [], [], []
+    for fp in files:
+        try:
+            w, s = sf.read(fp, dtype="float32")
+            res = detect_clip_effective_bandwidth(w, s)
+            bws.append(res["effective_bw_hz"])
+            raws.append(res["raw_effective_sr"])
+            hdrs.append(res["header_sr"])
+            weights.append(max(0.5, min(60.0, res["duration_sec"])))
+        except Exception:
+            continue
+
+    if not bws:
+        return {
+            "selected_sr": int(max_sr),
+            "median_header_sr": int(max_sr),
+            "median_effective_bw_hz": float(max_sr) * 0.5,
+            "raw_effective_sr": float(max_sr),
+            "clips_analyzed": 0,
+        }
+
+    def _weighted_median(vals, wts) -> float:
+        order = np.argsort(vals)
+        v_arr = np.asarray(vals, dtype=np.float64)[order]
+        w_arr = np.asarray(wts, dtype=np.float64)[order]
+        cdf = np.cumsum(w_arr) / float(np.sum(w_arr))
+        idx = int(np.searchsorted(cdf, 0.5))
+        return float(v_arr[min(idx, len(v_arr) - 1)])
+
+    med_bw = _weighted_median(bws, weights)
+    med_raw = _weighted_median(raws, weights)
+    med_hdr = int(round(_weighted_median(hdrs, weights)))
+    selected = quantize_hsvc_sample_rate(
+        med_raw, max_header_sr=med_hdr, min_sr=min_sr, max_sr=max_sr, step_hz=step_hz
+    )
+    return {
+        "selected_sr": int(selected),
+        "median_header_sr": int(med_hdr),
+        "median_effective_bw_hz": round(med_bw, 1),
+        "raw_effective_sr": round(med_raw, 1),
+        "clips_analyzed": len(bws),
+    }
