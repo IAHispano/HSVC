@@ -38,7 +38,9 @@ Sang-Hoon Lee, Ha-Yeong Choi, Seung-Bin Kim, and Seong-Whan Lee.
 \newblock {HierSpeech++}: Bridging the gap between semantic and acoustic
   representation of speech by hierarchical variational inference for zero-shot
   speech synthesis.
-\newblock \emph{arXiv preprint arXiv:2311.12454}, 2025.
+\newblock \emph{IEEE Transactions on Neural Networks and Learning Systems},
+  36\penalty0 (10):\penalty0 18422--18436, 2025.
+\newblock \doi{10.1109/TNNLS.2025.3584944}.
 
 \bibitem[Liu(2024)]{liu2024seedvc}
 Songting Liu.

@@ -3,17 +3,33 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 
 ROOT = Path("/home/pascal/.cache/Applio/hsvc-polish-20261212/HSVC/paper")
 DATA = ROOT / "data"
 FIGS = ROOT / "figures"
 FIGS.mkdir(parents=True, exist_ok=True)
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from plot_style import (
+    C_CORAL,
+    C_GOLD,
+    C_NAVY,
+    C_PURPLE,
+    C_SLATE,
+    C_SLATE_LT,
+    C_TEAL,
+    add_panel_cards,
+    apply_paper_style,
+    panel_header,
+    style_axes_clean,
+)
 
 
 def main():
@@ -23,7 +39,6 @@ def main():
     v5_scr = json.loads(Path("/home/pascal/.cache/Applio/p225-rc1-20261213/state/p225_hsvc_v5_330k_screen.json").read_text())
     shiro = json.loads(Path("/home/pascal/.cache/Applio/p225-rc1-20261213/state/p225_shiro_screen.json").read_text())
 
-    # Assemble 18-system dataset: (label, x_rt, sg_f1, en_wer, sil_dbfs, comb_db, sr, group)
     points = []
     label_map = {
         "openvoice_v2": ("OpenVoice v2", "ext_speech"),
@@ -46,7 +61,6 @@ def main():
         s, m = d["stress"], d["metrics"]
         points.append((lbl, s["offline_x_rt"], m["singers"]["f1"], m["en"]["wer"], s["silence_floor_dbfs"], s["comb_200hz_db"], s["native_sr"], grp))
 
-    # Add RVC v2, ShiroRVC Nagi2, HSVC V5 FT, HSVC V5 One-Shot
     points.append(("RVC v2 (48k FT)", 10.3, 0.908, 9.70, -52.8, 5.34, 48000, "ft_base"))
     points.append((
         "ShiroRVC Nagi2 (44k FT)",
@@ -79,25 +93,17 @@ def main():
         "hsvc_v5_os",
     ))
 
-    plt.rcParams.update({
-        "font.family": "DejaVu Sans",
-        "font.size": 8.5,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "axes.grid": True,
-        "grid.alpha": 0.25,
-        "grid.linestyle": "--",
-    })
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.4), dpi=300)
+    apply_paper_style()
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, 4.35), dpi=300)
+    plt.subplots_adjust(wspace=0.22, bottom=0.19)
 
     styles = {
-        "hsvc_v5": dict(color="#0E8A7D", marker="*", s=210, zorder=10, edgecolors="black", linewidths=0.8, label="HSVC V5 (48 kHz, Causal 80 ms)"),
-        "hsvc_v5_os": dict(color="#1B4F72", marker="D", s=85, zorder=9, edgecolors="black", linewidths=0.8, label="HSVC V5 One-Shot (48 kHz, Causal)"),
-        "ft_base": dict(color="#D95F02", marker="s", s=58, zorder=7, edgecolors="black", linewidths=0.6, label="Fine-Tuned Baselines (RVC v2, ShiroRVC)"),
-        "ext_svc": dict(color="#7570B3", marker="^", s=62, zorder=6, edgecolors="black", linewidths=0.5, label="External Pitch/SVC Zero-Shot"),
-        "ext_stream": dict(color="#E7298A", marker="P", s=62, zorder=6, edgecolors="black", linewidths=0.5, label="External Causal Streaming (16 kHz)"),
-        "ext_speech": dict(color="#64748B", marker="o", s=44, zorder=5, alpha=0.82, edgecolors="black", linewidths=0.4, label="External Non-F0 Speech VC (16-24 kHz)"),
+        "hsvc_v5": dict(color=C_TEAL, marker="*", s=200, zorder=10, edgecolors="white", linewidths=0.7, label="HSVC V5 (48 kHz, Causal 80 ms)"),
+        "hsvc_v5_os": dict(color=C_NAVY, marker="D", s=74, zorder=9, edgecolors="white", linewidths=0.7, label="HSVC V5 One-Shot (48 kHz, Causal)"),
+        "ft_base": dict(color=C_CORAL, marker="s", s=54, zorder=7, edgecolors="white", linewidths=0.5, label="Fine-Tuned Baselines (RVC v2, ShiroRVC)"),
+        "ext_svc": dict(color=C_PURPLE, marker="^", s=58, zorder=6, edgecolors="white", linewidths=0.5, label="External Pitch/SVC Zero-Shot"),
+        "ext_stream": dict(color="#C2185B", marker="P", s=58, zorder=6, edgecolors="white", linewidths=0.5, label="External Causal Streaming (16 kHz)"),
+        "ext_speech": dict(color=C_SLATE_LT, marker="o", s=42, zorder=5, alpha=0.88, edgecolors="white", linewidths=0.4, label="External Non-F0 Speech VC (16-24 kHz)"),
     }
 
     seen = set()
@@ -108,7 +114,6 @@ def main():
         else:
             seen.add(grp)
         ax1.scatter(xrt, sg_f1, **st)
-        # Clamp silence floor display at -120 dBFS for visual clarity with annotation for -240 dBFS
         sil_plot = -125.0 if sil <= -120.0 else sil
         ax2.scatter(sil_plot, comb, **st)
 
@@ -120,73 +125,77 @@ def main():
             .replace(" (48k FT)", "")
         )
 
-    # Clean non-overlapping annotations on Panel (a)
+    # Panel (a): collision-free annotations
     ann_a = {
-        "HSVC V5 (48k FT, ir=0.3)": (0, -17, "center", "bold", "#0E8A7D"),
-        "HSVC V5 One-Shot (48k)": (0, 10, "center", "bold", "#1B4F72"),
-        "ShiroRVC Nagi2 (44k FT)": (-6, 7, "right", "normal", "#B45309"),
-        "RVC v2 (48k FT)": (7, -11, "left", "normal", "#B45309"),
-        "YingMusic-SVC": (6, 5, "left", "normal", "#5B21B6"),
-        "Seed-VC Singing": (6, -10, "left", "normal", "#5B21B6"),
-        "FreeSVC": (-6, -12, "right", "normal", "#5B21B6"),
-        "HierSpeech++ 48k": (6, 2, "left", "normal", "#5B21B6"),
-        "FACodec v2": (6, 2, "left", "normal", "#475569"),
-        "MeanVC2 (1-NFE)": (6, 5, "left", "normal", "#BE185D"),
-        "OpenVoice v2": (-4, 8, "right", "normal", "#475569"),
-        "Seed-VC Speech": (6, -9, "left", "normal", "#475569"),
+        "HSVC V5 (48k FT, ir=0.3)": (0, -16, "center", "bold", C_TEAL, False),
+        "HSVC V5 One-Shot (48k)": (0, 9, "center", "bold", C_NAVY, False),
+        "ShiroRVC Nagi2 (44k FT)": (-6, 7, "right", "normal", "#B45309", False),
+        "RVC v2 (48k FT)": (7, -10, "left", "normal", "#B45309", False),
+        "YingMusic-SVC": (6, 5, "left", "normal", C_PURPLE, False),
+        "Seed-VC Singing": (6, -10, "left", "normal", C_PURPLE, False),
+        "FreeSVC": (-6, -12, "right", "normal", C_PURPLE, False),
+        "HierSpeech++ 48k": (6, 2, "left", "normal", C_PURPLE, False),
+        "FACodec v2": (6, 2, "left", "normal", C_SLATE, False),
+        "MeanVC2 (1-NFE)": (6, 7, "left", "normal", "#9D174D", False),
+        "OpenVoice v2": (-4, 9, "right", "normal", C_SLATE, False),
+        "Seed-VC Speech": (6, -10, "left", "normal", C_SLATE, False),
     }
     for lbl, xrt, sg_f1, en_wer, sil, comb, sr, grp in points:
         if lbl in ann_a:
-            dx, dy, ha, fw, col = ann_a[lbl]
-            ax1.annotate(clean_lbl(lbl), (xrt, sg_f1), xytext=(dx, dy), textcoords="offset points", ha=ha, fontsize=7.3, fontweight=fw, color=col)
+            dx, dy, ha, fw, col, use_arrow = ann_a[lbl]
+            kw = dict(arrowprops=dict(arrowstyle="-", color="#CBD5E1", lw=0.6)) if use_arrow else {}
+            ax1.annotate(clean_lbl(lbl), (xrt, sg_f1), xytext=(dx, dy), textcoords="offset points", ha=ha, fontsize=7.2, fontweight=fw, color=col, **kw)
 
+    style_axes_clean(ax1, grid_axis="both")
     ax1.set_xscale("log")
-    ax1.set_xlim(1.8, 230)
-    ax1.set_ylim(-0.06, 1.07)
-    ax1.set_xlabel("End-to-End Inference Speed (× Real-Time, log scale, RTX 3060 Ti) →")
-    ax1.set_ylabel("Singing Pitch Continuity F1@50c (↑)")
-    ax1.set_title("(a) Speed vs. Singing Pitch Fidelity (18 Systems)", fontsize=9.5, fontweight="bold", pad=6)
+    ax1.set_xlim(1.8, 240)
+    ax1.set_ylim(-0.07, 1.07)
+    ax1.set_xlabel("End-to-End Inference Speed (x Real-Time, log scale, RTX 3060 Ti)", fontsize=8.0)
+    ax1.set_ylabel("Singing Pitch Continuity F1@50c", fontsize=8.0)
+    panel_header(ax1, "A", "Speed vs. Singing Pitch Fidelity (18 Systems)", accent=C_TEAL, y=1.03, fontsize=9.0)
 
-    # Panel (b): Silence floor vs 200 Hz comb prominence
+    # Panel (b): collision-free annotations with subtle leader lines in right cluster
     ann_b = {
-        "HSVC V5 (48k FT, ir=0.3)": (8, 2, "left", "bold", "#0E8A7D"),
-        "HSVC V5 One-Shot (48k)": (8, -2, "left", "bold", "#1B4F72"),
-        "ShiroRVC Nagi2 (44k FT)": (8, -2, "left", "normal", "#B45309"),
-        "FreeSVC": (6, 3, "left", "normal", "#5B21B6"),
-        "FACodec v2": (6, -9, "left", "normal", "#475569"),
-        "HierSpeech++ 48k": (-7, -2, "right", "normal", "#5B21B6"),
-        "Seed-VC Speech": (0, 8, "center", "normal", "#475569"),
-        "Seed-VC Singing": (-7, 4, "right", "normal", "#5B21B6"),
-        "YingMusic-SVC": (7, -3, "left", "normal", "#5B21B6"),
-        "RVC v2 (48k FT)": (-7, 5, "right", "normal", "#B45309"),
-        "MeanVC2 (1-NFE)": (-6, -12, "right", "normal", "#BE185D"),
-        "vec2wav 2.0": (0, -12, "center", "normal", "#475569"),
+        "HSVC V5 (48k FT, ir=0.3)": (8, 2, "left", "bold", C_TEAL, False),
+        "HSVC V5 One-Shot (48k)": (8, -2, "left", "bold", C_NAVY, False),
+        "ShiroRVC Nagi2 (44k FT)": (8, -2, "left", "normal", "#B45309", False),
+        "FreeSVC": (6, 3, "left", "normal", C_PURPLE, False),
+        "FACodec v2": (6, -9, "left", "normal", C_SLATE, False),
+        "HierSpeech++ 48k": (-7, -2, "right", "normal", C_PURPLE, False),
+        "RVC v2 (48k FT)": (-14, 15, "right", "normal", "#B45309", True),
+        "Seed-VC Singing": (-14, 6, "right", "normal", C_PURPLE, True),
+        "MeanVC2 (1-NFE)": (-8, -11, "right", "normal", "#9D174D", True),
+        "YingMusic-SVC": (-8, -16, "right", "normal", C_PURPLE, True),
+        "Seed-VC Speech": (-2, 16, "right", "normal", C_SLATE, True),
+        "vec2wav 2.0": (-2, -16, "center", "normal", C_SLATE, True),
     }
     for lbl, xrt, sg_f1, en_wer, sil, comb, sr, grp in points:
         if lbl in ann_b:
-            dx, dy, ha, fw, col = ann_b[lbl]
+            dx, dy, ha, fw, col, use_arrow = ann_b[lbl]
             sil_plot = -125.0 if sil <= -120.0 else sil
-            ax2.annotate(clean_lbl(lbl), (sil_plot, comb), xytext=(dx, dy), textcoords="offset points", ha=ha, fontsize=7.3, fontweight=fw, color=col)
+            kw = dict(arrowprops=dict(arrowstyle="-", color="#CBD5E1", lw=0.65, shrinkA=0, shrinkB=2)) if use_arrow else {}
+            ax2.annotate(clean_lbl(lbl), (sil_plot, comb), xytext=(dx, dy), textcoords="offset points", ha=ha, fontsize=7.1, fontweight=fw, color=col, **kw)
 
+    style_axes_clean(ax2, grid_axis="both")
     ax2.axvline(-115, color="#94A3B8", linestyle=":", linewidth=1.0)
-    ax2.text(-124.5, 8.9, "Exact Digital Zero\n(−240 dBFS)", fontsize=6.8, color="#0E8A7D", fontweight="bold", ha="left", va="top")
+    ax2.text(-124.5, 9.0, "Exact Digital Zero\n(-240 dBFS)", fontsize=6.8, color=C_TEAL, fontweight="bold", ha="left", va="top")
     ax2.axhline(0.0, color="#94A3B8", linestyle=":", linewidth=0.9)
-    ax2.set_xlim(-132, -20)
-    ax2.set_ylim(-2.6, 9.5)
+    ax2.set_xlim(-132, -18)
+    ax2.set_ylim(-2.6, 9.6)
     ax2.set_xticks([-125, -100, -80, -60, -40, -25])
-    ax2.set_xticklabels(["−240*", "−100", "−80", "−60", "−40", "−25"])
-    ax2.set_xlabel("2 s Digital Silence Floor (dBFS, lower/left = cleaner) ←")
-    ax2.set_ylabel("200 Hz STFT Comb Prominence (dB, ↓ cleaner)")
-    ax2.set_title("(b) Silence Cleanliness vs. 200 Hz Comb Artifacts", fontsize=9.5, fontweight="bold", pad=6)
+    ax2.set_xticklabels(["-240*", "-100", "-80", "-60", "-40", "-25"])
+    ax2.set_xlabel("2 s Digital Silence Floor (dBFS, lower/left = cleaner)", fontsize=8.0)
+    ax2.set_ylabel("200 Hz STFT Comb Prominence (dB, lower = cleaner)", fontsize=8.0)
+    panel_header(ax2, "B", "Silence Cleanliness vs. 200 Hz Comb Artifacts", accent=C_NAVY, y=1.03, fontsize=9.0)
 
     handles, labels = ax1.get_legend_handles_labels()
-    fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False, fontsize=7.8, bbox_to_anchor=(0.5, -0.02))
-    fig.tight_layout(rect=[0, 0.08, 1, 1])
+    add_panel_cards(fig, [[ax1], [ax2]], accents=[C_TEAL, C_NAVY], pad_top=0.026, pad_bottom=0.022)
+    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, fontsize=7.5, bbox_to_anchor=(0.5, 0.04))
 
     out_pdf = FIGS / "fig_sota_pareto.pdf"
     out_png = FIGS / "fig_sota_pareto.png"
-    fig.savefig(out_pdf, bbox_inches="tight")
-    fig.savefig(out_png, bbox_inches="tight")
+    fig.savefig(out_pdf, bbox_inches="tight", pad_inches=0.06)
+    fig.savefig(out_png, bbox_inches="tight", pad_inches=0.06)
     print(f"Saved {out_pdf} and {out_png}")
 
 

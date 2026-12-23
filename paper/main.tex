@@ -178,7 +178,7 @@ MeanVC2~\citep{ma2026meanvc2} & 1-NFE Causal MeanFlow & 1--3 step DiT + Vocos & 
 \section{Architecture}
 \label{sec:architecture}
 
-Given an input waveform, HSVC extracts aligned 100\,Hz ($10$\,ms hop) controls: linearly upsampled 768-d SSL content embeddings $\bm{C} \in \R^{T \times 768}$ (ContentVec in our released weights; Spin~\citep{chang2023spin} \texttt{spin-v2} in our causal from-scratch model), pitch $\bm{f}_0$ and continuous voicing confidence $\bm{v}$, and full-band and $>3$\,kHz log-RMS energies $(\bm{E}, \bm{E}_{\mathrm{hf}})$ calibrated via active-speech RMS normalization. \Cref{fig:architecture} illustrates the complete 21.80\,M generator.
+Given an input waveform, HSVC extracts aligned 100\,Hz ($10$\,ms hop) controls: linearly upsampled 768-d SSL content embeddings $\bm{C} \in \R^{T \times 768}$ (native Spin~\citep{chang2023spin} \texttt{spin-v2} in released \textbf{HSVC V5}; ContentVec in earlier v4.1 ablations), pitch $\bm{f}_0$ and continuous voicing confidence $\bm{v}$, and full-band and $>3$\,kHz log-RMS energies $(\bm{E}, \bm{E}_{\mathrm{hf}})$ calibrated via active-speech RMS normalization. \Cref{fig:architecture} illustrates the complete 21.80\,M generator.
 
 \begin{figure}[t]
   \centering
@@ -306,7 +306,7 @@ Because HSVC's 256-d speaker-disentangled bottleneck $\bm{z}_{\mathrm{c}}$ expos
 \section{Evaluation}
 \label{sec:experiments}
 
-All local evaluations and single-speaker fine-tuning run on a single NVIDIA GeForce RTX 3060 Ti (8\,GB) and AMD Ryzen 5 5600 (PyTorch 2.11.0+cu128). Multi-speaker base pretraining ran on A100-40GB (\texttt{Spec2D}+SAN) and RTX PRO 6000 (\texttt{HSVC-FIR}), with full from-scratch causal \texttt{spin-v2} pretraining running on RTX 3060 Ti.
+All local evaluations and single-speaker fine-tuning run on a single NVIDIA GeForce RTX 3060 Ti (8\,GB) and AMD Ryzen 5 5600 (PyTorch 2.11.0+cu128). Multi-speaker ablation models ran on A100-40GB (\texttt{v4.1 Spec2D+SAN}) and RTX PRO 6000 (\texttt{HSVC-FIR}), while the final released \textbf{HSVC V5} (\texttt{CausalFreqGroupNorm} + native \texttt{spin-v2}) was trained from scratch for 330k steps on a single RTX 3060 Ti. Throughout, we distinguish generator-only speed ($133.0\times$\,RT), isolated 10\,s end-to-end throughput without FAISS (\texttt{vc-benchmark}: $78.4$--$79.1\times$\,RT; \texttt{p225} one-shot: $73.9\times$\,RT), and full Applio \texttt{p225} pipeline throughput with FAISS retrieval ($41.2\times$\,RT).
 
 \subsection{Multi-Speaker Base Evaluation (\texttt{vc-benchmark}, 18,630 Evaluations)}
 \label{sec:vc-bench-results}
@@ -400,7 +400,7 @@ To benchmark HSVC directly against Applio's incumbent 48\,kHz RVC v2 (HiFi-GAN, 
 \label{fig:p225-rvc}
 \end{figure}
 
-\textbf{HSVC (Domain-Invariant FT, 100e, 13\,min)} outperforms 200-epoch RVC v2 (44\,min) on English WER ($9.16\%$ vs.\ $9.70\%$), Spanish WER ($17.85\%$ vs.\ $21.22\%$, $p<10^{-4}$; winning 181 vs.\ 75 utterances), Pitch F1 across every cohort ($+0.0595$ EN, $+0.0184$ ES, $+0.0352$ singing; all $p<10^{-4}$), missing interior breaks ($0.79\%$ vs.\ $1.18\%$ EN, $1.00\%$ vs.\ $2.18\%$ ES, $0.32\%$ vs.\ $0.62\%$ singing), Spanish/singing dynamics ($0.967/0.965$ vs.\ $0.868/0.933$), and singing loudness stability ($\pm 1.0$ vs.\ $\pm 1.3$\,dB). Relative to strongly anchored fine-tuning (\texttt{Anchored FT}), domain-invariant augmentation and active-RMS calibration lift WeSpeaker by $+0.090$ EN / $+0.164$ ES / $+0.222$ singing (all $p<10^{-4}$), raise 16\,kHz Spanish 8--16\,kHz energy by $+9.0$\,dB, and halve loudness spread. On same-gender female English sources (232 utterances), HSVC nearly ties RVC on speaker similarity (WavLM $0.941$ vs.\ $0.946$, WeSpeaker $0.753$ vs.\ $0.787$) while winning WER ($8.99\%$ vs.\ $9.50\%$) and Pitch F1 ($0.841$ vs.\ $0.791$); the remaining aggregate WeSpeaker gap concentrates on unshifted cross-gender male inputs ($103$--$130$\,Hz at \texttt{pitch=0}). On runtime probes, HSVC runs $8.0\times$ faster offline ($81.8\times$ vs.\ $10.3\times$\,RT), streams 80\,ms chunks in $10.1$\,ms ($1{,}020$\,MB VRAM), holds a $-240.0$\,dBFS silence floor ($187$\,dB cleaner than RVC's $-52.78$\,dBFS), and halves 200\,Hz comb prominence ($2.88$ vs.\ $5.34$\,dB).
+\textbf{HSVC v4.1 (ContentVec, 100e, 13\,min)} outperforms 200-epoch RVC v2 (44\,min) on English WER ($9.16\%$ vs.\ $9.70\%$), Spanish WER ($17.85\%$ vs.\ $21.22\%$, $p<10^{-4}$; winning 181 vs.\ 75 utterances), Pitch F1 across every cohort ($+0.0595$ EN, $+0.0184$ ES, $+0.0352$ singing; all $p<10^{-4}$), missing interior breaks ($0.79\%$ vs.\ $1.18\%$ EN, $1.00\%$ vs.\ $2.18\%$ ES, $0.32\%$ vs.\ $0.62\%$ singing), Spanish/singing dynamics ($0.967/0.965$ vs.\ $0.868/0.933$), and singing loudness stability ($\pm 1.0$ vs.\ $\pm 1.3$\,dB). Relative to strongly anchored fine-tuning (\texttt{Anchored FT}), domain-invariant augmentation and active-RMS calibration lift WeSpeaker by $+0.090$ EN / $+0.164$ ES / $+0.222$ singing (all $p<10^{-4}$), raise 16\,kHz Spanish 8--16\,kHz energy by $+9.0$\,dB, and halve loudness spread. On same-gender female English sources (232 utterances), HSVC v4.1 nearly ties RVC on speaker similarity (WavLM $0.941$ vs.\ $0.946$, WeSpeaker $0.753$ vs.\ $0.787$) while winning WER ($8.99\%$ vs.\ $9.50\%$) and Pitch F1 ($0.841$ vs.\ $0.791$); the remaining aggregate WeSpeaker gap concentrates on unshifted cross-gender male inputs ($103$--$130$\,Hz at \texttt{pitch=0}). Upgrading to native \texttt{spin-v2} in \textbf{HSVC V5} (\Cref{tab:p225-rvc}) pushes cross-lingual and singing fidelity further: cutting full 348-clip Spanish WER to \textbf{14.99\%} (\texttt{ir=0}) / \textbf{16.71\%} (\texttt{ir=0.30}), raising Spanish RMS dynamics to \textbf{0.973} and singing Pitch F1 to \textbf{0.944}, cutting singing interior dropouts to \textbf{0.23\%} (nearly $3\times$ fewer than RVC's $0.62\%$), holding $-240.0$\,dBFS digital silence, and eliminating 200\,Hz comb artifacts ($-1.79$\,dB vs.\ $2.88$\,dB v4.1 and $5.34$\,dB RVC).
 
 \subsection{18-System, 10-Paradigm External SOTA Showdown}
 \label{sec:embedder-shiro}
@@ -416,7 +416,7 @@ To position \textbf{HSVC V5} rigorously across the entire 2023--2026 VC landscap
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrrrrrr@{}}
 \toprule
-\textbf{System (Mode / Paradigm)} & \textbf{SR} & \textbf{xRT $\uparrow$} & \textbf{VRAM} & \textbf{Sil (dB) $\downarrow$} & \textbf{Comb $\downarrow$} & \textbf{EN WER $\downarrow$} & \textbf{EN WL $\uparrow$} & \textbf{EN We $\uparrow$} & \textbf{EN F1 $\uparrow$} & \textbf{ES WER $\downarrow$} & \textbf{ES We $\uparrow$} & \textbf{Sg WL $\uparrow$} & \textbf{Sg F1 $\uparrow$} \\
+\textbf{System (Mode / Paradigm)} & \textbf{SR} & \textbf{$\times$RT $\uparrow$} & \textbf{VRAM} & \textbf{Sil (dB) $\downarrow$} & \textbf{Comb $\downarrow$} & \textbf{EN WER $\downarrow$} & \textbf{EN WL $\uparrow$} & \textbf{EN We $\uparrow$} & \textbf{EN F1 $\uparrow$} & \textbf{ES WER $\downarrow$} & \textbf{ES We $\uparrow$} & \textbf{Sg WL $\uparrow$} & \textbf{Sg F1 $\uparrow$} \\
 \midrule
 \multicolumn{14}{l}{\textit{Fine-Tuned 44.1--48\,kHz Baselines (identical 213 \texttt{p225} training clips)}} \\
 \rowdiv
@@ -519,8 +519,11 @@ We presented \textbf{HSVC V5}, a 21.80\,M 48\,kHz causal harmonic--spectral voic
 % =============================================================================
 % REFERENCES
 % =============================================================================
+{\small
+\setlength{\bibsep}{1.5pt plus 0.4pt}
 \bibliographystyle{unsrtnat}
 \bibliography{references}
+}
 
 % =============================================================================
 % APPENDIX
@@ -552,9 +555,11 @@ For any log-magnitude spectrum $\bm{\ell}_{\mathrm{lin}} = \bm{\ell}\bm{W}_{\mat
 
 \begin{table}[H]
 \centering
+\vspace{-4pt}
 \caption{Core architecture and training hyperparameters for \textbf{HSVC V5 (Causal \texttt{spin-v2})} vs.\ \textbf{HSVC v4.1 (ContentVec)}.}
 \label{tab:hparams}
-\small
+\scriptsize
+\renewcommand{\arraystretch}{0.92}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lcc@{}}
 \toprule
@@ -583,9 +588,11 @@ Pretrain / Fine-Tune Augmentations & HF drop 0.15 / FT: $\pm 12$\,st $f_0$, \tex
 
 \begin{table}[H]
 \centering
+\vspace{-4pt}
 \caption{755.97\,h / 597-speaker / 15-language 48\,kHz pretraining corpus (raw training split: 85.9\% speech, 14.1\% singing; rebalanced via XLS-R $\alpha = 0.5$ to 75\% speech / 25\% singing).}
 \label{tab:corpus}
 \scriptsize
+\renewcommand{\arraystretch}{0.90}
 \setlength{\tabcolsep}{3.5pt}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lllrr@{\hspace{14pt}}lllrr@{}}
@@ -612,9 +619,11 @@ RAVDESS~\citep{livingstone2018ravdess} & EN & Sp./Sg. & 2.53 & 24 & M4Singer~\ci
 
 \begin{table}[H]
 \centering
+\vspace{-4pt}
 \caption{Full 450-cell \texttt{lars76/pitch-benchmark} v2.1 results~\citep{nieradzik2026pitchbenchmark} (10 corpora $\times$ 8 degradations + Clean). \texttt{HSVC\_Hybrid} uses the clean 1-constant average fusion (\texttt{HIGH\_HZ = 650\,Hz}) submitted to \texttt{lars76/pitch-benchmark} PR~\#9.}
 \label{tab:pitch-benchmark-v21}
-\small
+\scriptsize
+\renewcommand{\arraystretch}{0.90}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrr@{}}
 \toprule
@@ -639,11 +648,12 @@ RAVDESS~\citep{livingstone2018ravdess} & EN & Sp./Sg. & 2.53 & 24 & M4Singer~\ci
 \section{Reproducibility and Artifact Provenance}
 \label{app:repro}
 
-All HSVC code is released at \url{https://github.com/IAHispano/HSVC}, integrated into Applio at \url{https://github.com/IAHispano/Applio}, and evaluated via \url{https://github.com/IAHispano/vc-benchmark} (including 18 self-contained algorithm adapters in \texttt{implementations/}). Raw JSON benchmark archives reside in \path{paper/data/} (\texttt{p225\_hsvc\_v5\_full.json}, \texttt{sota\_14ext\_benchmark.json}, \texttt{hsvc\_v5\_oneshot\_benchmark.json}, \texttt{hstts\_v5\_benchmark.json}, \texttt{community\_auto\_sr\_validation.json}, \texttt{v4\_path\_a\_vs\_rc1\_benchmark.json}, \texttt{p225\_hsvc\_v411\_vs\_rvc.json}, and \texttt{v4\_e2e\_triton\_and\_imd.json}).
+All HSVC code is released at \url{https://github.com/IAHispano/HSVC} (\texttt{v5.0.0}), integrated into Applio at \url{https://github.com/IAHispano/Applio}, and evaluated via \url{https://github.com/IAHispano/vc-benchmark} (including 18 self-contained algorithm adapters in \texttt{implementations/}). Raw JSON benchmark archives reside in \texttt{paper/data/} (\texttt{p225\_hsvc\_v5\_full.json}, \texttt{sota\_14ext\_benchmark.json}, \texttt{hsvc\_v5\_oneshot\_benchmark.json}, \texttt{hstts\_v5\_benchmark.json}, \texttt{community\_auto\_sr\_validation.json}, \texttt{v4\_path\_a\_vs\_rc1\_benchmark.json}, \texttt{p225\_hsvc\_v411\_vs\_rvc.json}, and \texttt{v4\_e2e\_triton\_and\_imd.json}).
 
 \begin{center}
+\vspace{-2pt}
 \scriptsize
-\renewcommand{\arraystretch}{0.96}
+\renewcommand{\arraystretch}{0.90}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrl@{}}
 \toprule
