@@ -196,7 +196,140 @@ def main():
     out_png = FIGS / "fig_sota_pareto.png"
     fig.savefig(out_pdf, bbox_inches="tight", pad_inches=0.06)
     fig.savefig(out_png, bbox_inches="tight", pad_inches=0.06)
+    plt.close(fig)
     print(f"Saved {out_pdf} and {out_png}")
+
+    make_fig_p225_hsvc_vs_rvc()
+
+
+def make_fig_p225_hsvc_vs_rvc() -> None:
+    """Fig. 4: Matched 804-utterance p225 showdown — RVC v2 vs HSVC v4.1 vs HSVC V5 (spin-v2)."""
+    import numpy as np
+    from plot_style import BG_TEAL, C_INK, C_TEAL_DK
+
+    v5 = json.loads((DATA / "p225_hsvc_v5_full.json").read_text())
+    v5_ir0 = v5["configs"]["hsvc_v5_100e_ir0"]
+    v5_ir30 = v5["configs"]["hsvc_v5_100e_ir30"]
+
+    apply_paper_style()
+    fig, axes = plt.subplots(
+        1, 3, figsize=(12.2, 3.55), dpi=300,
+        gridspec_kw={"width_ratios": [1.0, 1.38, 1.08], "wspace": 0.26},
+    )
+    plt.subplots_adjust(bottom=0.22)
+
+    col_rvc = C_SLATE_LT
+    col_v41 = C_NAVY
+    col_v5 = C_TEAL
+
+    # ------------------------------------------------------------------
+    # Panel A: Intelligibility (WER %) & Loudness Spread (LUFS SD) — lower is better
+    # ------------------------------------------------------------------
+    ax = axes[0]
+    style_axes_clean(ax, grid_axis="y")
+    cats_a = ["EN WER\n(%)", "ES WER\n(%)", "EN LUFS\nSD (dB)", "Sing LUFS\nSD (dB)"]
+    rvc_a = [9.70, 21.22, 1.0, 1.3]
+    v41_a = [9.16, 17.85, 1.4, 1.0]
+    v5_a = [
+        round(v5_ir0["en"]["wer"]["mean"] * 100.0, 2),
+        round(v5_ir0["es"]["wer"]["mean"] * 100.0, 2),
+        round(v5_ir0["en"]["lufs_sd"], 1),
+        round(v5_ir30["singers"]["lufs_sd"], 1),
+    ]
+    x = np.arange(len(cats_a))
+    w = 0.27
+    ax.bar(x - w, rvc_a, w * 0.92, color=col_rvc, edgecolor="white", lw=0.6, label="RVC v2 (200e, ir=0.75)", zorder=3)
+    ax.bar(x, v41_a, w * 0.92, color=col_v41, edgecolor="white", lw=0.6, label="HSVC v4.1 (100e, CVec)", zorder=3)
+    ax.bar(x + w, v5_a, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, label="HSVC V5 (100e, spin-v2)", zorder=3)
+
+    for xi, rv, v4, v5v in zip(x, rvc_a, v41_a, v5_a):
+        ax.text(xi - w, rv + 0.45, f"{rv:.1f}", ha="center", va="bottom", fontsize=5.6, color=C_SLATE)
+        ax.text(xi, v4 + 0.45, f"{v4:.1f}", ha="center", va="bottom", fontsize=5.6, color=C_NAVY)
+        ax.text(xi + w, v5v + 0.45, f"{v5v:.1f}", ha="center", va="bottom", fontsize=5.8, color=C_TEAL_DK, fontweight="bold")
+
+    ax.set_xticks(x)
+    ax.set_xticklabels(cats_a, fontsize=7.0)
+    ax.set_ylabel("Error (%) / Std Dev (dB, lower = better)", fontsize=7.5)
+    ax.set_ylim(0, 25.0)
+    panel_header(ax, "A", "Intelligibility & Loudness (lower)", accent=C_CORAL, y=1.04, fontsize=8.6)
+
+    # ------------------------------------------------------------------
+    # Panel B: Pitch Continuity, Dynamics & Speaker Transfer (higher is better)
+    # ------------------------------------------------------------------
+    ax = axes[1]
+    style_axes_clean(ax, grid_axis="y")
+    cats_b = ["EN\nF1", "ES\nF1", "Sing\nF1", "ES\nRMS", "EN\nWeSpk", "ES\nWeSpk"]
+    rvc_b = [0.779, 0.817, 0.908, 0.868, 0.731, 0.715]
+    v41_b = [0.838, 0.835, 0.943, 0.967, 0.669, 0.632]
+    v5_b = [
+        v5_ir0["en"]["pitch_f1_50c"]["mean"],
+        v5_ir0["es"]["pitch_f1_50c"]["mean"],
+        v5_ir0["singers"]["pitch_f1_50c"]["mean"],
+        v5_ir0["es"]["rms"]["mean"],
+        v5_ir30["en"]["we_target"]["mean"],
+        v5_ir30["es"]["we_target"]["mean"],
+    ]
+    xb = np.arange(len(cats_b))
+    ax.bar(xb - w, rvc_b, w * 0.92, color=col_rvc, edgecolor="white", lw=0.6, zorder=3)
+    ax.bar(xb, v41_b, w * 0.92, color=col_v41, edgecolor="white", lw=0.6, zorder=3)
+    ax.bar(xb + w, v5_b, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, zorder=3)
+
+    for xi, rv, v4, v5v in zip(xb, rvc_b, v41_b, v5_b):
+        # Slight vertical stagger on middle bar when adjacent bars are nearly equal
+        bump = 0.042 if abs(v4 - v5v) < 0.025 else 0.015
+        ax.text(xi - w, rv + 0.015, f"{rv:.2f}", ha="center", va="bottom", fontsize=5.3, color=C_SLATE)
+        ax.text(xi, v4 + bump, f"{v4:.2f}", ha="center", va="bottom", fontsize=5.3, color=C_NAVY)
+        ax.text(xi + w, v5v + 0.015, f"{v5v:.2f}", ha="center", va="bottom", fontsize=5.5, color=C_TEAL_DK, fontweight="bold")
+
+    ax.set_xticks(xb)
+    ax.set_xticklabels(cats_b, fontsize=7.0)
+    ax.set_ylabel("Score (0–1, higher = better)", fontsize=7.5)
+    ax.set_ylim(0, 1.15)
+    panel_header(ax, "B", "Pitch, Dynamics & Speaker Transfer", accent=C_NAVY, y=1.04, fontsize=8.6)
+
+    # ------------------------------------------------------------------
+    # Panel C: Runtime, Adaptation Efficiency & 200 Hz Comb Artifacts
+    # ------------------------------------------------------------------
+    ax = axes[2]
+    style_axes_clean(ax, grid_axis="y")
+    cats_c = ["Speed\n(xRT ↑)", "FT Time\n(min ↓)", "Params\n(M ↓)", "200Hz Comb\n(dB ↓)"]
+    rvc_c = [10.3, 44.0, 55.2, 5.34]
+    v41_c = [81.8, 13.0, 21.8, 2.88]
+    v5_c = [79.1, 13.0, 21.8, 0.0]  # actual -1.79 dB (below noise floor), clamped to 0 for positive bar scale
+    xc = np.arange(len(cats_c))
+    ax.bar(xc - w, rvc_c, w * 0.92, color=col_rvc, edgecolor="white", lw=0.6, zorder=3)
+    ax.bar(xc, v41_c, w * 0.92, color=col_v41, edgecolor="white", lw=0.6, zorder=3)
+    ax.bar(xc + w, v5_c, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, zorder=3)
+
+    for idx, (xi, rv, v4, v5v) in enumerate(zip(xc, rvc_c, v41_c, v5_c)):
+        bump = 4.2 if (idx in (0, 1, 2)) else 1.5
+        ax.text(xi - w, rv + 1.5, f"{rv:.0f}" if idx in (1, 2) else f"{rv:.1f}", ha="center", va="bottom", fontsize=5.5, color=C_SLATE)
+        ax.text(xi, v4 + bump, f"{v4:.0f}" if idx in (1, 2) else f"{v4:.1f}", ha="center", va="bottom", fontsize=5.5, color=C_NAVY)
+        lbl5 = "-1.8" if idx == 3 else (f"{v5v:.0f}" if idx in (1, 2) else f"{v5v:.1f}")
+        ax.text(xi + w, v5v + 1.5, lbl5, ha="center", va="bottom", fontsize=5.7, color=C_TEAL_DK, fontweight="bold")
+
+    ax.text(
+        0.98, 0.96,
+        "HSVC V5 Guarantees:\nSilence: -240.0 dBFS (RVC -52.8)\n80 ms Stream: 9.9 ms (RVC N/A)\nCausality Leak >50 ms: 0.00",
+        transform=ax.transAxes, ha="right", va="top", fontsize=6.0, color=C_INK,
+        bbox=dict(boxstyle="round,pad=0.28", facecolor=BG_TEAL, edgecolor=C_TEAL, lw=0.65, alpha=0.95),
+        zorder=6,
+    )
+
+    ax.set_xticks(xc)
+    ax.set_xticklabels(cats_c, fontsize=7.0)
+    ax.set_ylabel("Value (units per axis)", fontsize=7.5)
+    ax.set_ylim(0, 96)
+    panel_header(ax, "C", "Runtime, Efficiency & Artifacts", accent=C_TEAL, y=1.04, fontsize=8.6)
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    add_panel_cards(fig, [[axes[0]], [axes[1]], [axes[2]]], accents=[C_CORAL, C_NAVY, C_TEAL], pad_top=0.026, pad_bottom=0.024)
+    fig.legend(handles, labels, loc="upper center", ncol=3, frameon=False, fontsize=7.5, bbox_to_anchor=(0.5, 0.04))
+
+    out_pdf = FIGS / "fig_p225_hsvc_vs_rvc.pdf"
+    fig.savefig(out_pdf, bbox_inches="tight", pad_inches=0.06)
+    plt.close(fig)
+    print(f"Saved {out_pdf}")
 
 
 if __name__ == "__main__":

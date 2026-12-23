@@ -275,43 +275,43 @@ def make_fig_v4_benchmark_robustness() -> None:
     x = np.arange(len(conds))
 
     series = [
-        ("v1 (100k)", [80.2, 78.2, 73.3, 68.0, 54.4], [1.5, 2.0, 1.8, 1.8, 1.5], C_SLATE, "s", "-", 1.05),
-        ("v3.1 (5k)", [79.1, 77.9, 73.5, 66.6, 53.0], [1.7, 1.8, 1.7, 1.9, 1.6], C_NAVY, "D", "-", 1.25),
-        ("v3 (350k)", [78.4, 77.4, 73.1, 66.1, 52.6], [1.7, 1.8, 1.7, 1.9, 1.6], C_GOLD, "^", ":", 1.10),
-        ("v4.1 (15k)", [78.8, 77.6, 73.6, 66.6, 52.6], [1.8, 1.9, 1.7, 1.8, 1.6], C_CORAL, "*", "-", 1.70),
-        ("v4 (30k)", [76.6, 75.1, 73.0, 62.1, 49.5], [1.8, 1.8, 1.7, 1.8, 1.6], C_TEAL, "o", "--", 1.35),
+        ("v1 (100k)", [80.2, 78.2, 73.3, 68.0, 54.4], [1.5, 2.0, 1.8, 1.8, 1.5], C_SLATE, "s", "-", 1.00),
+        ("v3 (350k)", [78.4, 77.4, 73.1, 66.1, 52.6], [1.7, 1.8, 1.7, 1.9, 1.6], C_GOLD, "^", ":", 1.05),
+        ("v4 (30k FIR)", [76.6, 75.1, 73.0, 62.1, 49.5], [1.8, 1.8, 1.7, 1.8, 1.6], C_PURPLE, "o", "--", 1.25),
+        ("v4.1 (15k CVec)", [78.8, 77.6, 73.6, 66.6, 52.6], [1.8, 1.9, 1.7, 1.8, 1.6], C_CORAL, "D", "-", 1.45),
+        ("V5 (330k spin-v2)", [75.7, 75.1, 71.4, 65.5, 51.0], [2.9, 2.9, 2.7, 3.1, 2.8], C_TEAL, "*", "-", 1.80),
     ]
 
-    offsets = np.linspace(-0.14, 0.14, len(series))
+    offsets = np.linspace(-0.16, 0.16, len(series))
     for off, (label, vals, cis, col, mk, ls, lw) in zip(offsets, series):
-        ms = 7.2 if mk == "*" else 4.2
+        ms = 7.6 if mk == "*" else 4.2
         ax.errorbar(
             x + off, vals, yerr=cis,
             label=label, color=col, marker=mk, markersize=ms,
             markeredgecolor="white", markeredgewidth=0.5,
-            linestyle=ls, linewidth=lw, elinewidth=0.80, capsize=1.8,
-            alpha=0.96 if "v4" in label or "v3.1" in label else 0.78,
-            zorder=6 if "v4.1" in label else (4 if "v4" in label else 3),
+            linestyle=ls, linewidth=lw, elinewidth=0.75, capsize=1.7,
+            alpha=0.98 if ("V5" in label or "v4.1" in label) else 0.78,
+            zorder=7 if "V5" in label else (6 if "v4.1" in label else 3),
         )
 
     ax.annotate(
-        "v4.1 closes\nnoise (+4.5) &\nreverb (+3.1) gaps",
-        xy=(3.10, 66.8), xytext=(3.35, 79.8),
-        fontsize=6.2, color=C_CORAL, fontweight="bold", ha="center", va="center",
-        bbox=dict(boxstyle="round,pad=0.22", facecolor=BG_CORAL, edgecolor=C_CORAL, lw=0.65, alpha=0.96),
-        arrowprops=dict(arrowstyle="-|>,head_length=0.34,head_width=0.20", color=C_CORAL, lw=0.95, connectionstyle="arc3,rad=0.14"),
-        zorder=7,
+        "Spec2D+SAN (v4.1/V5)\ncloses FIR noise (+3.4–4.5)\n& reverb (+1.5–3.1) gaps",
+        xy=(3.12, 66.4), xytext=(3.18, 80.5),
+        fontsize=6.0, color=C_TEAL_DK, fontweight="bold", ha="center", va="center",
+        bbox=dict(boxstyle="round,pad=0.22", facecolor=BG_TEAL, edgecolor=C_TEAL, lw=0.65, alpha=0.96),
+        arrowprops=dict(arrowstyle="-|>,head_length=0.34,head_width=0.20", color=C_TEAL, lw=0.95, connectionstyle="arc3,rad=0.14"),
+        zorder=8,
     )
 
     ax.set_xticks(x)
     ax.set_xticklabels(conds, fontsize=7.0)
     ax.set_ylabel("Mean VC Score (95% CI, $\\uparrow$)")
     panel_header(ax, "b", "5-Condition Robustness", accent=C_NAVY)
-    ax.set_xlim(-0.45, 4.48)
-    ax.set_ylim(44.5, 86.8)
+    ax.set_xlim(-0.48, 4.50)
+    ax.set_ylim(43.5, 87.2)
     ax.set_yticks([45, 55, 65, 75, 85])
-    ax.legend(loc="lower left", frameon=False, fontsize=6.3, ncol=1,
-              handlelength=1.5, labelspacing=0.18)
+    ax.legend(loc="lower left", frameon=False, fontsize=6.0, ncol=1,
+              handlelength=1.5, labelspacing=0.16)
 
     # ------------------------------------------------------------------
     # Panel (c): Offline vs. 80 ms Streaming VRAM & Latency
@@ -319,10 +319,10 @@ def make_fig_v4_benchmark_robustness() -> None:
     ax = axes[2]
     style_axes_clean(ax, grid_axis="x")
 
-    gens = ["v2\n(156k)", "v3\n(350k)", "v3.1\n(5k)", "v4\n(40k)", "v4.1\n(15k)"]
-    vram_off = [1639, 1693, 1639, 3308, 1631]
-    vram_str = [982, 1036, 1000, 992, 979]
-    lat_str = [9.8, 9.8, 9.8, 13.6, 10.2]
+    gens = ["v3\n(350k)", "v3.1\n(5k)", "v4\n(40k)", "v4.1\n(15k)", "V5\n(330k)"]
+    vram_off = [1693, 1639, 3308, 1631, 1643]
+    vram_str = [1036, 1000, 992, 979, 186]
+    lat_str = [9.8, 9.8, 13.6, 10.2, 9.9]
     y = np.arange(len(gens))
     h = 0.34
 
@@ -330,27 +330,29 @@ def make_fig_v4_benchmark_robustness() -> None:
         if yi % 2 == 0:
             ax.axhspan(yi - 0.45, yi + 0.45, color=C_ZEBRA, zorder=0)
 
-    ax.barh(y - h / 2, vram_off, height=h, color=C_SLATE_LT, edgecolor="white",
+    off_cols = [C_SLATE_LT, C_SLATE_LT, C_SLATE_LT, C_SLATE_LT, C_NAVY]
+    ax.barh(y - h / 2, vram_off, height=h, color=off_cols, edgecolor="white",
             linewidth=0.6, label="Offline (10s)", zorder=3)
-    bar_cols = [C_TEAL, C_TEAL, C_TEAL, C_TEAL_DK, C_CORAL]
+    bar_cols = [C_SLATE, C_SLATE, C_PURPLE, C_CORAL, C_TEAL]
     ax.barh(y + h / 2, vram_str, height=h, color=bar_cols, edgecolor="white",
             linewidth=0.6, label="Stream (80 ms)", zorder=3)
 
     for yi, vo, vs, lat in zip(y, vram_off, vram_str, lat_str):
-        is_pa = (yi == 4)
+        is_v5 = (yi == 4)
         ax.text(vo + 70, yi - h / 2, f"{vo:,}", va="center", ha="left",
-                fontsize=6.2, color=C_CORAL if is_pa else C_SLATE,
-                fontweight="bold" if is_pa else "normal")
-        ax.text(vs + 70, yi + h / 2, f"{vs:,} ({lat:.1f}ms)", va="center", ha="left",
-                fontsize=6.2, color=C_CORAL if is_pa else C_TEAL_DK,
-                fontweight="bold" if is_pa else "normal")
+                fontsize=6.2, color=C_NAVY if is_v5 else C_SLATE,
+                fontweight="bold" if is_v5 else "normal")
+        suf = "*" if is_v5 else ""
+        ax.text(vs + 70, yi + h / 2, f"{vs:,}{suf} ({lat:.1f}ms)", va="center", ha="left",
+                fontsize=6.2, color=C_TEAL_DK if is_v5 else (C_CORAL if yi == 3 else C_SLATE),
+                fontweight="bold" if is_v5 else "normal")
 
     ax.set_yticks(y)
     ax.set_yticklabels(gens, fontsize=7.0)
     ax.set_ylim(4.60, -1.05)
-    ax.set_xlabel("Peak VRAM (MB, $\\downarrow$)")
+    ax.set_xlabel("Peak VRAM (MB, $\\downarrow$; *V5 gen-only)")
     panel_header(ax, "c", "Offline vs. Stream VRAM", accent=C_TEAL)
-    ax.set_xlim(0, 4400)
+    ax.set_xlim(0, 4450)
     ax.set_xticks([0, 1000, 2000, 3000, 4000])
     ax.legend(loc="upper left", ncol=2, frameon=False, fontsize=6.4,
               handlelength=1.0, columnspacing=0.8, bbox_to_anchor=(-0.03, 1.02))

@@ -251,8 +251,10 @@ ShiroRVC (Flow + Nagi2)~\citep{shirorvc2026} & 86.90\,M (65.3+21.6) & --- & --- 
 ShiroRVC (Flow + ChouwaGAN) & 68.89\,M (65.3+3.6) & --- & --- & $34.8\times$\,RT & N/A & 1,903\,MB / N/A \\
 \rowdiv
 HSVC-FIR (Time-Domain alternative) & 19.51\,M & 5.06\,M & 24.57\,M & $57.5\times$\,RT & 13.6\,ms & 3,308\,MB / 970\,MB \\
+\rowdiv
+HSVC v4.1 (\texttt{Spec2D}+SAN, ContentVec) & 21.80\,M & 5.06\,M & 26.86\,M & $81.8\times$\,RT & 10.1\,ms & 1,631\,MB / 979\,MB \\
 \midrule
-\textbf{HSVC (Proposed \texttt{Spec2D}+SAN)} & \textbf{21.80\,M} & \textbf{5.06\,M} & \textbf{26.86\,M} & $\mathbf{81.8\times}$\textbf{\,RT} & \textbf{10.1\,ms} & \textbf{1,631\,MB / 979\,MB} \\
+\textbf{HSVC V5 (Causal \texttt{Spec2D}+SAN, \texttt{spin-v2})} & \textbf{21.80\,M} & \textbf{5.06\,M} & \textbf{26.86\,M} & $\mathbf{79.1\times}$\textbf{\,RT} & \textbf{9.9\,ms} & \textbf{1,643\,MB / 186\,MB$^*$} \\
 \bottomrule
 \end{tabular}%
 }
@@ -340,7 +342,7 @@ HSVC-FIR (Time-Domain + SAN, 40k) & 66.7 $\pm$ 1.0 & 2--17 & 76.1 & 61.0 & 49.0 
 \begin{figure}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig_v4_benchmark_robustness.pdf}
-  \caption{\textbf{Multi-speaker pretraining convergence, 5-condition robustness, and streaming memory (RTX 3060 Ti).} (a) \texttt{v4.1} (\texttt{Spec2D}+SAN) surpasses \texttt{v3 (350k)} by step 5k and peaks at 15k ($69.9$), beating \texttt{v4} (\texttt{LinearFIR}) by $+2.6$--$3.2$ points. (b) \texttt{v4.1} eliminates \texttt{LinearFIR}'s noise and reverberation regressions. (c) \texttt{v4.1} cuts offline VRAM $2\times$ below \texttt{LinearFIR} ($1{,}631$ vs.\ $3{,}308$\,MB) and streams 80\,ms chunks in $979$\,MB / $10.2$\,ms.}
+  \caption{\textbf{Multi-speaker pretraining convergence, 5-condition robustness, and streaming memory (RTX 3060 Ti).} (a) \texttt{v4.1} (\texttt{Spec2D}+SAN) surpasses \texttt{v3 (350k)} by step 5k and peaks at 15k ($69.9$), beating \texttt{v4} (\texttt{LinearFIR}) by $+2.6$--$3.2$ points. (b) \texttt{Spec2D}+SAN (\texttt{v4.1} and released causal \textbf{HSVC V5}) eliminates \texttt{LinearFIR}'s noise and reverberation regressions. (c) Both \texttt{v4.1} and \textbf{HSVC V5} cut offline VRAM $2\times$ below \texttt{LinearFIR} ($1{,}631$--$1{,}643$ vs.\ $3{,}308$\,MB), with \textbf{V5} streaming 80\,ms chunks in \textbf{9.9\,ms} ($186$\,MB generator-only VRAM$^*$).}
   \label{fig:vc-bench-robustness}
 \end{figure}
 
@@ -396,7 +398,7 @@ To benchmark HSVC directly against Applio's incumbent 48\,kHz RVC v2 (HiFi-GAN, 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/fig_p225_hsvc_vs_rvc.pdf}
-\caption{\textbf{Matched \texttt{p225} single-speaker showdown across 804 unseen utterances (RTX 3060 Ti).} (a) WER and LUFS sd ($\downarrow$). (b) Pitch F1 and speaker transfer (including same-gender female \texttt{EN-F}, 16\,kHz ES, and singing WeSpeaker, $\uparrow$). (c) Offline speed ($81.8\times$ vs.\ $10.3\times$\,RT), fine-tuning time ($13$ vs.\ $44$\,min), parameters ($21.8$ vs.\ $55.2$\,M), 200\,Hz comb ($2.9$ vs.\ $5.3$\,dB), silence floor ($-240.0$ vs.\ $-52.8$\,dBFS), and native 80\,ms streaming ($10.1$\,ms vs.\ N/A).}
+\caption{\textbf{Matched \texttt{p225} single-speaker showdown across 804 unseen utterances: RVC v2 vs.\ HSVC v4.1 vs.\ HSVC V5 (RTX 3060 Ti).} (a) WER and LUFS SD ($\downarrow$): \textbf{HSVC V5} cuts full 348-clip Spanish WER to \textbf{15.0\%} (vs.\ $17.9\%$ v4.1 and $21.2\%$ RVC v2) and singing LUFS SD to \textbf{0.9\,dB}. (b) Pitch F1, Spanish RMS dynamics, and WeSpeaker transfer ($\uparrow$): V5 leads singing F1 ($0.94$) and Spanish RMS ($0.97$). (c) Offline speed ($79.1\times$ isolated / $81.8\times$ v4.1 vs.\ $10.3\times$\,RT RVC), fine-tuning time ($13$ vs.\ $44$\,min), parameters ($21.8$ vs.\ $55.2$\,M), and 200\,Hz comb (\textbf{$-1.8$\,dB} V5 vs.\ $2.9$\,dB v4.1 and $5.3$\,dB RVC), with $-240.0$\,dBFS silence and $9.9$\,ms native 80\,ms streaming.}
 \label{fig:p225-rvc}
 \end{figure}
 
