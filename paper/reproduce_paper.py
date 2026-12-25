@@ -1,4 +1,4 @@
-"""One-command reproducibility and integrity verifier for HSVC_Technical_Report.pdf.
+"""One-command reproducibility and integrity verifier for HSVC_Paper.pdf.
 
 Verifies:
   1. SHA-256 integrity of every archived dataset in paper/data/ against SHA256SUMS.txt.
@@ -77,6 +77,14 @@ def verify_headline_numbers() -> None:
     assert upg["stateful_streaming"]["chunk_ms_40_cpu_4t_ra"]["stateful_rtf95"] < 0.5
     assert upg["broadband_pink_noise_guard"]["pink_noise_3spk_voicing_pct"]["causal_sm5_mean"] < 1.5
     assert upg["broadband_pink_noise_guard"]["real_audio_safety_audit"]["synthetic_formant_whisper"]["max_bb_prob"] == 0.0
+
+    emb = json.loads((DATA_DIR / "embedded_index_bench.json").read_text(encoding="utf-8"))
+    assert emb["source_vectors"]["k4096_int8_mb"] < 3.5
+    assert emb["retrieval_latency_10s_ms"]["k4096_int8_gpu"] < 2.0
+    assert (
+        emb["synthesis_p225_unseen_48clips"]["K4096_INT8 (ir=0.75)"]["EN"]["wavlm"]
+        > emb["synthesis_p225_unseen_48clips"]["FAISS (ir=0.75)"]["EN"]["wavlm"]
+    )
     print("[OK] Verified paper headline statistics against archived JSON data")
 
 
@@ -101,7 +109,7 @@ def regenerate_figures() -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Verify & reproduce HSVC technical report artifacts.")
+    ap = argparse.ArgumentParser(description="Verify & reproduce HSVC paper artifacts.")
     ap.add_argument("--verify-only", action="store_true", help="Only verify checksums, numbers, and hygiene.")
     ap.add_argument("--regenerate-figures", action="store_true", help="Also regenerate paper vector figures.")
     args = ap.parse_args()

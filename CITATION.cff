@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "HSVC: Harmonic-Spectral Voice Conversion"
-message: "If you use HSVC, HSTTS, or the technical report in your research, please cite it using these metadata."
+message: "If you use HSVC, HSTTS, or the paper in your research, please cite it using these metadata."
 type: software
 authors:
   - family-names: "Aznar"
@@ -20,13 +20,12 @@ keywords:
   - real-time-streaming
   - flow-matching-tts
 preferred-citation:
-  type: report
+  type: article
   title: "HSVC: Harmonic-Spectral Voice Conversion"
   authors:
     - family-names: "Aznar"
       given-names: "Pascal"
       affiliation: "AI Hispano"
   year: 2026
-  institution:
-    name: "AI Hispano"
+  journal: "Preprint"
   url: "https://github.com/IAHispano/HSVC"

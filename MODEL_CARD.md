@@ -16,7 +16,7 @@ Following Mitchell et al. (2019), *Model Cards for Model Reporting*, this card d
 | **Native Sample Rate** | 48 kHz (prefix-sliced multi-rate inference & modulation-gated `Auto-SR` across 16–48 kHz) |
 | **Code License** | MIT (`LICENSE`) |
 | **Checkpoint Rights** | Pretrained weights aggregate heterogeneous third-party corpora (see Section 3); no commercial-use warranty is granted without an independent corpus licensing review. |
-| **Technical Report** | [`paper/HSVC_Technical_Report.pdf`](paper/HSVC_Technical_Report.pdf) |
+| **Paper (Preprint)** | [`paper/HSVC_Paper.pdf`](paper/HSVC_Paper.pdf) |
 | **Contact** | `blaise@applio.org` |
 
 ---

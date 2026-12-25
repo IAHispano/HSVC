@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/IAHispano/HSVC/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://github.com/IAHispano/HSVC/blob/main/pyproject.toml)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M)
-[![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf)
+[![Paper](https://img.shields.io/badge/Paper-PDF-B31B1B.svg)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf)
 
 **A strictly causal 48 kHz harmonic-spectral architecture for speech and singing voice conversion, one-shot vocal-color cloning, and multilingual TTS, with automatic multi-rate bandwidth adaptation (`sample_rate="auto"`) and 80 ms real-time streaming.**
 
@@ -14,7 +14,7 @@ Developed by [AI Hispano](https://github.com/IAHispano), HSVC is a standalone Py
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-[Technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
+[Paper (PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
 ## At a glance
 
@@ -395,7 +395,7 @@ Training uses a 5.06M 12-head `MultiDomainSANDiscriminator` with five period bra
 
 The earlier experimental `LinearFIRVocoder` (19.51M, `HSVC-FIR`) replaced STFT filtering with time-varying FIR synthesis and a fused Triton kernel, but showed lower noise and reverb robustness and 2× higher offline VRAM; see Section 3.4 and Section 6.1 of the report.
 
-See Figure 1 and Sections 3–4 of the [technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf) for the full architecture, inference artifact controls, and formal DSP proofs (Appendix A).
+See Figure 1 and Sections 3–4 of the [paper](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) for the full architecture, inference artifact controls, and formal DSP proofs (Appendix A).
 
 ### Training corpus
 
@@ -405,7 +405,7 @@ See Section 4, Section 7, Appendix B, and Appendix C of the report for the audit
 
 ## Evaluation
 
-The following results are reported in the [technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf). The protocols measure different aspects of the system and should not be interpreted as a single quality or latency benchmark.
+The following results are reported in the [paper](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf). The protocols measure different aspects of the system and should not be interpreted as a single quality or latency benchmark.
 
 ### Model size
 
@@ -455,7 +455,7 @@ Trained on identical 213 VCTK `p225` PCM-24 clips (`723.87 s`), identical `Paire
 | **Runtime** Offline ×RT ↑ / 80 ms Stream ↓ / VRAM ↓ | 10.3× / N/A / 1,838 MB | **81.8×** / 10.1 ms / **1,642 MB** | 41.2× (FAISS) / 79.1× (isolated) · **9.9–10.4 ms** · **186 MB** gen stream |
 | **Artifacts** Silence floor ↓ / 200 Hz comb ↓ | −52.8 dBFS / 5.34 dB | **−240.0 dBFS** / 2.88 dB | **−240.0 dBFS** / **−1.79 dB** |
 
-See Section 6.3 of the [technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf) and the companion [`vc-benchmark` report](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Report.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
+See Section 6.3 of the [paper](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) and the companion [`vc-benchmark` paper](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Report.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
 
 ### Multi-rate synthesis
 
@@ -481,25 +481,26 @@ The 23-configuration leaderboard reproduces with `vc-bench-eval` from [IAHispano
 - **Zero-shot unseen-speaker similarity:** The 2.64M `HSVCReferenceEncoder` enables fast one-shot VC, vocal-color transfer, and one-shot TTS, but trails multi-step diffusion/flow baselines on unseen-speaker WeSpeaker similarity (`0.331` EN zero-shot vs. `0.658–0.669` fine-tuned). Single-speaker fine-tuning (`13 min`) remains recommended for maximum unseen target identity.
 - **Reverberation and pink-noise gating:** Room reverberation remains the hardest acoustic degradation across all evaluated architectures, and `HSVC V5 Multi-Spk` shows `33.3%` spurious voicing on pure pink noise (`4.5%` on `One-Shot`).
 - **End-to-end waveform causality:** While `CausalFreqGroupNorm` strictly bounds generator lookahead within `50 ms` (`reduce_artifacts=False`), replacing offline zero-phase 45 Hz `sosfiltfilt` preprocessing with a stateful causal IIR `sosfilt` filter remains future work for fully waveform-causal live deployment.
-- **Consent and licensing:** Obtain explicit consent from target speakers for training, conversion, and distribution; do not use the project for impersonation or fraud. The MIT source license does not establish clearance of all training-audio rights (including GTSinger's noncommercial/share-alike license and a synthetic Vietnamese TTS subset documented in `paper/data/corpus_sources.json`). See Section 7 of the technical report.
+- **Consent and licensing:** Obtain explicit consent from target speakers for training, conversion, and distribution; do not use the project for impersonation or fraud. The MIT source license does not establish clearance of all training-audio rights (including GTSinger's noncommercial/share-alike license and a synthetic Vietnamese TTS subset documented in `paper/data/corpus_sources.json`). See Section 7 of the paper.
 
 Report suspected misuse to [blaise@applio.org](mailto:blaise@applio.org).
 
 ## Citation
 
-If you use HSVC in your research, please cite the technical report:
+If you use HSVC in your research, please cite the paper:
 
 ```bibtex
-@misc{aznar2026hsvc,
+@article{aznar2026hsvc,
   title={{HSVC}: Harmonic--Spectral Voice Conversion},
   author={Aznar, Pascal},
   year={2026},
-  howpublished={AI Hispano Technical Report, \url{https://github.com/IAHispano/HSVC}}
+  journal={Preprint},
+  url={https://github.com/IAHispano/HSVC}
 }
 ```
 
-- [Technical report (PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf)
-- [LaTeX source and report materials](https://github.com/IAHispano/HSVC/tree/main/paper)
+- [Paper (PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf)
+- [LaTeX source and reproducibility artifacts](https://github.com/IAHispano/HSVC/tree/main/paper)
 - [arXiv submission archive](https://github.com/IAHispano/HSVC/blob/main/paper/arxiv_submission.tar.gz)
 
 ## Related projects
@@ -509,4 +510,4 @@ If you use HSVC in your research, please cite the technical report:
 
 ## License
 
-The HSVC package source is released under the [MIT License](https://github.com/IAHispano/HSVC/blob/main/LICENSE). The checkpoint repository displays MIT metadata; underlying corpus terms, speaker permissions, and checkpoint redistribution rights require separate review. See Section 7 of the technical report.
+The HSVC package source is released under the [MIT License](https://github.com/IAHispano/HSVC/blob/main/LICENSE). The checkpoint repository displays MIT metadata; underlying corpus terms, speaker permissions, and checkpoint redistribution rights require separate review. See Section 7 of the paper.
