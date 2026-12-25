@@ -548,29 +548,67 @@ def train_hsvc(
         resolved_disc = _resolve_optional_checkpoint(base_discriminator, cache_dir=cache_dir)
         finetune_mode = bool(resolved_base)
 
+        # Auto-detect HSVC-native prepared dataset inside an Applio experiment directory
+        # (if the user later re-ran legacy 2-step Preprocess + Extract, honor the newer layout)
+        resolved_manifest_path = manifest_path
+        resolved_feat_dir = feat_dir
+        if exp_dir and not resolved_manifest_path:
+            hsvc_prep_manifest = os.path.join(exp_dir, "hsvc_prepared", "manifest.json")
+            hsvc_prep_feats = os.path.join(exp_dir, "hsvc_prepared", "features")
+            if os.path.isfile(hsvc_prep_manifest) and os.path.isdir(hsvc_prep_feats):
+                legacy_filelist = os.path.join(exp_dir, "filelist.txt")
+                legacy_extracted = os.path.join(exp_dir, "extracted")
+                use_native_prep = True
+                if os.path.isfile(legacy_filelist) and os.path.isdir(legacy_extracted):
+                    try:
+                        if os.path.getmtime(legacy_filelist) > os.path.getmtime(hsvc_prep_manifest):
+                            use_native_prep = False
+                    except OSError:
+                        pass
+                if use_native_prep:
+                    resolved_manifest_path = hsvc_prep_manifest
+                    resolved_feat_dir = hsvc_prep_feats
+
         # Auto-detect true effective vocal sample rate from actual dataset audio (ignoring upsampled noise floors)
         sr_int = 0
         if isinstance(sample_rate, str) and sample_rate.strip().lower() == "auto":
             from hsvc.audio import detect_dataset_sample_rate
 
-            sr_source = data_dir
-            if not sr_source and exp_dir:
-                for sub in ("sliced_audios", "sliced_audios_16k"):
-                    cand = os.path.join(exp_dir, sub)
-                    if os.path.isdir(cand):
-                        sr_source = cand
-                        break
-            if sr_source:
-                sr_info = detect_dataset_sample_rate(sr_source, max_sr=int(mcfg.ref_sample_rate))
-                sr_int = int(sr_info["selected_sr"])
+            manifest_sr = 0
+            if resolved_manifest_path and os.path.isfile(resolved_manifest_path):
+                try:
+                    with open(resolved_manifest_path, encoding="utf-8") as mf:
+                        _m_sr = int(json.load(mf).get("sample_rate") or 0)
+                    if 16000 <= _m_sr <= int(mcfg.ref_sample_rate):
+                        manifest_sr = _m_sr
+                except Exception:
+                    manifest_sr = 0
+
+            if manifest_sr:
+                sr_int = manifest_sr
                 print(
-                    f"[HSVC Auto-SR] Analyzed {sr_info['clips_analyzed']} clips: "
-                    f"header={sr_info['median_header_sr']} Hz, effective voice BW={sr_info['median_effective_bw_hz']/1000:.2f} kHz "
-                    f"-> adapting training to {sr_int} Hz",
+                    f"[HSVC Auto-SR] Using prepared dataset sample rate {sr_int} Hz from {resolved_manifest_path}",
                     flush=True,
                 )
             else:
-                sr_int = int(mcfg.sample_rate)
+                sr_source = data_dir
+                if not sr_source and exp_dir:
+                    for sub in ("hsvc_prepared/audio", "sliced_audios", "sliced_audios_16k"):
+                        cand = os.path.join(exp_dir, sub)
+                        if os.path.isdir(cand):
+                            sr_source = cand
+                            break
+                if sr_source:
+                    sr_info = detect_dataset_sample_rate(sr_source, max_sr=int(mcfg.ref_sample_rate))
+                    sr_int = int(sr_info["selected_sr"])
+                    print(
+                        f"[HSVC Auto-SR] Analyzed {sr_info['clips_analyzed']} clips: "
+                        f"header={sr_info['median_header_sr']} Hz, effective voice BW={sr_info['median_effective_bw_hz']/1000:.2f} kHz "
+                        f"-> adapting training to {sr_int} Hz",
+                        flush=True,
+                    )
+                else:
+                    sr_int = int(mcfg.sample_rate)
         else:
             sr_int = int(sample_rate) if sample_rate else 0
 
@@ -597,7 +635,7 @@ def train_hsvc(
                 embedder = str(mcfg.embedder_model or "contentvec")
 
         # Standalone audio folder mode: auto-prepare slices + features into <output_dir>/prepared
-        if data_dir and not exp_dir and not manifest_path:
+        if data_dir and not exp_dir and not resolved_manifest_path:
             prep_root = os.path.join(output_dir, "prepared")
             prep_info = prepare_dataset_hsvc(
                 dataset_dir=data_dir,
@@ -609,32 +647,17 @@ def train_hsvc(
                 single_speaker_name=model_name if finetune_mode else None,
                 cache_dir=cache_dir,
             )
-            manifest_path = prep_info["manifest_path"]
-            feat_dir = prep_info["feat_dir"]
+            resolved_manifest_path = prep_info["manifest_path"]
+            resolved_feat_dir = prep_info["feat_dir"]
 
-        # Auto-detect HSVC-native prepared dataset inside an Applio experiment directory
-        # (if the user later re-ran legacy 2-step Preprocess + Extract, honor the newer layout)
-        if exp_dir and not manifest_path:
-            hsvc_prep_manifest = os.path.join(exp_dir, "hsvc_prepared", "manifest.json")
-            hsvc_prep_feats = os.path.join(exp_dir, "hsvc_prepared", "features")
-            if os.path.isfile(hsvc_prep_manifest) and os.path.isdir(hsvc_prep_feats):
-                legacy_filelist = os.path.join(exp_dir, "filelist.txt")
-                legacy_extracted = os.path.join(exp_dir, "extracted")
-                use_native_prep = True
-                if os.path.isfile(legacy_filelist) and os.path.isdir(legacy_extracted):
-                    try:
-                        if os.path.getmtime(legacy_filelist) > os.path.getmtime(hsvc_prep_manifest):
-                            use_native_prep = False
-                    except OSError:
-                        pass
-                if use_native_prep:
-                    manifest_path = hsvc_prep_manifest
-                    feat_dir = hsvc_prep_feats
-                    print(
-                        f"[HSVC] Using HSVC-native prepared dataset (continuous vuv_conf + active-RMS): "
-                        f"{os.path.join(exp_dir, 'hsvc_prepared')}",
-                        flush=True,
-                    )
+        manifest_path = resolved_manifest_path
+        feat_dir = resolved_feat_dir
+        if exp_dir and manifest_path == os.path.join(exp_dir, "hsvc_prepared", "manifest.json"):
+            print(
+                f"[HSVC] Using HSVC-native prepared dataset (continuous vuv_conf + active-RMS): "
+                f"{os.path.join(exp_dir, 'hsvc_prepared')}",
+                flush=True,
+            )
 
         speaker_map = {model_name: 0}
         if manifest_path:

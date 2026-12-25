@@ -17,7 +17,7 @@ import math
 import os
 import shutil
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import soundfile as sf
@@ -25,7 +25,7 @@ import soxr
 import torch
 from scipy import signal
 
-from hsvc.audio import compute_energy_100hz_torch
+from hsvc.audio import compute_energy_100hz_torch, detect_dataset_sample_rate
 from hsvc.hub import download_rmvpe, download_swiftf0, load_embedder
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.predictors.swiftf0 import SwiftF0Predictor
@@ -983,7 +983,7 @@ def _write_applio_metadata(
 def prepare_dataset_hsvc(
     dataset_dir: str,
     output_dir: str,
-    sample_rate: int = 48000,
+    sample_rate: Union[int, str] = 48000,
     cut_mode: str = "Automatic",
     normalization_mode: str = "active_rms",
     highpass: bool = False,
@@ -1024,7 +1024,12 @@ def prepare_dataset_hsvc(
           dataset_qa.json # Effective bandwidth, SNR, clipping, loudness, quarantine counts, and warnings
     """
     t_start = time.time()
-    sr = int(sample_rate)
+    auto_sr_info: Optional[Dict[str, Any]] = None
+    if isinstance(sample_rate, str) and sample_rate.strip().lower() == "auto":
+        auto_sr_info = detect_dataset_sample_rate(dataset_dir, max_sr=48000)
+        sr = int(auto_sr_info["selected_sr"])
+    else:
+        sr = int(str(sample_rate).strip())
     if sr < 16000 or sr > 48000:
         raise ValueError(f"HSVC sample_rate must be in [16000, 48000] Hz (got {sr}).")
     hop = int(round(sr / 100.0))
@@ -1057,6 +1062,14 @@ def prepare_dataset_hsvc(
         print(msg, flush=True)
         if progress_cb is not None:
             progress_cb(msg)
+
+    if auto_sr_info is not None:
+        _log(
+            f"[HSVC Prepare Auto-SR] Analyzed {auto_sr_info['clips_analyzed']} clips: "
+            f"header={auto_sr_info['median_header_sr']} Hz, "
+            f"effective voice BW={auto_sr_info['median_effective_bw_hz']/1000.0:.2f} kHz "
+            f"-> preparing at {sr} Hz"
+        )
 
     _log(
         f"[HSVC Prepare] Found {len(source_entries):,} audio file(s) ({len(speaker_to_id)} speaker(s)) "
@@ -1378,7 +1391,10 @@ def prepare_dataset_hsvc(
         skipped_files=skipped_files,
         quarantined_counts=quarantined_counts,
     )
+    qa_summary["sample_rate"] = int(sr)
     qa_summary["f0_method"] = method
+    if auto_sr_info is not None:
+        qa_summary["auto_sr"] = auto_sr_info
     for w in qa_summary["warnings"]:
         _log(f"  [QA Warning] {w}")
 

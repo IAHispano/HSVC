@@ -330,6 +330,87 @@ class TestHSVCPrepareDSP(unittest.TestCase):
         self.assertEqual(y.shape, (1, 1, 20 * 340))
         self.assertTrue(torch.isfinite(y).all())
 
+    def test_prepare_dataset_hsvc_accepts_auto_sample_rate(self):
+        """Regression test: `hsvc prepare --sample-rate auto` must resolve Auto-SR instead of raising ValueError."""
+        from unittest.mock import patch
+        from scipy.signal import butter, sosfiltfilt
+        import hsvc.vc.prepare as prep_mod
+
+        class _DummyEmbedder(torch.nn.Module):
+            def forward(self, wav_16k, attention_mask=None):
+                b, n = wav_16k.shape
+                t = max(1, n // 320)
+                return {"last_hidden_state": torch.zeros((b, t, 768), dtype=torch.float32, device=wav_16k.device)}
+
+        class _DummyRMVPE:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def mel_extractor(self, audio_t, center=True):
+                b, n = audio_t.shape
+                t = max(1, n // 160)
+                return torch.zeros((b, 128, t), dtype=torch.float32, device=audio_t.device)
+
+            def mel2hidden(self, mel):
+                b, _, t = mel.shape
+                return torch.full((b, t, 360), 0.9, dtype=torch.float32, device=mel.device)
+
+            def decode(self, hidden_np, thred=0.03):
+                return np.full(hidden_np.shape[0], 220.0, dtype=np.float32)
+
+        rng = np.random.default_rng(99)
+        sr = 48000
+        n = int(sr * 3.0)
+        t = np.arange(n, dtype=np.float32) / sr
+        env = ((np.sin(2.0 * np.pi * 1.1 * t) > -0.1).astype(np.float32))
+        raw_voice = env * (
+            0.35 * np.sin(2.0 * np.pi * 220.0 * t)
+            + 0.25 * np.sin(2.0 * np.pi * 660.0 * t)
+            + 0.08 * rng.standard_normal(n).astype(np.float32)
+        )
+        sos_lp34 = butter(10, 16500.0 / 24000.0, btype="low", output="sos")
+        v34 = sosfiltfilt(sos_lp34, raw_voice).astype(np.float32)
+
+        with tempfile.TemporaryDirectory() as td:
+            ds_dir = os.path.join(td, "dataset")
+            exp_dir = os.path.join(td, "exp")
+            os.makedirs(ds_dir, exist_ok=True)
+            sf.write(os.path.join(ds_dir, "clip.wav"), np.clip(v34, -1.0, 1.0), sr)
+
+            with (
+                patch.object(prep_mod, "load_embedder", return_value=_DummyEmbedder()),
+                patch.object(prep_mod, "download_rmvpe", return_value="dummy_rmvpe.pt"),
+                patch.object(prep_mod, "RMVPE0Predictor", _DummyRMVPE),
+            ):
+                prep_mod.main(
+                    [
+                        "--dataset-dir", ds_dir,
+                        "--exp-dir", exp_dir,
+                        "--sample-rate", "auto",
+                        "--device", "cpu",
+                        "--workers", "1",
+                        "--cut-mode", "Skip",
+                    ]
+                )
+
+            manifest_path = os.path.join(exp_dir, "hsvc_prepared", "manifest.json")
+            qa_path = os.path.join(exp_dir, "hsvc_prepared", "dataset_qa.json")
+            self.assertTrue(os.path.isfile(manifest_path))
+            self.assertTrue(os.path.isfile(qa_path))
+            with open(manifest_path, encoding="utf-8") as f:
+                manifest = json.load(f)
+            with open(qa_path, encoding="utf-8") as f:
+                qa = json.load(f)
+            from hsvc.audio import detect_dataset_sample_rate
+
+            expected_sr = detect_dataset_sample_rate(ds_dir, max_sr=48000)["selected_sr"]
+            self.assertGreaterEqual(expected_sr, 16000)
+            self.assertLess(expected_sr, 48000)
+            self.assertEqual(manifest["sample_rate"], expected_sr)
+            self.assertEqual(qa["sample_rate"], expected_sr)
+            self.assertEqual(qa["target_sample_rate"], expected_sr)
+            self.assertEqual(qa["auto_sr"]["selected_sr"], expected_sr)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -568,7 +568,7 @@ def limit_loudness_lookahead(
     return out.astype(np.float32)
 
 
-_AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a", ".opus")
+_AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a", ".opus", ".aac")
 
 
 def detect_clip_effective_bandwidth(
@@ -765,8 +765,16 @@ def detect_dataset_sample_rate(
     bws, raws, hdrs, weights = [], [], [], []
     for fp in files:
         try:
-            w, s = sf.read(fp, dtype="float32")
-            res = detect_clip_effective_bandwidth(w, s)
+            try:
+                w, s = sf.read(fp, dtype="float32")
+            except Exception:
+                import torchaudio
+
+                t_w, s = torchaudio.load(fp)
+                w = t_w.float().numpy()
+                if w.ndim == 2:
+                    w = w.mean(axis=0)
+            res = detect_clip_effective_bandwidth(w, int(s))
             bws.append(res["effective_bw_hz"])
             raws.append(res["raw_effective_sr"])
             hdrs.append(res["header_sr"])
