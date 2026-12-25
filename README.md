@@ -451,13 +451,14 @@ See Section 6.3 of the [technical report](paper/HSVC_Technical_Report.pdf) and t
 
 One 48 kHz checkpoint can be adapted to 32, 40, and 44.1 kHz without retraining. Across six held-out clips, output level drift stays within ±0.033 dB and sub-Nyquist log-PSD correlation is 0.979–0.998 against resampled 48 kHz output. This is a spectral agreement diagnostic, not a listening test.
 
-### Reproducibility
+### Reproducibility & Open-Science Artifacts
 
-The report directory contains anonymized benchmark rows, provenance records, figure scripts and DSP validation tools. From the repository root:
+The repository includes anonymized benchmark rows, provenance records, SHA-256 checksums (`paper/data/SHA256SUMS.txt`), a structured [Model Card](MODEL_CARD.md), machine-readable [CITATION.cff](CITATION.cff), controlled ablation scripts, and DSP validation tools. From the repository root:
 
 ```bash
+python paper/reproduce_paper.py --verify-only
 python paper/benchmark_analysis.py --test
-python paper/benchmark_analysis.py
+python paper/run_v5_ablation.py --device cuda
 python paper/dsp_validation.py
 python paper/engineering_checks.py
 ```

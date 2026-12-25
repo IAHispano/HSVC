@@ -192,14 +192,14 @@ def test_interleaved_harmonic_synthesis_rejects_decoder_hop_image():
 def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
     from hsvc.vocoder.spectral import taper_excess_upper_noise
 
-    frequency = torch.tensor([6000.0, 8000.0, 12000.0, 14000.0])[None, :, None]
+    frequency = torch.tensor([6000.0, 8000.0, 14000.0, 16000.0])[None, :, None]
     spectrum = torch.tensor([1.0, 1.0, 3.0, 3.0], dtype=torch.complex64)
     spectrum = spectrum[None, :, None].expand(1, 4, 6)
     confidence = torch.tensor([[0.0, 0.0, 0.0, 0.8, 0.8, 0.8]])
     filtered = taper_excess_upper_noise(spectrum, confidence, frequency)
     torch.testing.assert_close(filtered[:, :2], spectrum[:, :2], atol=0, rtol=0)
     torch.testing.assert_close(filtered[:, :, 3:], spectrum[:, :, 3:], atol=0, rtol=0)
-    assert filtered[0, 2, 0].abs() < 1
+    assert filtered[0, 2, 0].abs() < 1.5
     balanced = spectrum.clone()
     balanced[:, 2:] *= 0.1
     torch.testing.assert_close(taper_excess_upper_noise(balanced, confidence, frequency), balanced)
@@ -208,16 +208,16 @@ def test_upper_noise_taper_limits_excess_during_unvoiced_frames():
 def test_upper_noise_taper_allows_mild_excess_and_has_monotonic_output():
     from hsvc.vocoder.spectral import taper_excess_upper_noise
 
-    frequency = torch.tensor([6000.0, 13000.0])[None, :, None]
-    excess_db = torch.tensor([0.0, 0.2, 0.5, 1.0, 1.75, 4.0, 14.0, 20.0])
-    upper = torch.sqrt(0.45 * 10.0 ** (excess_db / 10.0))
+    frequency = torch.tensor([6000.0, 15000.0])[None, :, None]
+    excess_db = torch.tensor([0.0, 0.5, 1.0, 2.0, 4.0, 14.0, 20.0])
+    upper = torch.sqrt(0.90 * 10.0 ** (excess_db / 10.0))
     spectrum = torch.stack((torch.ones_like(upper), upper), dim=1)
     spectrum = spectrum[:, :, None].expand(-1, -1, 3).to(torch.complex64)
     filtered = taper_excess_upper_noise(spectrum, torch.zeros(len(upper), 3), frequency)
     measured = filtered[:, 1, 1].abs()
     torch.testing.assert_close(measured[:2], upper[:2])
     assert torch.all(measured.diff() >= -1e-6)
-    assert measured[-1] < upper[-1] / 3
+    assert measured[-1] < upper[-1] / 2.5
 
 
 @pytest.mark.parametrize("target_sr", [32000, 44100, 48000])

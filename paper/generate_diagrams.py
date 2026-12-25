@@ -1,8 +1,9 @@
 """Generate modern pure-vector PDF architecture & training diagrams for HSVC.
 
 Produces:
-  1. figures/fig_hsvc_architecture.pdf  (Fig. 1: Final HSVC Causal Spec2D Generator Architecture)
-  2. figures/fig_hsvc_training_san.pdf  (Fig. 2: Spectral/Contrast Supervision & 12-Head SAN)
+  1. figures/fig_hsvc_ecosystem_overview.pdf (Fig. 1: Unified 2x2 HSVC V5 Ecosystem — VC + HSTTS, FT + One-Shot)
+  2. figures/fig_hsvc_architecture.pdf       (Fig. 2: Final HSVC Causal Spec2D Generator Architecture)
+  3. figures/fig_hsvc_training_san.pdf       (Fig. 3: Spectral/Contrast Supervision & 12-Head SAN)
 
 All block rows share exact mathematical centerlines so horizontal/vertical connectors,
 ports, and arrowheads are centered to sub-pixel precision.
@@ -585,7 +586,354 @@ def make_fig_training_san() -> None:
     print(f"Saved {out}")
 
 
+# ===========================================================================
+# FIGURE 1: Unified 2x2 HSVC V5 Ecosystem Overview (VC + HSTTS, FT + One-Shot)
+# ===========================================================================
+def make_fig_ecosystem_overview() -> None:
+    W, H = 1220.0, 566.0
+    cv = SVGCanvas(W, H, bg=WHITE)
+
+    # Top title pill & wire legend strip (y = 10..33)
+    cv.pill_badge(
+        14, 10,
+        "HSVC V5 Unified 2×2 Architecture",
+        subtitle="VC + Multilingual TTS · Fine-Tuned + One-Shot · One Shared Frozen 48 kHz Generator",
+        bg=NAVY, fg=WHITE, font_size=9.8, height=22.0, layer="overlays",
+    )
+    lx, ly = 656.0, 21.0
+    legend_items = [
+        (0,   NAVY,      "arrow-navy",  "",    "Shared Latent *z*_{c} + Prosody"),
+        (178, CORAL,     "arrow-coral", "",    "Fine-Tuned / Base Timbre"),
+        (332, CORAL_DARK,"arrow-coral", "5,3", "Zero-Shot RefEnc Sidecar"),
+    ]
+    for dx, col, mk, dash, lbl in legend_items:
+        x0 = lx + dx
+        dash_attr = f' stroke-dasharray="{dash}"' if dash else ""
+        cv.add(
+            "overlays",
+            f'<line x1="{x0}" y1="{ly}" x2="{x0 + 18}" y2="{ly}" stroke="{col}" '
+            f'stroke-width="1.8" stroke-linecap="round"{dash_attr} marker-end="url(#{mk})"/>',
+        )
+        cv.add(
+            "overlays",
+            f'<text x="{x0 + 23}" y="{ly + 3.4}" font-family="{FONT_SANS}" '
+            f'font-size="8.6" font-weight="600" fill="{col}">{rich_svg_text(lbl)}</text>',
+        )
+
+    # ------------------------------------------------------------------
+    # ZONE A (Top-Left): Voice-to-Voice (VC) Frontend
+    # ------------------------------------------------------------------
+    cv.zone_rect(
+        14, 42, 366, 188,
+        title="A. Voice Conversion (VC) Frontend",
+        subtitle="100 Hz",
+        fill=NAVY_TINT, stroke="#BFD7EE", pill_bg=NAVY,
+    )
+    vc_in = cv.card(
+        26, 82, 108, 134,
+        title="Source Audio",
+        lines=[
+            ("16–48 kHz", INK, 9.2, "600"),
+            ("Speech & Singing", TEXT_MUTED, 8.6, "500"),
+            ("45 Hz HPF +", SLATE_MID, 8.3, "500"),
+            ("Auto-SR Detect", TEAL_DARK, 8.4, "600"),
+        ],
+        accent=SLATE, fill_grad="grad-white", border="#94A3B8", rx=12, title_size=10.5,
+    )
+    vc_ssl = cv.card(
+        160, 82, 206, 60,
+        title="SpIn v2 (94.6M) + GRL",
+        lines=[
+            ("768→256-d *z*_{c} · 451× RT", INK, 8.9, "600"),
+            ("Optional FAISS (*ir*=0.30)", SLATE_MID, 8.3, "500"),
+        ],
+        accent=NAVY, fill_grad="grad-white", border="#8FB6D9", title_size=10.3,
+        chip=("50→100 Hz", NAVY_SOFT, NAVY),
+    )
+    vc_f0 = cv.card(
+        160, 156, 206, 60,
+        title="Hybrid *f*_{0} & Energy",
+        lines=[
+            ("RMVPE + SwiftF0 (0.794 F1)", INK, 8.9, "600"),
+            ("Active-RMS *f*_{0}, *v*, *E*, *E*_{hf}", TEAL_DARK, 8.4, "600"),
+        ],
+        accent=TEAL, fill_grad="grad-white", border="#7BD4C7", title_size=10.3,
+    )
+
+    # ------------------------------------------------------------------
+    # ZONE B (Bottom-Left): Multilingual HSTTS Flow-Matching Frontend
+    # ------------------------------------------------------------------
+    cv.zone_rect(
+        14, 244, 366, 208,
+        title="B. HSTTS Flow-Matching Frontend",
+        subtitle="30.64M · 9 Langs",
+        fill=SLATE_BG, stroke=SLATE_LIGHT, pill_bg=SLATE,
+    )
+    tts_in = cv.card(
+        26, 286, 108, 152,
+        title="Input Text",
+        lines=[
+            ("9 Languages", INK, 9.2, "600"),
+            ("eSpeak-IPA", TEXT_MUTED, 8.7, "500"),
+            ("Phonemizer", TEXT_MUTED, 8.7, "500"),
+            ("+ Speaker / Ref", CORAL_DARK, 8.4, "600"),
+            ("Prompt Style", CORAL_DARK, 8.4, "600"),
+        ],
+        accent=SLATE, fill_grad="grad-white", border="#94A3B8", rx=12, title_size=10.5,
+    )
+    tts_mas = cv.card(
+        160, 286, 206, 66,
+        title="Text Enc + MAS Duration",
+        lines=[
+            ("Monotonic Alignment Search", INK, 8.9, "600"),
+            ("Trained Spk / StylePrompt", CORAL_DARK, 8.4, "600"),
+        ],
+        accent=NAVY, fill_grad="grad-white", border="#B6CCE0", title_size=10.2,
+        chip=("50 Hz", SLATE_BG, SLATE),
+    )
+    tts_cfm = cv.card(
+        160, 368, 206, 70,
+        title="OT-CFM Velocity Decoder",
+        lines=[
+            ("8–16 Euler Steps (CFG 1.5)", INK, 8.9, "600"),
+            ("Predicts 256-d *z*_{c} + 4 Prosody", NAVY, 8.5, "600"),
+            ("+ Optional <1 MB Style LoRA", SLATE_MID, 8.2, "500"),
+        ],
+        accent=NAVY, fill_grad="grad-navy", border="#8FB6D9", title_size=10.2,
+        chip=("260-d", WHITE, NAVY),
+    )
+
+    # ------------------------------------------------------------------
+    # CENTER HUB: Shared Latent Interface (Top) + Dual Conditioning (Bottom)
+    # ------------------------------------------------------------------
+    shared_hub = cv.card(
+        412, 54, 274, 126,
+        title="Shared Disentangled Interface",
+        lines=[
+            ("Content Latent: *z*_{c} ∈ ℝ^{T×256}", NAVY, 9.4, "700"),
+            ("Prosody: [*f*_{0}, *v*, *E*, *E*_{hf}] → 19-d Frontend", TEAL_DARK, 8.9, "600"),
+            ("VC: direct 100 Hz  |  HSTTS: 2× (50→100 Hz)", TEXT_MUTED, 8.4, "500"),
+            ("Zero separate vocoder · Shared frozen decoder", SLATE_MID, 8.3, "600"),
+        ],
+        accent=NAVY, accent_side="top", fill_grad="grad-out", border=NAVY, rx=10,
+        title_size=11.0, chip=("Unified", WHITE, NAVY),
+    )
+
+    cv.zone_rect(
+        412, 198, 274, 254,
+        title="C. Dual Conditioning Modes",
+        subtitle="FT vs. One-Shot",
+        fill=CORAL_TINT, stroke=CORAL_BORDER, pill_bg=CORAL,
+    )
+    cond_ft = cv.card(
+        426, 243, 246, 88,
+        title="Mode 1: Base / Fine-Tuned",
+        lines=[
+            ("597-Spk Pretrain or 13-min FT", INK, 9.0, "600"),
+            ("Domain-Invariant Aug + Auto-SR", TEXT_MUTED, 8.5, "500"),
+            ("Direct (*g*_{s}, *V*_{s}) Slot Lookup", CORAL_DARK, 8.7, "600"),
+        ],
+        accent=CORAL, fill_grad="grad-white", border=CORAL_BORDER, title_size=10.4,
+        chip=("13 min FT", CORAL_SOFT, CORAL_DARK),
+    )
+    cond_os = cv.card(
+        426, 348, 246, 90,
+        title="Mode 2: Zero-Shot / One-Shot",
+        lines=[
+            ("3–10 s Ref → HSVCReferenceEncoder", INK, 8.8, "600"),
+            ("2.64M Sidecar (+ StylePrompt TTS)", TEXT_MUTED, 8.5, "500"),
+            ("Predicts (*ĝ*, *V̂*) · Cached 0-ms RT", CORAL_DARK, 8.7, "600"),
+        ],
+        accent=CORAL_DARK, fill_grad="grad-coral", border=CORAL, title_size=10.3,
+        chip=("5.06 MiB", WHITE, CORAL_DARK),
+    )
+
+    # ------------------------------------------------------------------
+    # ZONE D (Right): One Shared Frozen 48 kHz Causal Generator
+    # ------------------------------------------------------------------
+    cv.zone_rect(
+        720, 42, 486, 410,
+        title="D. Shared Frozen HSVC V5 Generator",
+        subtitle="21.80M · 41.7 MiB FP16 · 48 kHz",
+        fill=TEAL_TINT, stroke="#7BD4C7", pill_bg=TEAL, dashed=True,
+    )
+    g_bank = cv.card(
+        736, 84, 212, 78,
+        title="NeuralTimbreBank",
+        lines=[
+            ("*g*_{s} + 16 Timbre Prototypes *V*_{s}", INK, 8.9, "600"),
+            ("4-Head Cross-Attn (FT & 1-Shot)", CORAL_DARK, 8.5, "600"),
+        ],
+        accent=CORAL, fill_grad="grad-coral", border=CORAL_BORDER, title_size=10.4,
+    )
+    g_bb = cv.card(
+        974, 84, 216, 78,
+        title="Causal ConvNeXt–FiLM",
+        lines=[
+            ("8×100 Hz + 4×200 Hz Blocks", INK, 8.9, "600"),
+            ("25 ms Lookahead · 1D Mel Prior", NAVY, 8.5, "600"),
+        ],
+        accent=NAVY, fill_grad="grad-navy", border="#8FB6D9", title_size=10.4,
+        chip=("100→200 Hz", WHITE, NAVY),
+    )
+    g_src = cv.card(
+        736, 184, 212, 80,
+        title="Bandlimited Source",
+        lines=[
+            ("Aligned + 7-Class Golden Harm.", INK, 8.8, "600"),
+            ("+ 3-Ch Glottal Noise (*f*_{0}, *v*, *E*)", TEAL_DARK, 8.5, "600"),
+        ],
+        accent=TEAL, fill_grad="grad-white", border="#5CC6B8", title_size=10.4,
+        chip=("O(*C*)", TEAL_SOFT, TEAL_DARK),
+    )
+    g_spec = cv.card(
+        974, 184, 216, 80,
+        title="Causal Spec2D + Min-Phase",
+        lines=[
+            ("CausalFreqGN (0.00 leak >50 ms)", TEAL_DARK, 8.7, "600"),
+            ("256-Band Complex *W*_{min} + Δ*φ*", INK, 8.7, "600"),
+        ],
+        accent=NAVY, fill_grad="grad-navy", border="#8FB6D9", title_size=10.2,
+        chip=("≤50 ms", WHITE, NAVY),
+    )
+    g_istft = cv.card(
+        736, 286, 212, 80,
+        title="Half-Hop Polar iSTFT",
+        lines=[
+            ("20 ms Hann · 5 ms Hop · −1.79 dB Comb", INK, 8.5, "600"),
+            ("Prefix-Sliced Multi-SR (16–48 kHz)", TEAL_DARK, 8.5, "600"),
+        ],
+        accent=TEAL, fill_grad="grad-white", border="#5CC6B8", title_size=10.3,
+        chip=("Multi-SR", TEAL_SOFT, TEAL_DARK),
+    )
+    g_out = cv.card(
+        974, 286, 216, 80,
+        title="Soft Limiter & Silence Gate",
+        lines=[
+            ("Linear ≤±0.85 (−151.5 dB IMD)", NAVY, 8.7, "700"),
+            ("−240.0 dBFS Silence · 48 kHz WAV", TEAL_DARK, 8.6, "600"),
+        ],
+        accent=NAVY, accent_side="top", fill_grad="grad-out", border=NAVY, title_size=10.2,
+        chip=("48 kHz Out", WHITE, NAVY),
+    )
+
+    # Bottom runtime guarantee strip inside Zone D (y = 386..436)
+    strip_y = 386.0
+    cv.add(
+        "cards",
+        f'<rect x="736" y="{strip_y}" width="454" height="50" rx="8" '
+        f'fill="{WHITE}" stroke="#7BD4C7" stroke-width="1.1"/>',
+    )
+    for div_x in (906, 1054):
+        cv.add(
+            "cards",
+            f'<line x1="{div_x}" y1="{strip_y + 9}" x2="{div_x}" y2="{strip_y + 41}" '
+            f'stroke="#E2E8F0" stroke-width="1.0"/>',
+        )
+    guarantees = [
+        (748, "Offline Throughput", "79–133× RT (VC) · 18–22× (TTS)", NAVY),
+        (916, "Live 80 ms Streaming", "9.9 ms p50 · 186 MB Gen VRAM", TEAL_DARK),
+        (1064, "Causality & Cleanliness", "0.00 Leak >50 ms · −240 dBFS", CORAL_DARK),
+    ]
+    for gx, gtitle, gsub, gcol in guarantees:
+        cv.add(
+            "cards",
+            f'<text x="{gx}" y="{strip_y + 19}" font-family="{FONT_SANS}" '
+            f'font-size="8.8" font-weight="700" fill="{gcol}">{rich_svg_text(gtitle)}</text>',
+        )
+        cv.add(
+            "cards",
+            f'<text x="{gx}" y="{strip_y + 36}" font-family="{FONT_SANS}" '
+            f'font-size="8.0" font-weight="600" fill="{TEXT_MUTED}">{rich_svg_text(gsub)}</text>',
+        )
+
+    # ------------------------------------------------------------------
+    # BOTTOM STRIP (y = 468..552): 2x2 Unified Ecosystem Matrix (4 Cards)
+    # ------------------------------------------------------------------
+    modes = [
+        ("1A. Fine-Tuned VC", "SpIn v2 + 13-min FT + Auto-SR", "14.99% ES WER · 0.944 Sg F1 · 41–79× RT", NAVY, "#8FB6D9", "grad-navy"),
+        ("1B. One-Shot VC & Vocal-Color", "SpIn v2 + 5.06 MiB RefEncoder", "7.56% EN / 13.58% ES · 0.958 Sg F1 · 73.9×", CORAL, CORAL_BORDER, "grad-coral"),
+        ("2A. Native-Voice HSTTS", "30.64M OT-CFM + Frozen FT/Base V5", "0.899 WavLM-SV · 10.1% EN WER · 21.7× RT", TEAL, "#5CC6B8", "grad-teal"),
+        ("2B. One-Shot Zero-Shot HSTTS", "HSTTS + StylePrompt + Same RefEnc", "7.75% EN WER (2.79% CER) · 17.8× RT", SLATE, "#94A3B8", "grad-white"),
+    ]
+    mw = 286.0
+    mgap = 16.0
+    for idx, (mtitle, msub, mstat, macc, mbdr, mgrad) in enumerate(modes):
+        mx = 14.0 + idx * (mw + mgap)
+        cv.card(
+            mx, 470, mw, 80,
+            title=mtitle,
+            lines=[
+                (msub, TEXT_MUTED, 8.7, "500"),
+                (mstat, macc if macc != SLATE else INK, 8.6, "700"),
+            ],
+            accent=macc, fill_grad=mgrad, border=mbdr, rx=8.5, title_size=10.3,
+        )
+
+    # ------------------------------------------------------------------
+    # WIRES: Clean Orthogonal & Bezier Routing (Zero Collisions)
+    # ------------------------------------------------------------------
+    # Zone A internal
+    cv.bezier((vc_in["right"][0], 112), vc_ssl["left"], color=NAVY, marker="arrow-navy", width=1.65, halo_color=NAVY_TINT)
+    cv.bezier((vc_in["right"][0], 186), vc_f0["left"], color=TEAL_DARK, marker="arrow-teal", width=1.65, halo_color=NAVY_TINT)
+
+    # Zone B internal
+    cv.bezier((tts_in["right"][0], 319), tts_mas["left"], color=SLATE, marker="arrow-slate", width=1.65, halo_color=SLATE_BG)
+    cv.ortho_rounded([tts_mas["bottom"], tts_cfm["top"]], color=NAVY, marker="arrow-navy", width=1.65, start_port=True, halo=False)
+
+    # Zone A -> Shared Hub
+    cv.bezier(vc_ssl["right"], (shared_hub["left"][0], 96), color=NAVY, marker="arrow-navy", width=1.8)
+    cv.bezier(vc_f0["right"], (shared_hub["left"][0], 130), color=TEAL_DARK, marker="arrow-teal", width=1.7)
+
+    # Zone B -> Shared Hub (routed cleanly up the corridor x = 394)
+    cv.ortho_rounded(
+        [tts_cfm["right"], (394, tts_cfm["right"][1]), (394, 156), (shared_hub["left"][0], 156)],
+        color=NAVY, marker="arrow-navy", width=1.8, radius=9, start_port=True,
+    )
+
+    # Mode 2 (RefEnc) dashed feedback to HSTTS StylePrompt (routed cleanly along y=455? No, horizontal at y=354->319!)
+    cv.ortho_rounded(
+        [(cond_os["left"][0], 362), (402, 362), (402, 319), tts_mas["right"]],
+        color=CORAL_DARK, marker="arrow-coral", dashed="4,3", width=1.55, radius=8, start_port=True,
+    )
+
+    # Shared Hub -> Zone D (NeuralTimbreBank & Bandlimited Source) — 3 distinct vertical lanes (696, 704, 712)
+    cv.bezier((shared_hub["right"][0], 102), (g_bank["left"][0], 106), color=NAVY, marker="arrow-navy", width=1.85)
+    cv.ortho_rounded(
+        [(shared_hub["right"][0], 148), (696, 148), (696, 224), g_src["left"]],
+        color=TEAL_DARK, marker="arrow-teal", width=1.75, radius=7, start_port=True,
+    )
+
+    # Mode 1 & Mode 2 -> NeuralTimbreBank inside Zone D
+    cv.ortho_rounded(
+        [cond_ft["right"], (704, cond_ft["right"][1]), (704, 130), (g_bank["left"][0], 130)],
+        color=CORAL, marker="arrow-coral", width=1.8, radius=7, start_port=True,
+    )
+    cv.ortho_rounded(
+        [cond_os["right"], (712, cond_os["right"][1]), (712, 148), (g_bank["left"][0], 148)],
+        color=CORAL_DARK, marker="arrow-coral", dashed="5,3", width=1.75, radius=7, start_port=True,
+    )
+
+    # Zone D internal pipeline (crisp grid connections)
+    cv.bezier(g_bank["right"], g_bb["left"], color=NAVY, marker="arrow-navy", width=1.75, halo_color=TEAL_TINT)
+    cv.ortho_rounded([g_bb["bottom"], g_spec["top"]], color=NAVY, marker="arrow-navy", width=1.75, start_port=True, halo=False)
+    cv.bezier(g_src["right"], g_spec["left"], color=TEAL_DARK, marker="arrow-teal", width=1.75, halo_color=TEAL_TINT)
+    cv.ortho_rounded([g_src["bottom"], g_istft["top"]], color=TEAL_DARK, marker="arrow-teal", width=1.75, start_port=True, halo=False)
+    # Spec2D -> iSTFT (cleanly left of Multi-SR chip)
+    cv.ortho_rounded(
+        [(g_spec["bottom"][0] - 28, g_spec["bottom"][1]), (g_spec["bottom"][0] - 28, 275), (g_istft["top"][0] + 22, 275), (g_istft["top"][0] + 22, g_istft["top"][1])],
+        color=NAVY, marker="arrow-navy", width=1.65, radius=6, start_port=True, halo_color=TEAL_TINT,
+    )
+    cv.bezier(g_istft["right"], g_out["left"], color=TEAL_DARK, marker="arrow-teal", width=1.9, halo_color=TEAL_TINT)
+
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
+    out = FIG_DIR / "fig_hsvc_ecosystem_overview.pdf"
+    cv.save_pdf(out)
+    print(f"Saved {out}")
+
+
 def main() -> None:
+    make_fig_ecosystem_overview()
     make_fig_architecture()
     make_fig_training_san()
 

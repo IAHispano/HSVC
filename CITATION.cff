@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+title: "HSVC: Harmonic-Spectral Voice Conversion"
+message: "If you use HSVC, HSTTS, or the technical report in your research, please cite it using these metadata."
+type: software
+authors:
+  - family-names: "Aznar"
+    given-names: "Pascal"
+    affiliation: "AI Hispano"
+    email: "blaise@applio.org"
+repository-code: "https://github.com/IAHispano/HSVC"
+url: "https://github.com/IAHispano/HSVC"
+license: MIT
+version: "5.0.0"
+date-released: "2026-12-25"
+keywords:
+  - voice-conversion
+  - singing-voice-conversion
+  - harmonic-spectral-vocoder
+  - slicing-adversarial-network
+  - real-time-streaming
+  - flow-matching-tts
+preferred-citation:
+  type: report
+  title: "HSVC: Harmonic-Spectral Voice Conversion"
+  authors:
+    - family-names: "Aznar"
+      given-names: "Pascal"
+      affiliation: "AI Hispano"
+  year: 2026
+  institution:
+    name: "AI Hispano"
+  url: "https://github.com/IAHispano/HSVC"
