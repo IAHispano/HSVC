@@ -1,0 +1,108 @@
+{
+  "description": "Verified zero-retraining inference, streaming, retrieval, pink-noise, test-time adaptation, and HSTTS ODE upgrades on frozen HSVC V5 checkpoints (RTX 3060 Ti 8 GB + 4-thread CPU).",
+  "checkpoints": {
+    "base_generator": "HSVC-Base-48k_v5_21M.pth",
+    "ref_encoder": "HSVC-Base-48k_v5_21M_ref_encoder.pth",
+    "finetuned_p225": "p225_hsvc_v5_330k.pth",
+    "p225_index": "p225_spin_v2.index",
+    "hstts": "HSTTS-Base-48k_v5_31M.pth"
+  },
+  "stateful_streaming": {
+    "chunk_ms_40_cpu_4t_ra": {
+      "baseline_p50_ms": 55.22,
+      "baseline_p95_ms": 61.00,
+      "baseline_rtf95": 1.525,
+      "stateful_p50_ms": 16.53,
+      "stateful_p95_ms": 16.63,
+      "stateful_rtf95": 0.416,
+      "speedup_p95": 3.67
+    },
+    "chunk_ms_80_cpu_4t_ra": {
+      "baseline_p50_ms": 63.76,
+      "baseline_p95_ms": 64.61,
+      "baseline_rtf95": 0.808,
+      "stateful_p50_ms": 16.90,
+      "stateful_p95_ms": 18.15,
+      "stateful_rtf95": 0.227,
+      "speedup_p95": 3.56
+    },
+    "gpu_rtx3060ti_ra": {
+      "baseline_40ms_vram_mb": 177.3,
+      "stateful_40ms_vram_mb": 124.9,
+      "vram_reduction_pct": 29.6,
+      "stateful_20ms_p50_ms": 8.93,
+      "stateful_40ms_p50_ms": 8.99,
+      "stateful_80ms_p50_ms": 9.03,
+      "exact_lookahead_ms_ra": 47.5,
+      "exact_lookahead_ms_causal": 45.0,
+      "stft_log_l1_40ms_baseline": 0.807,
+      "stft_log_l1_40ms_stateful": 0.3119,
+      "stft_log_l1_20ms_stateful": 0.2992,
+      "baseline_20ms_status": "RuntimeError (fixed in HSVCStreamer & absent in StatefulHSVCStreamer)"
+    },
+    "perceptual_parity_30clips_40ms": {
+      "offline": {"en_wer": 12.12, "wl": 0.847, "we": 0.588, "f1": 0.874, "comb_db": 5.02, "silence_dbfs": -240.0},
+      "baseline_stream": {"en_wer": 14.39, "wl": 0.837, "we": 0.587, "f1": 0.872, "comb_db": 5.09, "silence_dbfs": -240.0},
+      "stateful_exact": {"en_wer": 12.88, "wl": 0.845, "we": 0.591, "f1": 0.866, "comb_db": 5.12, "silence_dbfs": -240.0}
+    }
+  },
+  "broadband_pink_noise_guard": {
+    "pink_noise_3spk_voicing_pct": {
+      "baseline_mean": 33.87,
+      "baseline_per_spk": [48.0, 18.4, 35.2],
+      "causal_sm5_mean": 0.80,
+      "causal_sm5_per_spk": [1.6, 0.0, 0.8],
+      "reduction_factor": 42.3
+    },
+    "real_audio_safety_audit": {
+      "en_clean_16": {"f1_base": 0.8308, "f1_guard": 0.8314, "rms_base": 0.9482, "rms_guard": 0.9487, "active_trig_pct": 0.00},
+      "en_noisy_snr15_16": {"f1_base": 0.8103, "f1_guard": 0.8191, "rms_base": 0.9596, "rms_guard": 0.9532},
+      "singers_clean_12": {"f1_base": 0.9521, "f1_guard": 0.9526, "rms_base": 0.9854, "rms_guard": 0.9853, "active_trig_pct": 0.05},
+      "synthetic_formant_whisper": {"mean_bb_prob": 0.0000, "max_bb_prob": 0.0000}
+    },
+    "causal_45hz_hpf_vs_sosfiltfilt": {
+      "rms_corr": 0.9986,
+      "pitch_f1_agreement": 0.9829
+    }
+  },
+  "adaptive_faiss_128clips": {
+    "active_frame_cosine_medians": {"en": 0.972, "es": 0.897, "singers": 0.879},
+    "strategies": [
+      {"name": "flat_0.00", "en_wer": 8.72, "en_wl": 0.844, "en_we": 0.637, "es_wer": 13.49, "es_wl": 0.767, "es_we": 0.600, "sg_wl": 0.768, "sg_we": 0.472, "sg_f1": 0.954},
+      {"name": "flat_0.30", "en_wer": 8.43, "en_wl": 0.871, "en_we": 0.652, "es_wer": 16.10, "es_wl": 0.792, "es_we": 0.635, "sg_wl": 0.783, "sg_we": 0.499, "sg_f1": 0.953},
+      {"name": "flat_0.75", "en_wer": 8.43, "en_wl": 0.907, "en_we": 0.671, "es_wer": 30.20, "es_wl": 0.876, "es_we": 0.697, "sg_wl": 0.826, "sg_we": 0.561, "sg_f1": 0.953},
+      {"name": "voiced_cos_sq(0.82->0.98)", "en_wer": 8.14, "en_wl": 0.883, "en_we": 0.658, "es_wer": 16.01, "es_wl": 0.785, "es_we": 0.618, "sg_wl": 0.784, "sg_we": 0.493, "sg_f1": 0.954},
+      {"name": "voiced_cos(0.90->0.98)", "en_wer": 8.72, "en_wl": 0.882, "en_we": 0.657, "es_wer": 15.58, "es_wl": 0.781, "es_we": 0.615, "sg_wl": 0.775, "sg_we": 0.485, "sg_f1": 0.955}
+    ]
+  },
+  "zeroshot_10s_adaptation_128clips": {
+    "reference_clip": "p225_ref_10s_48k.wav (10.0s disjoint train clip; median voiced F0 = 166.2 Hz)",
+    "vc_methods": [
+      {"name": "oneshot_base", "adapt_sec": 0.0, "params": 0, "en_wer": 6.98, "en_wl": 0.761, "en_we": 0.330, "en_zcorr": 0.839, "es_wer": 12.97, "es_wl": 0.737, "es_we": 0.234, "sg_wl": 0.719, "sg_we": 0.202, "sg_f1": 0.957, "silence_dbfs": -240.0},
+      {"name": "oneshot_autopitch_0.75", "adapt_sec": 0.0, "params": 0, "en_wer": 7.27, "en_wl": 0.795, "en_we": 0.386, "en_zcorr": 0.826, "es_wer": 12.62, "es_wl": 0.763, "es_we": 0.289, "sg_wl": 0.717, "sg_we": 0.199, "sg_f1": 0.956, "silence_dbfs": -240.0},
+      {"name": "oneshot_autopitch_1.00", "adapt_sec": 0.0, "params": 0, "en_wer": 7.27, "en_wl": 0.789, "en_we": 0.403, "en_zcorr": 0.828, "es_wer": 13.75, "es_wl": 0.771, "es_we": 0.295, "sg_wl": 0.720, "sg_we": 0.200, "sg_f1": 0.957, "silence_dbfs": -240.0},
+      {"name": "ttt_timbre_17kb_pitch0", "adapt_sec": 6.08, "params": 4352, "en_wer": 8.14, "en_wl": 0.776, "en_we": 0.441, "en_zcorr": 0.846, "es_wer": 12.97, "es_wl": 0.744, "es_we": 0.334, "sg_wl": 0.731, "sg_we": 0.290, "sg_f1": 0.960, "silence_dbfs": -240.0},
+      {"name": "ttt_timbre_17kb_ap0.85", "adapt_sec": 6.08, "params": 4352, "en_wer": 7.85, "en_wl": 0.797, "en_we": 0.506, "en_zcorr": 0.843, "es_wer": 13.84, "es_wl": 0.764, "es_we": 0.397, "sg_wl": 0.731, "sg_we": 0.291, "sg_f1": 0.960, "silence_dbfs": -240.0},
+      {"name": "ttt_film_lora16_pitch0", "adapt_sec": 10.20, "params": 235264, "en_wer": 8.72, "en_wl": 0.784, "en_we": 0.464, "en_zcorr": 0.785, "es_wer": 14.97, "es_wl": 0.755, "es_we": 0.432, "sg_wl": 0.742, "sg_we": 0.360, "sg_f1": 0.960, "silence_dbfs": -240.0},
+      {"name": "ttt_film_lora16_ap1.00", "adapt_sec": 10.20, "params": 235264, "en_wer": 10.17, "en_wl": 0.801, "en_we": 0.551, "en_zcorr": 0.808, "es_wer": 16.28, "es_wl": 0.783, "es_we": 0.508, "sg_wl": 0.742, "sg_we": 0.360, "sg_f1": 0.960, "silence_dbfs": -240.0},
+      {"name": "ttt_spec2d_ap1.00", "adapt_sec": 9.60, "params": 2561700, "en_wer": 8.72, "en_wl": 0.796, "en_we": 0.568, "en_zcorr": 0.798, "es_wer": 13.58, "es_wl": 0.766, "es_we": 0.486, "sg_wl": 0.745, "sg_we": 0.332, "sg_f1": 0.959, "silence_dbfs": -240.0}
+    ],
+    "hstts_oneshot_transfer": [
+      {"name": "hstts_oneshot_base", "en_wer": 6.20, "en_cer": 2.09, "en_wl": 0.803, "en_we": 0.333, "es_wer": 18.18, "es_cer": 4.74, "es_wl": 0.791, "es_we": 0.230},
+      {"name": "hstts_ttt_timbre_17kb", "en_wer": 6.98, "en_cer": 2.44, "en_wl": 0.822, "en_we": 0.475, "es_wer": 19.32, "es_cer": 4.50, "es_wl": 0.799, "es_we": 0.317},
+      {"name": "hstts_ttt_film_lora8", "en_wer": 6.98, "en_cer": 2.26, "en_wl": 0.833, "en_we": 0.504, "es_wer": 23.86, "es_cer": 6.40, "es_wl": 0.789, "es_we": 0.419},
+      {"name": "hstts_ttt_film_lora16", "en_wer": 6.20, "en_cer": 2.09, "en_wl": 0.848, "en_we": 0.522, "es_wer": 23.86, "es_cer": 6.87, "es_wl": 0.783, "es_we": 0.423}
+    ]
+  },
+  "hstts_ode_and_batched_cfg": {
+    "configs": [
+      {"name": "baseline_seq_rk2_12", "en_wer": 10.85, "en_cer": 3.83, "en_wl": 0.912, "en_we": 0.727, "en_x_rt": 27.2, "es_wer": 22.73, "es_cer": 5.69, "es_wl": 0.797, "es_we": 0.625, "es_x_rt": 27.7},
+      {"name": "batched_rk2_12", "en_wer": 10.85, "en_cer": 3.83, "en_wl": 0.912, "en_we": 0.727, "en_x_rt": 33.8, "es_wer": 22.73, "es_cer": 5.69, "es_wl": 0.797, "es_we": 0.625, "es_x_rt": 33.0},
+      {"name": "batched_rk2_8", "en_wer": 10.08, "en_cer": 4.01, "en_wl": 0.909, "en_we": 0.733, "en_x_rt": 43.6, "es_wer": 23.86, "es_cer": 6.40, "es_wl": 0.803, "es_we": 0.630, "es_x_rt": 42.4},
+      {"name": "batched_rk2_6", "en_wer": 10.08, "en_cer": 3.66, "en_wl": 0.913, "en_we": 0.737, "en_x_rt": 51.6, "es_wer": 22.73, "es_cer": 6.16, "es_wl": 0.800, "es_we": 0.632, "es_x_rt": 49.9},
+      {"name": "batched_rk2_8_sway-1.0", "en_wer": 11.63, "en_cer": 4.18, "en_wl": 0.911, "en_we": 0.729, "en_x_rt": 43.3, "es_wer": 20.45, "es_cer": 5.45, "es_wl": 0.795, "es_we": 0.623, "es_x_rt": 42.2},
+      {"name": "batched_rk2_6_sway-1.0", "en_wer": 10.08, "en_cer": 3.66, "en_wl": 0.910, "en_we": 0.729, "en_x_rt": 51.1, "es_wer": 21.59, "es_cer": 5.92, "es_wl": 0.792, "es_we": 0.621, "es_x_rt": 49.8},
+      {"name": "batched_euler_12_sway-1.0", "en_wer": 10.08, "en_cer": 3.66, "en_wl": 0.907, "en_we": 0.726, "en_x_rt": 51.9, "es_wer": 22.73, "es_cer": 5.45, "es_wl": 0.791, "es_we": 0.622, "es_x_rt": 49.8}
+    ]
+  }
+}

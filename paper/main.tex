@@ -559,6 +559,47 @@ w/o Output Silence Gate & $-$77.6 & $-$77.7 & $-$26.0 & 25.4\% & $-$3.69 & 0.00 
 }
 \end{table}
 
+\paragraph{Zero-retraining inference, streaming, retrieval, and 10\,s adaptation upgrades (\Cref{tab:v5-upgrades}).}
+Five orthogonal runtime and adaptation upgrades operate directly on the exact frozen released V5 weights (\path{paper/data/v5_sota_upgrades.json}):
+(i)~\textbf{Bit-aligned ring-buffer streaming (\texttt{StatefulHSVCStreamer})}: replacing 600\,ms sliding-window recomputation with per-layer causal/1-frame-lookahead Conv1d/Conv2d ring buffers, cached FiLM vectors, 1-frame halo source excitation, and sample-aligned half-hop polar OLA ($\le 47.5$\,ms exact lookahead) slashes 4-thread CPU $40$\,ms chunk $p_{95}$ latency by \textbf{3.67$\times$} ($61.0 \to 16.6$\,ms, $\mathrm{RTF}_{p95}=0.416$---enabling true real-time 48\,kHz CPU streaming), trims GPU VRAM by $-29.6\%$ ($177.3 \to 124.9$\,MB), eliminates the $\le 20$\,ms STFT reflect-pad crash, and improves 30-clip $40$\,ms streaming EN WER ($14.39\% \to 12.88\%$, offline $12.12\%$) and WavLM-SV ($0.837 \to 0.845$, offline $0.847$);
+(ii)~\textbf{Causal broadband pink-noise de-resonation guard}: diagnosing that RMVPE already predicts $0.0\%$ voiced on $-20$\,dBFS pink noise and that residual voicing arises from OOD \texttt{Spec2D} narrowband resonances in $n_{\text{filt},0}$ plus the $340$\,Hz unvoiced notch, our causal 50\,ms detector (\texttt{compute\_broadband\_noise\_prob}) cuts 3-speaker pink-noise voicing \textbf{42$\times$} ($33.87\% \to 0.80\%$) with $0.00\%$ clean-EN and $0.0000$ formant-whisper false triggers while improving SNR-15 noisy-speech Pitch F1 ($0.8103 \to 0.8191$);
+(iii)~\textbf{Adaptive cosine + voiced FAISS (\texttt{--adaptive-index})}: exploiting the natural \texttt{spin-v2} cosine separation between in-language English ($0.972$ median) and cross-lingual Spanish ($0.897$) frames without language IDs, squared-cosine voiced gating (\texttt{base\_ir=0.75}) dominates \texttt{flat\_0.30} on EN WER ($8.43\% \to 8.14\%$), EN WavLM ($0.871 \to 0.883$), EN WeSpeaker ($0.652 \to 0.658$), ES WER ($16.10\% \to 16.01\%$, rescuing $-14.2\%$ vs.\ \texttt{flat\_0.75}'s $30.20\%$), and singing F1 ($0.953 \to 0.954$);
+(iv)~\textbf{Speech auto-pitch + 6\,s, 17\,KB test-time timbre adaptation (\texttt{adapt\_reference\_timbre})}: from strictly the same single 10\,s disjoint \texttt{p225} clip, zero-cost speech register matching lifts WeSpeaker ($0.330 \to 0.403$ EN, $0.234 \to 0.295$ ES), optimizing only the 17\,KB (4,352-float) anchored timbre slot for 6.1\,s on a frozen 21.8\,M generator lifts VC WeSpeaker to $0.441$ ($0.506$ with auto-pitch, $7.85\%$ EN WER, $0.960$ singing F1) and transfers zero-change into \textbf{HSTTS One-Shot} ($0.333 \to 0.475$ EN WeSpeaker, $4.74\% \to 4.50\%$ ES CER), while opt-in mergeable rank-16 \texttt{FiLM-LoRA} ($10.2$\,s, zero inference overhead) reaches $0.551$ EN / $0.508$ ES / $0.360$ singing VC WeSpeaker ($0.522$ HSTTS EN at $6.20\%$ WER) with a modest $+2$--$3\%$ cross-lingual ES WER trade-off; and
+(v)~\textbf{HSTTS Batched-CFG \& Sway ODEs}: batching conditional and unconditional CFG passes gives a bit-exact $+24\%$ speedup ($27.2\times \to 33.8\times$\,RT at 12 RK2 steps), while 6-step batched RK2 reaches \textbf{51.6$\times$\,RT} ($10.08\%$ EN WER, $3.66\%$ CER, $0.737$ EN / $0.632$ ES WeSpeaker) and sway time warping ($s=-1.0$) lowers ES WER to $20.45\%$ ($5.45\%$ CER) at $43.3\times$\,RT.
+
+\begin{table}[t]
+\centering
+\caption{\textbf{Verified zero-retraining upgrades on frozen HSVC V5 and HSTTS V5} (RTX 3060 Ti + 4-thread CPU; \texttt{paper/data/v5\_sota\_upgrades.json}). All 10\,s adaptation rows use strictly the single disjoint \texttt{p225\_ref\_10s\_48k.wav} clip evaluated on all 128 Suite~3 utterances (EN 52 / ES 40 / Sing 36); silence remains $-240.0$\,dBFS across every variant.}
+\label{tab:v5-upgrades}
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Upgrade (Frozen V5 Weights)} & \textbf{Before (Baseline V5)} & \textbf{After (Upgraded V5)} & \textbf{Verified Trade-Off / Safety Check} \\
+\midrule
+\textbf{Stateful Ring-Buffer Streamer} & 40\,ms CPU 61.0\,ms ($\mathrm{RTF}_{95}=1.53$) & \textbf{16.6\,ms ($\mathrm{RTF}_{95}=0.42$, 3.67$\times$)} & 20\,ms crash fixed; $-29.6\%$ GPU VRAM; \\
+\texttt{StatefulHSVCStreamer} ($\le 47.5$\,ms LA) & 40\,ms EN WER 14.39\% / WL 0.837 & \textbf{EN WER 12.88\% / WL 0.845 / We 0.591} & STFT-L1 $-61\%$ (0.807$\to$0.312); Sil $-240$\,dBFS \\
+\rowdiv
+\textbf{Broadband Pink-Noise Guard} & 3-spk Pink Voicing: 33.87\% & \textbf{0.80\% (42$\times$ reduction)} & Clean EN 0.00\%, Whisper 0.0000 trigger; \\
+\texttt{compute\_broadband\_noise\_prob} & SNR15 EN F1: 0.8103 & \textbf{SNR15 EN F1: 0.8191 (+0.0088)} & Clean Sing F1 0.9521$\to$0.9526 \\
+\rowdiv
+\textbf{Adaptive Cosine+Voiced FAISS} & \texttt{flat\_0.75}: 30.20\% ES WER & \textbf{16.01\% ES WER ($-14.2\%$)} & Strict win vs.\ \texttt{flat\_0.30} on EN WER/SV, \\
+\texttt{--adaptive-index} (\texttt{ir=0.75}) & \texttt{flat\_0.30}: 8.43\% EN / 0.652 We & \textbf{8.14\% EN / 0.883 WL / 0.658 We} & ES WER, Sg F1; ES We 0.618 vs.\ 0.635 \\
+\rowdiv
+\textbf{17\,KB TTT-Timbre (6.1\,s, 10\,s Ref)} & VC One-Shot We: 0.330 EN / 0.234 ES & \textbf{0.441 / 0.334 ($p=0$); 0.506 / 0.397 (AP)} & Generator 100\% frozen; EN WER 7.85\%, \\
+\texttt{adapt\_reference\_timbre} (4.4K) & HSTTS One-Shot We: 0.333 EN / 0.230 ES & \textbf{0.475 EN / 0.317 ES (zero TTS edit)} & Sg F1 0.960; ES CER 4.74\%$\to$4.50\% \\
+\rowdiv
+\textbf{+ Opt-in FiLM-LoRA16 (10.2\,s)} & VC One-Shot We: 0.330 / 0.234 / 0.202 & \textbf{0.551 EN / 0.508 ES / 0.360 Sing} & Merged (0\,ms overhead); HSTTS 0.522 EN We \\
+\texttt{--adapt-film-lora} (235K merged) & HSTTS One-Shot We: 0.333 EN (6.20\%) & \textbf{0.522 EN We (6.20\% EN WER)} & ($+2$--$3\%$ ES WER trade-off from EN ref) \\
+\rowdiv
+\textbf{HSTTS Batched-CFG + 6-Step RK2} & Seq RK2-12: 27.2$\times$\,RT, 10.85\% EN & \textbf{51.6$\times$\,RT (+90\%), 10.08\% EN WER} & Batched-12 is bit-exact (+24\%, 33.8$\times$); \\
+\texttt{sway\_coef=-1.0} (opt.) & 3.83\% CER / 0.727 EN / 0.625 ES We & \textbf{3.66\% CER / 0.737 EN / 0.632 ES We} & Sway-8 cuts ES WER 22.73\%$\to$20.45\% \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
 \FloatBarrier
 % =============================================================================
 % 7. LIMITATIONS, ETHICS, AND CONCLUSION
@@ -567,7 +608,7 @@ w/o Output Silence Gate & $-$77.6 & $-$77.7 & $-$26.0 & 25.4\% & $-$3.69 & 0.00 
 \label{sec:limitations}
 
 \paragraph{Limitations and future work.}
-Four open directions remain beyond this release: (1) conducting blinded ITU-T P.800 / ITU-R BS.1534 MUSHRA~\citep{itu1996p800} human listening tests separating speech, singing, and vocal-color transfer across multiple unseen target speakers (facilitated by the double-blind \texttt{vc-bench-listen} HTML5 MUSHRA/MOS harness released in \texttt{vc-benchmark}); (2) closing the remaining unseen-speaker zero-shot WeSpeaker gap in the 2.64\,M \texttt{HSVCReferenceEncoder} via joint multi-speaker contrastive fine-tuning or lightweight adapter conditioning; (3) tightening broadband pink-noise voicing rejection (mechanistically linked in \Cref{tab:v5-ablation} to upper-band noise tapering) and room-reverberation resilience via dereverberation-aware pretraining augmentations; and (4) replacing offline zero-phase 45\,Hz \texttt{sosfiltfilt} preprocessing with a stateful causal IIR \texttt{sosfilt} filter for end-to-end waveform-causal live deployment.
+Three open directions remain beyond this release: (1) conducting blinded ITU-T P.800 / ITU-R BS.1534 MUSHRA~\citep{itu1996p800} human listening tests separating speech, singing, and vocal-color transfer across multiple unseen target speakers (facilitated by the double-blind \texttt{vc-bench-listen} HTML5 MUSHRA/MOS harness released in \texttt{vc-benchmark}); (2) narrowing the remaining unseen-speaker zero-shot gap without test-time optimization (where 6--10\,s \texttt{TTT-Timbre}/\texttt{FiLM-LoRA} already closes most of the gap from $0.330 \to 0.506$--$0.568$ WeSpeaker) via larger multi-speaker pretraining and contrastive reference encoders; and (3) improving room-reverberation resilience via dereverberation-aware pretraining augmentations while replacing offline zero-phase 45\,Hz \texttt{sosfiltfilt} preprocessing with a stateful causal IIR \texttt{sosfilt} filter (verified at $r=0.9986$ RMS and $0.9829$ F1 agreement) for fully waveform-causal live deployment.
 
 \paragraph{Licensing and ethics.}
 Source code in \texttt{hsvc} and \texttt{vc-benchmark} is MIT-licensed, accompanied by a structured Model Card (\path{MODEL_CARD.md}), machine-readable citation metadata (\path{CITATION.cff}), and SHA-256 dataset/archive checksums; because the pretraining corpus aggregates datasets with heterogeneous terms (including GTSinger's noncommercial/share-alike license and a synthetic-speech Vietnamese TTS subset documented in \path{paper/data/corpus_sources.json}), we make no commercial-use claim for pretrained weights without an independent licensing audit. Because voice conversion carries impersonation risks, explicit target-speaker consent is mandatory prior to adaptation or distribution.

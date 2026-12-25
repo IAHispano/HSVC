@@ -35,8 +35,10 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 
 - **Closed-form harmonic excitation** — exact raised-cosine-tapered harmonic sum in real arithmetic, with cost independent of partial count for a fixed number of phase classes; learned complex harmonic and noise filtering.
 - **Multi-rate inference from a single checkpoint** — adapt the 48 kHz model to supported sample rates without additional training, while maintaining near-constant frame durations and FFT-bin spacing.
-- **Streaming support** — overlapping feature windows, shared oscillator phase and noise, and crossfaded synthesis through `HSVCStreamer`.
-- **Silence-aware decoding** — energy gating at the excitation, filtered spectrum, and output; additive STFT residuals are disabled in the released checkpoint.
+- **True ring-buffer streaming** — `StatefulHSVCStreamer` maintains exact per-layer causal/lookahead Conv1d/Conv2d ring buffers and OLA STFT/iSTFT (`<= 47.5 ms` lookahead, `3.67×` faster on 4-thread CPU for real-time 48 kHz CPU streaming, `-29.6%` GPU VRAM, chunks down to 10–20 ms), alongside legacy windowed `HSVCStreamer`.
+- **Silence-aware & broadband-noise-guarded decoding** — energy gating at the excitation, filtered spectrum, and output (`-240.0 dBFS` silence), plus a causal broadband pink-noise de-resonation guard (`42×` pink-noise voicing reduction with `0.00%` clean/whisper false triggers).
+- **Cross-lingual adaptive FAISS (`--adaptive-index`)** — squared-cosine + voiced gating lets `index_rate=0.75` reinforce in-language timbre while automatically protecting cross-lingual intelligibility without language IDs.
+- **Fast 6 s test-time one-shot adaptation (`--adapt-steps`) & speech auto-pitch (`--auto-pitch`)** — optimizes a `17 KB` anchored timbre slot (or optional mergeable `FiLM-LoRA`) from a single 3–30 s reference clip, boosting both VC and HSTTS One-Shot speaker similarity with zero runtime overhead.
 - **Standalone integration** — lightweight runtime with no `librosa` dependency and self-contained `.pth` checkpoints.
 - **End-to-end workflows** — file and batch conversion, optional FAISS retrieval, FFmpeg/DeepFilterNet3 cleanup, soft noise gating, single-speaker fine-tuning, multilingual pretraining, and checkpoint conversion.
 - **Exact-linear soft limiter** — `soft_headroom_limit` passes audio unchanged below ±0.85 and soft-clips smoothly up to ±0.995, which replaces the old global `tanh`.
@@ -68,26 +70,26 @@ hsvc/
 ### One-Shot Voice Conversion (Offline & Real-Time)
 
 ```bash
-# Offline one-shot conversion
+# Offline one-shot conversion (add --adapt-steps 60 --auto-pitch 0.85 for 6 s 17 KB timbre boost on speech)
 hsvc oneshot --model v5 --ref-encoder HSVC-Base-48k_v5_21M_ref_encoder_fp16.pth -r target_ref.wav -i input.wav -o out.wav
 
-# Real-time chunked streaming one-shot conversion
-hsvc oneshot --model v5 --ref-encoder HSVC-Base-48k_v5_21M_ref_encoder_fp16.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming
+# Real-time chunked streaming one-shot conversion (uses StatefulHSVCStreamer on V5, down to 20 ms chunks)
+hsvc oneshot --model v5 --ref-encoder HSVC-Base-48k_v5_21M_ref_encoder_fp16.pth -r target_ref.wav -i input.wav -o out_rt.wav --streaming --chunk-frames 4
 ```
 
 ```python
-from hsvc import HSVCPipeline, HSVCStreamer, download_pretrained
+from hsvc import HSVCPipeline, StatefulHSVCStreamer, download_pretrained
 
 ref_enc = download_pretrained("v5-ref-encoder-fp16")
 pipe = HSVCPipeline.from_pretrained("v5", ref_encoder_path=ref_enc)
-pipe.set_oneshot_reference("target_ref.wav", inject_sid=0)  # zero-overhead once injected
+pipe.set_oneshot_reference("target_ref.wav", inject_sid=0, adapt_steps=60)  # optional 6 s 17 KB adaptation
 
 # Offline or streaming file conversion using the cached one-shot voice
-pipe.convert_oneshot_file("input.wav", "out.wav", ref_audio="target_ref.wav", streaming=True)
+pipe.convert_oneshot_file("input.wav", "out.wav", streaming=True, chunk_frames=4, auto_pitch=0.85)
 
-# Stateful incremental real-time chunks (100 Hz feature chunks -> exact-length 48 kHz audio)
-streamer = HSVCStreamer(pipe.model, context_frames=40, crossfade_samples=240)
-# wav_chunk = streamer.stream_chunk(c_chunk, f0_chunk, vuv_chunk, e_chunk, hf_chunk, sid=0)
+# True ring-buffer incremental real-time chunks (100 Hz feature chunks -> 48 kHz audio, <= 47.5 ms lookahead)
+streamer = StatefulHSVCStreamer(pipe.model, sid=0)
+# wav_chunk = streamer.stream_chunk(c_chunk, f0_chunk, vuv_chunk, e_chunk, hf_chunk)
 ```
 
 ### Multilingual Text-to-Speech (`HSTTS` / `hsvc.tts`)

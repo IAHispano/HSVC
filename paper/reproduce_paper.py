@@ -72,6 +72,11 @@ def verify_headline_numbers() -> None:
     assert by_k["no_sil_gate"]["silence_dbfs"] > -85.0
     assert by_k["full_v5"]["hop_image_sideband_db"] < by_k["no_half_hop"]["hop_image_sideband_db"] - 5.0
     assert by_k["full_v5"]["causality_leak_50ms"] == 0.0
+
+    upg = json.loads((DATA_DIR / "v5_sota_upgrades.json").read_text(encoding="utf-8"))
+    assert upg["stateful_streaming"]["chunk_ms_40_cpu_4t_ra"]["stateful_rtf95"] < 0.5
+    assert upg["broadband_pink_noise_guard"]["pink_noise_3spk_voicing_pct"]["causal_sm5_mean"] < 1.5
+    assert upg["broadband_pink_noise_guard"]["real_audio_safety_audit"]["synthetic_formant_whisper"]["max_bb_prob"] == 0.0
     print("[OK] Verified paper headline statistics against archived JSON data")
 
 
