@@ -71,16 +71,17 @@ Gongyu Chen, Xiaoyu Zhang, Zhenqiang Weng, Junjie Zheng, Da~Shen, Chaofan Ding,
   Zhu]{ma2026meanvc2}
 Guobin Ma, Yuxuan Xia, Yuepeng Jiang, Dake Guo, Hanke Xie, Jingbin Hu, Yanbo
   Wang, Lei Xie, and Pengcheng Zhu.
-\newblock {MeanVC2}: Robust low-latency streaming zero-shot voice conversion.
-\newblock \emph{arXiv preprint arXiv:2606.09050}, 2026.
+\newblock {MeanVC 2}: Robust low-latency streaming zero-shot voice conversion.
+\newblock \emph{arXiv preprint arXiv:2606.09050 (accepted at INTERSPEECH)},
+  2026.
 
-\bibitem[Guo et~al.(2025)Guo, Li, Li, Du, Wang, Wang, Chen, and
+\bibitem[Guo et~al.(2024)Guo, Li, Li, Du, Wang, Wang, Chen, and
   Yu]{guo2025vec2wav2}
 Yiwei Guo, Zhihan Li, Junjie Li, Chenpeng Du, Hankun Wang, Shuai Wang, Xie
   Chen, and Kai Yu.
 \newblock {vec2wav 2.0}: Advancing voice conversion via discrete token
   vocoders.
-\newblock \emph{arXiv preprint arXiv:2409.01995}, 2025.
+\newblock \emph{arXiv preprint arXiv:2409.01995}, 2024.
 
 \bibitem[Ju et~al.(2024)Ju, Wang, Shen, Tan, Xin, Yang, Liu, Leng, Song, Tang,
   Wu, Qin, Li, Ye, Zhang, Bian, He, Li, and Zhao]{ju2024naturalspeech3}
@@ -314,10 +315,11 @@ Lars Nieradzik.
 \newblock Software repository and benchmark dataset, 2026.
 \newblock URL \url{https://github.com/lars76/pitch-benchmark}.
 
-\bibitem[{AI Hispano}(2026)]{vcbenchmark2026}
-{AI Hispano}.
-\newblock {vc-benchmark}: Reproducible voice conversion evaluation suite.
-\newblock Software repository, 2026.
+\bibitem[Aznar(2026)]{vcbenchmark2026}
+Pascal Aznar.
+\newblock {vc-benchmark}: A multi-paradigm, multi-condition, and forensic
+  benchmark for speech and singing voice conversion.
+\newblock Software repository and companion report, AI Hispano, 2026.
 \newblock URL \url{https://github.com/IAHispano/vc-benchmark}.
 
 \bibitem[Holm(1979)]{holm1979bonferroni}
@@ -359,14 +361,11 @@ Alan~V. Oppenheim and Ronald~W. Schafer.
 \newblock \emph{Discrete-Time Signal Processing}.
 \newblock Prentice Hall, 3rd edition, 2009.
 
-\bibitem[Richter et~al.(2024)Richter, Wu, Krenn, Welker, Lay, Watanabe,
-  Richard, and Gerkmann]{richter2024ears}
-Julius Richter, Yi-Chiao Wu, Steven Krenn, Simon Welker, Bunlong Lay, Shinji
-  Watanabe, Alexander Richard, and Timo Gerkmann.
-\newblock {EARS}: An anechoic fullband speech dataset benchmarked for speech
-  enhancement and dereverberation.
-\newblock In \emph{INTERSPEECH}, pages 4873--4877, 2024.
-\newblock \doi{10.21437/Interspeech.2024-153}.
+\bibitem[Bakhturina et~al.(2021)Bakhturina, Lavrukhin, Ginsburg, and
+  Zhang]{bakhturina2021hifitts}
+Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg, and Yang Zhang.
+\newblock {Hi-Fi} multi-speaker {English} {TTS} dataset.
+\newblock In \emph{INTERSPEECH}, pages 2776--2780, 2021.
 
 \bibitem[Guevara-Rukoz et~al.(2020)Guevara-Rukoz, Demirsahin, He, Chu, Sarin,
   Pipatsrisawat, Gutkin, Butryna, and Kjartansson]{guevara2020openslr_es}
@@ -378,11 +377,14 @@ Adriana Guevara-Rukoz, Isin Demirsahin, Fei He, Shan-Hui~Cathy Chu,
 \newblock In \emph{Language Resources and Evaluation Conference (LREC)}, pages
   6504--6513, 2020.
 
-\bibitem[Bakhturina et~al.(2021)Bakhturina, Lavrukhin, Ginsburg, and
-  Zhang]{bakhturina2021hifitts}
-Evelina Bakhturina, Vitaly Lavrukhin, Boris Ginsburg, and Yang Zhang.
-\newblock {Hi-Fi} multi-speaker {English} {TTS} dataset.
-\newblock In \emph{INTERSPEECH}, pages 2776--2780, 2021.
+\bibitem[Richter et~al.(2024)Richter, Wu, Krenn, Welker, Lay, Watanabe,
+  Richard, and Gerkmann]{richter2024ears}
+Julius Richter, Yi-Chiao Wu, Steven Krenn, Simon Welker, Bunlong Lay, Shinji
+  Watanabe, Alexander Richard, and Timo Gerkmann.
+\newblock {EARS}: An anechoic fullband speech dataset benchmarked for speech
+  enhancement and dereverberation.
+\newblock In \emph{INTERSPEECH}, pages 4873--4877, 2024.
+\newblock \doi{10.21437/Interspeech.2024-153}.
 
 \bibitem[Gabdrakhmanov et~al.(2019)Gabdrakhmanov, Garaev, and
   Razinkov]{gabdrakhmanov2019ruslan}

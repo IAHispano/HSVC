@@ -278,8 +278,8 @@ def make_fig_v4_benchmark_robustness() -> None:
         ("v1 (100k)", [80.2, 78.2, 73.3, 68.0, 54.4], [1.5, 2.0, 1.8, 1.8, 1.5], C_SLATE, "s", "-", 1.00),
         ("v3 (350k)", [78.4, 77.4, 73.1, 66.1, 52.6], [1.7, 1.8, 1.7, 1.9, 1.6], C_GOLD, "^", ":", 1.05),
         ("v4 (30k FIR)", [76.6, 75.1, 73.0, 62.1, 49.5], [1.8, 1.8, 1.7, 1.8, 1.6], C_PURPLE, "o", "--", 1.25),
-        ("v4.1 (15k CVec)", [78.8, 77.6, 73.6, 66.6, 52.6], [1.8, 1.9, 1.7, 1.8, 1.6], C_CORAL, "D", "-", 1.45),
-        ("V5 (330k spin-v2)", [75.7, 75.1, 71.4, 65.5, 51.0], [2.9, 2.9, 2.7, 3.1, 2.8], C_TEAL, "*", "-", 1.80),
+        ("v4.1 (15k CVec)", [78.8, 77.6, 73.6, 66.6, 52.6], [1.8, 1.9, 1.7, 1.8, 1.6], C_CORAL, "D", "-", 1.55),
+        ("V5† (Suite 1, 18c)", [75.7, 75.1, 71.4, 65.5, 51.0], [2.9, 2.9, 2.7, 3.1, 2.8], C_TEAL, "*", "-.", 1.55),
     ]
 
     offsets = np.linspace(-0.16, 0.16, len(series))
@@ -295,8 +295,8 @@ def make_fig_v4_benchmark_robustness() -> None:
         )
 
     ax.annotate(
-        "Spec2D+SAN (v4.1/V5)\ncloses FIR noise (+3.4–4.5)\n& reverb (+1.5–3.1) gaps",
-        xy=(3.12, 66.4), xytext=(3.18, 80.5),
+        "Spec2D+SAN (v4.1) closes\nFIR noise (+4.5) & reverb\n(+3.1) gaps on 54-clip set",
+        xy=(3.12, 66.6), xytext=(3.18, 80.5),
         fontsize=6.0, color=C_TEAL_DK, fontweight="bold", ha="center", va="center",
         bbox=dict(boxstyle="round,pad=0.22", facecolor=BG_TEAL, edgecolor=C_TEAL, lw=0.65, alpha=0.96),
         arrowprops=dict(arrowstyle="-|>,head_length=0.34,head_width=0.20", color=C_TEAL, lw=0.95, connectionstyle="arc3,rad=0.14"),

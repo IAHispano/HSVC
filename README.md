@@ -7,7 +7,7 @@
 
 **A strictly causal 48 kHz harmonic-spectral architecture for speech and singing voice conversion, one-shot vocal-color cloning, and multilingual TTS, with automatic multi-rate bandwidth adaptation (`sample_rate="auto"`) and 80 ms real-time streaming.**
 
-> **Current release: HSVC V5** (`48000_v5`): 100% from-scratch native **SpIn v2** + **Causal `Spec2D`** (`CausalFreqGroupNorm`, exact 0.00 future leakage beyond 50 ms) + exact-linear soft limiter (`±0.85`) + 12-head SAN discriminator + decoupled ContentVec anchor. Ranks **#1** (`67.8 ± 1.8` Multi-Spk / `67.6 ± 1.8` One-Shot, `14–0` Holm–Bonferroni) on the 4,768-evaluation, 10-paradigm `vc-benchmark` suite (`79.1× RT` offline, `9.9 / 14.4 ms` 80 ms streaming, `-240.0 dBFS` silence & pauses, `0.918–0.922` Pitch F1 at `+12 st` octave-up), while 100-epoch `p225` fine-tuning (13 min on RTX 3060 Ti) cuts Spanish WER to **13.84–15.40%** vs. 21.22% for 200-epoch RVC v2 (44 min).
+> **Current release: HSVC V5** (`48000_v5`): 100% from-scratch native **SpIn v2** + **Causal `Spec2D`** (`CausalFreqGroupNorm`, exact 0.00 future leakage beyond 50 ms) + exact-linear soft limiter (`±0.85`) + 12-head SAN discriminator + decoupled ContentVec anchor. Ranks **#1** (`67.8 ± 1.8` Multi-Spk / `67.6 ± 1.8` One-Shot, `14–0` Holm–Bonferroni) on the 4,768-evaluation, 10-paradigm `vc-benchmark` suite (`79.1× RT` offline, `9.9 / 14.4 ms` 80 ms streaming, `-240.0 dBFS` silence & pauses, `0.918–0.922` Pitch F1 at `+12 st` octave-up), while 100-epoch `p225` fine-tuning (13 min on RTX 3060 Ti) cuts Spanish WER to **14.99–16.71%** vs. 21.22% for 200-epoch RVC v2 (44 min) across 348 unseen clips.
 
 Developed by [AI Hispano](https://github.com/IAHispano), HSVC is a standalone Python package for research, training, real-time streaming, and integration into custom audio pipelines.
 
@@ -21,8 +21,8 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 | :--- | :--- |
 | Config | `48000_v5` (Causal `Spec2D` + SpIn v2 + soft limiter + 12-head SAN) |
 | Native sample rate | 48 kHz (adapts continuously to `16–48 kHz` or `auto`) |
-| Generator / RefEnc / Disc | `21.80M` G · `2.62M` One-Shot RefEnc · `5.06M` 12-head SAN Disc |
-| Released checkpoint | 330k steps from scratch on 756h multilingual speech + singing |
+| Generator / RefEnc / Disc | `21.80M` G · `2.64M` One-Shot RefEnc · `5.06M` 12-head SAN Disc |
+| Released checkpoint | 330k steps from scratch on 729.8 h train (756 h total) multilingual speech + singing |
 | Generator checkpoint size | `83.24 MiB` (FP32) / `41.66 MiB` (FP16) · RefEnc `5.06 MiB` (FP16) |
 | `vc-benchmark` (4,320 evals) | **67.8 ± 1.8** Multi-Spk / **67.6 ± 1.8** One-Shot (`14–0` Holm–Bonferroni) |
 | `+12 st` Pitch Stress (448 evals) | **0.918–0.922** Pitch F1 (`4.1–4.2%` oct err vs `17.0–50.5%` external SVC) |
@@ -278,12 +278,12 @@ hsvc train \
 
 The training command automatically:
 
-1. Builds a manifest and extracts sharded int8+scale SpIn v2 and RMVPE features into `logs/my_voice/prepared/`.
+1. Builds a manifest and extracts sharded int8+scale `SpIn v2` and RMVPE/Hybrid pitch features into `logs/my_voice/prepared/`.
 2. Downloads and verifies the pretrained generator (`v5`) and 12-head `MultiDomainSANDiscriminator` (`v5-disc`).
-3. Freezes the content bottleneck trained with gradient reversal (GRL) while fine-tuning timbre and backbone.
+3. Adapts timbre, backbone, and lightly regularized `content_down` with domain-invariant pitch/spectral/bandwidth augmentations.
 4. Exports the resulting checkpoint to `logs/my_voice/my_voice.pth`.
 
-Additional options include `--fp16-export`, `--sample-rate auto` (or an explicit rate like `40000`) for native multi-rate fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for experiment directories.
+Additional options include `--fp16-export`, `--sample-rate auto` (or an explicit rate like `--sample-rate 40000`) for modulation-gated Auto-SR multi-rate fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for experiment directories.
 
 ### One-click from-scratch pretraining (V5)
 
@@ -359,41 +359,39 @@ hsvc info my_voice.pth
 
 ```mermaid
 flowchart TD
-    C[ContentVec · 768-d] --> B[Speaker-regularized content bottleneck]
+    C[SpIn v2 · 768-d] --> B[GRL content bottleneck · 256-d]
     P[F0 · voicing · energy] --> F[19-d prosody frontend]
-    T[Learned target speaker] --> M[Timbre memory bank · 16 prototypes]
+    T[Target speaker ID or RefEncoder] --> M[Timbre memory bank · 16 prototypes]
     B --> N[100 Hz ConvNeXt-FiLM backbone]
     F --> N
     M --> N
     N --> R[200 Hz sub-frame refiner]
     R --> H[1D spectral head]
-    R --> D[2D frequency-coordinate refiner]
-    P --> S[Closed-form harmonic and glottal noise excitation]
+    R --> D[Causal Spec2D refiner · CausalFreqGroupNorm]
+    P --> S[Closed-form O-C harmonic & glottal noise excitation]
     S --> A[STFT analysis]
     A --> D
-    D --> K[256-band complex spectral filters]
+    D --> K[256-band complex min-phase filters]
     H --> K
     A --> K
-    K --> I[iSTFT]
-    I --> L[Exact-linear soft limiter ±0.85 + silence gate]
-    L --> O[Converted audio]
+    K --> I[Half-hop polar harmonic + OLA iSTFT]
+    I --> L[Exact-linear soft limiter ±0.85 + -240 dBFS silence gate]
+    L --> O[48 kHz converted audio]
 ```
 
-The v4.1 generator (`48000_v4_spec`, 21.80M) uses two harmonic excitation channels (aligned and seven-class phase-scattered), three noise channels, and learned complex filters on a **256-band Slaney Mel grid**. At 48 kHz, synthesis uses a 2048-point FFT, 20 ms Hann window and 5 ms hop. The output passes through `soft_headroom_limit`, which is the exact identity below ±0.85 and soft-clips up to ±0.995, instead of the v1–v3 global `tanh`.
+The released **HSVC V5** generator (`48000_v5`, 21.80M) uses native `spin-v2` conditioning, two bandlimited harmonic excitation channels (aligned and seven-class golden-angle phase-scattered), three glottal-modulated noise channels, per-frame `CausalFreqGroupNorm` (30 ms ConvNeXt/Spec2D block lookahead, ≤50 ms total neural+STFT horizon with bit-exact 0.00 leakage past 50 ms when `reduce_artifacts=False`), and learned complex filters on a **256-band Slaney Mel grid**. At 48 kHz, synthesis uses a 2048-point FFT, 20 ms Hann window, and 5 ms hop, paired with half-hop polar-interpolated shifted harmonic synthesis at inference to eliminate 200 Hz comb lines (−1.79 dB). The output passes through `soft_headroom_limit`, which is the exact identity below ±0.85 (−151.5 dB sub-knee IMD) and soft-clips smoothly up to ±0.995, replacing legacy global `tanh`.
 
-Training uses a 5.06M 12-head `MultiDomainSANDiscriminator` with five period branches, three compressed-STFT branches, three HF-phase branches, and one 3–24 kHz Hilbert-envelope branch. On top of the multi-scale Mel/STFT losses, it adds `HarmonicPeakValleyLoss`, a cross-speaker `swap_contrast_loss`, `SubbandEnvelopeLoss`, 45 Hz high-pass target alignment, and a hinged ContentVec anchor.
+Training uses a 5.06M 12-head `MultiDomainSANDiscriminator` with five period branches, three compressed-STFT branches, three HF-phase branches, and one 3–24 kHz Hilbert-envelope branch. On top of multi-scale Mel/STFT losses, it adds `HarmonicPeakValleyLoss`, a cross-speaker `swap_contrast_loss`, `SubbandEnvelopeLoss`, 45 Hz high-pass target alignment, and a decoupled ContentVec cross-speaker phonetic anchor during Stage-3 uncaging.
 
-The experimental `48000_v4` config (`LinearFIRVocoder`, 19.51M) replaces STFT filtering with time-varying FIR synthesis and a fused Triton kernel. It has a bounded 53.5 ms generator lookahead but lower noise and reverb robustness; see Section 4 of the report.
+The earlier experimental `LinearFIRVocoder` (19.51M, `HSVC-FIR`) replaced STFT filtering with time-varying FIR synthesis and a fused Triton kernel, but showed lower noise and reverb robustness and 2× higher offline VRAM; see Section 3.4 and Section 6.1 of the report.
 
-The raised-cosine cutoff bounds the partial frequencies at stationary pitch. It does not guarantee globally alias-free synthesis under modulation or the final waveform nonlinearity. The convolutional right context is finite, but `Spec2D`'s window-level GroupNorm and frontend processing prevent interpreting that context as a fixed end-to-end algorithmic delay.
-
-See Figure 1 and Sections 3–4 of the [technical report](paper/HSVC_Technical_Report.pdf) for the full architecture and derivations.
+See Figure 1 and Sections 3–4 of the [technical report](paper/HSVC_Technical_Report.pdf) for the full architecture, inference artifact controls, and formal DSP proofs (Appendix A).
 
 ### Training corpus
 
-The training split contains **729.80 hours** across 566,485 clips and 597 dataset-scoped speaker IDs, with 15 language labels. The manifest includes speech, singing, and a synthetic speech subset. The pretraining recipe uses modality-aware temperature sampling (75% speech / 25% singing, language exponent 0.5), a gradient-reversal content regularizer, cross-speaker swap objectives, and multi-resolution spectral and adversarial losses.
+The training split contains **729.80 hours** across 566,485 clips and 597 dataset-scoped speaker IDs, with 15 language labels (755.97 h total including 4.37 h seen validation and 21.80 h disjoint source holdout). The manifest includes speech, singing, and a synthetic Vietnamese speech subset documented in `paper/data/corpus_sources.json`. The pretraining recipe uses modality-aware XLS-R temperature sampling (75% speech / 25% singing, language exponent 0.5), a gradient-reversal content regularizer, cross-speaker swap objectives, and multi-resolution spectral and adversarial losses.
 
-See Sections 5 and C of the report for the split construction, source inventory, and provenance limitations.
+See Section 4, Section 7, Appendix B, and Appendix C of the report for the audited split construction, source inventory, and provenance details.
 
 ## Evaluation
 
@@ -401,10 +399,11 @@ The following results are reported in the [technical report](paper/HSVC_Technica
 
 ### Model size
 
-| Component | HSVC v4.1 | HSVC v4 (`LinearFIR`) | HSVC v2/v3 | RVC v2 (48 kHz) |
+| Component | **HSVC V5 (default)** | HSVC v4.1 | HSVC-FIR | RVC v2 (48 kHz) |
 | :--- | ---: | ---: | ---: | ---: |
-| Generator | 21.80M | 19.51M | 21.33M | 37.64M |
-| Discriminator | **5.06M** | **5.06M** | 10.99M | 71.41M |
+| Generator | **21.80M** | 21.80M | 19.51M | 37.64M (55.2M deploy) |
+| Discriminator | **5.06M** | 5.06M | 5.06M | 71.41M |
+| One-Shot RefEncoder | **2.64M** (5.06 MiB FP16) | — | — | — |
 
 Parameter count alone does not establish a quality or speed advantage.
 
@@ -415,7 +414,7 @@ Parameter count alone does not establish a quality or speed advantage.
 | `v1` (100k, 145 spk) | **70.8** ± 1.0 | 21–0 | **0.806** | 0.906 | **0.835 / +0.107** | −22.6 | 9.8 ms / 1670 MB |
 | `v2` (156k) | 70.2 ± 1.0 | 16–0 | 0.780 | **0.908** | 0.811 / +0.066 | −25.2 | 9.9 ms / 1639 MB |
 | `v3` (350k) | 69.5 ± 1.0 | 12–3 | 0.786 | **0.908** | 0.818 / +0.083 | −25.0 | 9.8 ms / 1693 MB |
-| **`v4.1` (15k, default)** | **69.9** ± 1.0 | 15–1 | 0.790 | 0.907 | 0.815 / +0.072 | **−19.9** | 10.2 ms / **1631 MB** |
+| `v4.1` (15k) | **69.9** ± 1.0 | 15–1 | 0.790 | 0.907 | 0.815 / +0.072 | **−19.9** | 10.2 ms / **1631 MB** |
 | `v4.1` (15k) stream 80 ms | 69.2 ± 1.1 | 9–7 | 0.796 | 0.906 | 0.811 / +0.064 | **−18.3** | 10.2 ms / 979 MB |
 | `v4` (30k, `LinearFIR`) | 67.3 ± 1.1 | 3–16 | 0.757 | 0.848 | 0.807 / +0.041 | −20.7 | 13.4 ms / 3331 MB |
 
@@ -431,20 +430,22 @@ The benchmark covers 23 configurations and 18,630 matched rows: 54 clips from 22
 | `m4_soprano` | 65.8 → **68.4** | 0.649 → **0.721** |
 | `ko_falsetto` | 76.4 → **78.5** | 0.753 → **0.814** |
 
-#### Matched `p225` comparison: HSVC v4.1.1 vs. RVC v2 (HiFi-GAN)
+#### Matched `p225` comparison: HSVC V5 vs. HSVC v4.1 vs. RVC v2 (804 utterances)
 
-Trained on identical 213 VCTK `p225` PCM-24 clips (`723.87 s`), identical `PairedBatches` (`seed=42`), shared ContentVec/RMVPE features, and shared FAISS IVF index (`nprobe=8`, `index_rate=0.75`, `pitch=0`), evaluated across **804 unseen utterances** (384 EN VCTK, 348 ES 16 kHz FLEURS, 72 multilingual singing clips) on an RTX 3060 Ti:
+Trained on identical 213 VCTK `p225` PCM-24 clips (`723.87 s`), identical `PairedBatches` (`seed=42`), shared RMVPE pitch contours, and shared FAISS IVF indices (`nprobe=8`, `pitch=0`), evaluated across **804 unseen utterances** (384 EN VCTK, 348 ES 16 kHz FLEURS, 72 multilingual singing clips) on an RTX 3060 Ti:
 
-| Cohort / Metric | RVC v2 (200e, 44 min) | HSVC v4.1 Old FT (200e) | **HSVC v4.1.1 (100e, 13 min)** |
+| Cohort / Metric | RVC v2 (200e, 44 min) | HSVC v4.1 CVec (100e, `ir=0.75`) | **HSVC V5 `spin-v2` (100e, `ir=0.0` / `0.30`)** |
 | :--- | ---: | ---: | ---: |
-| **EN (384)** WER ↓ / Pitch F1 ↑ / LUFS sd ↓ | 9.70% / 0.779 / **1.0 dB** | **8.77%** / 0.818 / 2.6 dB | **9.16%** / **0.838** / 1.4 dB |
-| **EN (384)** WavLM ↑ / WeSpk ↑ (Female WeSpk) | **0.920** / **0.731** (**0.787**) | 0.888 / 0.579 (0.707) | 0.901 / 0.669 (0.753) |
-| **ES (348, 16k)** WER ↓ / Pitch F1 ↑ / RMS r ↑ | 21.22% / 0.817 / 0.868 | 18.41% / 0.769 / **0.971** | **17.85%** / **0.835** / **0.967** |
-| **ES (348, 16k)** WavLM ↑ / WeSpk ↑ | **0.853** / **0.715** | 0.777 / 0.468 | 0.805 / 0.632 |
-| **Singing (72)** Pitch F1 ↑ / RMS r ↑ / LUFS sd ↓ | 0.908 / 0.933 / 1.3 dB | 0.931 / **0.975** / 3.7 dB | **0.943** / **0.965** / **1.0 dB** |
-| **Singing (72)** WavLM ↑ / WeSpk ↑ | **0.834** / **0.633** | 0.806 / 0.318 | 0.813 / 0.540 |
-| **Runtime** Offline ×RT ↑ / 80 ms Stream ↓ / VRAM ↓ | 10.3× / N/A / 1,838 MB | 82.3× / 10.1 ms / 1,679 MB | **81.8×** / **10.1 ms** / **1,642 MB** (1,020 stream) |
-| **Artifacts** Silence floor ↓ / 200 Hz comb ↓ | −52.8 dBFS / 5.34 dB | **−240.0 dBFS** / **1.25 dB** | **−240.0 dBFS** / **2.88 dB** |
+| **EN (384)** WER ↓ / Pitch F1 ↑ / LUFS sd ↓ | 9.70% / 0.779 / **1.0 dB** | **9.16%** / **0.838** / 1.4 dB | 10.02% / 10.21% · 0.829 / 0.828 · 1.3 dB |
+| **EN (384)** WavLM ↑ / WeSpk ↑ | **0.920** / **0.731** | 0.901 / 0.669 | 0.846 / 0.863 · 0.633 / 0.649 (`ir=0.75`: 0.896 / 0.669) |
+| **ES (348, 16k)** WER ↓ / Pitch F1 ↑ / RMS r ↑ | 21.22% / 0.817 / 0.868 | 17.85% / **0.835** / 0.967 | **14.99%** / **16.71%** · 0.831 / 0.830 · **0.973** / 0.972 |
+| **ES (348, 16k)** WavLM ↑ / WeSpk ↑ | **0.853** / **0.715** | 0.805 / 0.632 | 0.764 / 0.789 · 0.595 / 0.623 (`ir=0.75`: **0.866** / 0.685) |
+| **Singing (72)** Pitch F1 ↑ / RMS r ↑ / LUFS sd ↓ | 0.908 / 0.933 / 1.3 dB | 0.943 / **0.965** / 1.0 dB | **0.944** / **0.965** / **0.9 dB** (`ir=0.30`) |
+| **Singing (72)** WavLM ↑ / WeSpk ↑ | **0.834** / **0.633** | 0.813 / 0.540 | 0.765 / 0.780 · 0.444 / 0.475 (`ir=0.75`: 0.824 / 0.543) |
+| **Runtime** Offline ×RT ↑ / 80 ms Stream ↓ / VRAM ↓ | 10.3× / N/A / 1,838 MB | **81.8×** / 10.1 ms / **1,642 MB** | 41.2× (FAISS) / 79.1× (isolated) · **9.9–10.4 ms** · **186 MB** gen stream |
+| **Artifacts** Silence floor ↓ / 200 Hz comb ↓ | −52.8 dBFS / 5.34 dB | **−240.0 dBFS** / 2.88 dB | **−240.0 dBFS** / **−1.79 dB** |
+
+See Section 6.3 of the [technical report](paper/HSVC_Technical_Report.pdf) and the companion [`vc-benchmark` report](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Report.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
 
 ### Multi-rate synthesis
 
@@ -465,12 +466,11 @@ The 23-configuration leaderboard reproduces with `vc-bench-eval` from [IAHispano
 
 ## Limitations and responsible use
 
-- The released v4.1 checkpoint converts to learned target speaker slots. Unseen-target enrollment remains experimental; it is not an established zero-shot capability.
-- External baselines under matched conditions, single-component ablations, and blinded listening tests are still open (see [`paper/RESEARCH_ROADMAP.md`](paper/RESEARCH_ROADMAP.md)). Reverberation remains the hardest condition.
-- V5's `CausalFreqGroupNorm` achieves strict 0.00 future leakage beyond the 50 ms frame window, whereas legacy `v4.1` checkpoints used window-level 2D GroupNorm.
-- Multi-rate fixed-control tests and feature-streaming timing do not establish perceptual equivalence or device-to-device latency.
-- Obtain explicit consent from target speakers for training, conversion, and distribution. Do not use the project for impersonation or fraud.
-- The MIT source license does not establish clearance of all training-audio rights or checkpoint redistribution terms. The report documents an open provenance and rights audit.
+- **Blinded human listening tests (ITU-T P.800)** separating speech, singing, and vocal-color transfer across multiple unseen target speakers remain open alongside our automated benchmarks.
+- **Zero-shot unseen-speaker similarity:** The 2.64M `HSVCReferenceEncoder` enables fast one-shot VC, vocal-color transfer, and one-shot TTS, but trails multi-step diffusion/flow baselines on unseen-speaker WeSpeaker similarity (`0.331` EN zero-shot vs. `0.658–0.669` fine-tuned). Single-speaker fine-tuning (`13 min`) remains recommended for maximum unseen target identity.
+- **Reverberation and pink-noise gating:** Room reverberation remains the hardest acoustic degradation across all evaluated architectures, and `HSVC V5 Multi-Spk` shows `33.3%` spurious voicing on pure pink noise (`4.5%` on `One-Shot`).
+- **End-to-end waveform causality:** While `CausalFreqGroupNorm` strictly bounds generator lookahead within `50 ms` (`reduce_artifacts=False`), replacing offline zero-phase 45 Hz `sosfiltfilt` preprocessing with a stateful causal IIR `sosfilt` filter remains future work for fully waveform-causal live deployment.
+- **Consent and licensing:** Obtain explicit consent from target speakers for training, conversion, and distribution; do not use the project for impersonation or fraud. The MIT source license does not establish clearance of all training-audio rights (including GTSinger's noncommercial/share-alike license and a synthetic Vietnamese TTS subset documented in `paper/data/corpus_sources.json`). See Section 7 of the technical report.
 
 Report suspected misuse to [blaise@applio.org](mailto:blaise@applio.org).
 

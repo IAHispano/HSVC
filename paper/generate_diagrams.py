@@ -86,7 +86,7 @@ def make_fig_architecture() -> None:
         z3_path,
         pill_x=438, pill_y=408,
         title="III. Causal Spec2D Harmonic–Spectral Vocoder",
-        subtitle="21.80M Total · Per-Frame CausalFreqGN · Multi-SR 16–48 kHz · 30 ms Bounded Lookahead",
+        subtitle="21.80M Total · Per-Frame CausalFreqGN · Multi-SR 16–48 kHz · ≤50 ms Total Horizon",
         fill=TEAL_TINT, stroke="#7BD4C7", pill_bg=TEAL, dashed=True,
     )
 
@@ -224,9 +224,9 @@ def make_fig_architecture() -> None:
     )
     cv.card(
         704, c_y(R3_CY, 78), 220, 78,
-        title="Source STFT & OLA iSTFT",
+        title="Source STFT & Half-Hop iSTFT",
         lines=[
-            ("20 ms Hann Window · 5 ms Hop", INK, 9.2, "500"),
+            ("20 ms Hann · 5 ms Hop · ½-Hop Harm.", INK, 9.0, "500"),
             ("Zero Transposed Convs (Multi-SR)", TEAL_DARK, 8.9, "600"),
         ],
         accent=TEAL, fill_grad="grad-white", border="#5CC6B8",
@@ -437,7 +437,7 @@ def make_fig_training_san() -> None:
         title="Cross-Speaker Swap",
         lines=[
             ("Shifted / Unshifted *ŷ*_{sw}", CORAL_DARK, 9.0, "600"),
-            ("SpecAug Critic + Spin Hinge", SLATE_MID, 8.4, "500"),
+            ("SpecAug Critic + CVec Hinge", SLATE_MID, 8.4, "500"),
         ],
         accent=CORAL, fill_grad="grad-coral", border=CORAL_BORDER, rx=13,
     )
@@ -468,7 +468,7 @@ def make_fig_training_san() -> None:
     cv.card(
         594, c_y(SA_R2_CY, 56), 314, 56,
         title="SubbandEnv + Phonetic Anchor",
-        lines=[("3–16 kHz Hilbert env + Spin-v2 hinge 0.84 (w=12)", TEXT_MUTED, 8.7, "500")],
+        lines=[("3–16 kHz Hilbert env + Decoupled CVec 0.88 (w=10)", TEXT_MUTED, 8.5, "500")],
         accent=TEAL, fill_grad="grad-white", border="#7BD4C7",
         chip=("HF + Lex", TEAL_SOFT, TEAL_DARK), title_size=10.4,
     )

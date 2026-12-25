@@ -10,7 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-ROOT = Path("/home/pascal/.cache/Applio/hsvc-polish-20261212/HSVC/paper")
+ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 FIGS = ROOT / "figures"
 FIGS.mkdir(parents=True, exist_ok=True)
@@ -36,8 +36,11 @@ def main():
     ext = json.loads((DATA / "sota_14ext_benchmark.json").read_text())
     os_v5 = json.loads((DATA / "hsvc_v5_oneshot_benchmark.json").read_text())
     v5_full = json.loads((DATA / "p225_hsvc_v5_full.json").read_text())
-    v5_scr = json.loads(Path("/home/pascal/.cache/Applio/p225-rc1-20261213/state/p225_hsvc_v5_330k_screen.json").read_text())
-    shiro = json.loads(Path("/home/pascal/.cache/Applio/p225-rc1-20261213/state/p225_shiro_screen.json").read_text())
+    shiro_all = json.loads((DATA / "spin_xeus_shiro_experiments.json").read_text())
+    shiro = shiro_all["shiro_rvc"]
+    v5_scr_path = DATA / "p225_hsvc_v5_330k_screen.json"
+    v5_scr = json.loads(v5_scr_path.read_text())
+    rvc_scr = json.loads((DATA / "p225_hsvc_v411_vs_rvc.json").read_text())["screen_128"]["rvc_200e_rmvpe"]
 
     points = []
     label_map = {
@@ -61,7 +64,7 @@ def main():
         s, m = d["stress"], d["metrics"]
         points.append((lbl, s["offline_x_rt"], m["singers"]["f1"], m["en"]["wer"], s["silence_floor_dbfs"], s["comb_200hz_db"], s["native_sr"], grp))
 
-    points.append(("RVC v2 (48k FT)", 10.3, 0.908, 9.70, -52.8, 5.34, 48000, "ft_base"))
+    points.append(("RVC v2 (48k FT)", 10.3, rvc_scr["singers_36"]["f1"], rvc_scr["en_52"]["wer"], -52.8, 5.34, 48000, "ft_base"))
     points.append((
         "ShiroRVC Nagi2 (44k FT)",
         shiro["speed_stress"]["shiro_nagi2_ir75"]["offline_x_rt_e2e"],
@@ -224,6 +227,7 @@ def make_fig_p225_hsvc_vs_rvc() -> None:
 
     # ------------------------------------------------------------------
     # Panel A: Intelligibility (WER %) & Loudness Spread (LUFS SD) — lower is better
+    # Consistent single operating point for HSVC V5: 100e, ir=0.30 (recommended default)
     # ------------------------------------------------------------------
     ax = axes[0]
     style_axes_clean(ax, grid_axis="y")
@@ -231,16 +235,16 @@ def make_fig_p225_hsvc_vs_rvc() -> None:
     rvc_a = [9.70, 21.22, 1.0, 1.3]
     v41_a = [9.16, 17.85, 1.4, 1.0]
     v5_a = [
-        round(v5_ir0["en"]["wer"]["mean"] * 100.0, 2),
-        round(v5_ir0["es"]["wer"]["mean"] * 100.0, 2),
-        round(v5_ir0["en"]["lufs_sd"], 1),
+        round(v5_ir30["en"]["wer"]["mean"] * 100.0, 2),
+        round(v5_ir30["es"]["wer"]["mean"] * 100.0, 2),
+        round(v5_ir30["en"]["lufs_sd"], 1),
         round(v5_ir30["singers"]["lufs_sd"], 1),
     ]
     x = np.arange(len(cats_a))
     w = 0.27
     ax.bar(x - w, rvc_a, w * 0.92, color=col_rvc, edgecolor="white", lw=0.6, label="RVC v2 (200e, ir=0.75)", zorder=3)
     ax.bar(x, v41_a, w * 0.92, color=col_v41, edgecolor="white", lw=0.6, label="HSVC v4.1 (100e, CVec)", zorder=3)
-    ax.bar(x + w, v5_a, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, label="HSVC V5 (100e, spin-v2)", zorder=3)
+    ax.bar(x + w, v5_a, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, label="HSVC V5 (100e, spin-v2, ir=0.30)", zorder=3)
 
     for xi, rv, v4, v5v in zip(x, rvc_a, v41_a, v5_a):
         ax.text(xi - w, rv + 0.45, f"{rv:.1f}", ha="center", va="bottom", fontsize=5.6, color=C_SLATE)
@@ -255,6 +259,7 @@ def make_fig_p225_hsvc_vs_rvc() -> None:
 
     # ------------------------------------------------------------------
     # Panel B: Pitch Continuity, Dynamics & Speaker Transfer (higher is better)
+    # Consistent single operating point for HSVC V5: 100e, ir=0.30
     # ------------------------------------------------------------------
     ax = axes[1]
     style_axes_clean(ax, grid_axis="y")
@@ -262,10 +267,10 @@ def make_fig_p225_hsvc_vs_rvc() -> None:
     rvc_b = [0.779, 0.817, 0.908, 0.868, 0.731, 0.715]
     v41_b = [0.838, 0.835, 0.943, 0.967, 0.669, 0.632]
     v5_b = [
-        v5_ir0["en"]["pitch_f1_50c"]["mean"],
-        v5_ir0["es"]["pitch_f1_50c"]["mean"],
-        v5_ir0["singers"]["pitch_f1_50c"]["mean"],
-        v5_ir0["es"]["rms"]["mean"],
+        v5_ir30["en"]["pitch_f1_50c"]["mean"],
+        v5_ir30["es"]["pitch_f1_50c"]["mean"],
+        v5_ir30["singers"]["pitch_f1_50c"]["mean"],
+        v5_ir30["es"]["rms"]["mean"],
         v5_ir30["en"]["we_target"]["mean"],
         v5_ir30["es"]["we_target"]["mean"],
     ]
@@ -275,7 +280,6 @@ def make_fig_p225_hsvc_vs_rvc() -> None:
     ax.bar(xb + w, v5_b, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, zorder=3)
 
     for xi, rv, v4, v5v in zip(xb, rvc_b, v41_b, v5_b):
-        # Slight vertical stagger on middle bar when adjacent bars are nearly equal
         bump = 0.042 if abs(v4 - v5v) < 0.025 else 0.015
         ax.text(xi - w, rv + 0.015, f"{rv:.2f}", ha="center", va="bottom", fontsize=5.3, color=C_SLATE)
         ax.text(xi, v4 + bump, f"{v4:.2f}", ha="center", va="bottom", fontsize=5.3, color=C_NAVY)
@@ -289,30 +293,37 @@ def make_fig_p225_hsvc_vs_rvc() -> None:
 
     # ------------------------------------------------------------------
     # Panel C: Runtime, Adaptation Efficiency & 200 Hz Comb Artifacts
+    # Shows matched FAISS E2E speed (41.2x) with dashed isolated speed (79.1x)
     # ------------------------------------------------------------------
     ax = axes[2]
     style_axes_clean(ax, grid_axis="y")
     cats_c = ["Speed\n(xRT ↑)", "FT Time\n(min ↓)", "Params\n(M ↓)", "200Hz Comb\n(dB ↓)"]
     rvc_c = [10.3, 44.0, 55.2, 5.34]
     v41_c = [81.8, 13.0, 21.8, 2.88]
-    v5_c = [79.1, 13.0, 21.8, 0.0]  # actual -1.79 dB (below noise floor), clamped to 0 for positive bar scale
+    v5_c = [41.2, 13.0, 21.8, 0.0]  # 41.2x E2E w/ FAISS (79.1x isolated); comb -1.79 dB clamped at 0
     xc = np.arange(len(cats_c))
     ax.bar(xc - w, rvc_c, w * 0.92, color=col_rvc, edgecolor="white", lw=0.6, zorder=3)
     ax.bar(xc, v41_c, w * 0.92, color=col_v41, edgecolor="white", lw=0.6, zorder=3)
     ax.bar(xc + w, v5_c, w * 0.92, color=col_v5, edgecolor="white", lw=0.6, zorder=3)
+    # Show V5 isolated (no-FAISS) speed headroom cleanly as light hatched cap
+    ax.bar(xc[0] + w, 79.1 - 41.2, w * 0.92, bottom=41.2, color=BG_TEAL, edgecolor=col_v5, lw=0.7, hatch="///", zorder=2)
 
     for idx, (xi, rv, v4, v5v) in enumerate(zip(xc, rvc_c, v41_c, v5_c)):
-        bump = 4.2 if (idx in (0, 1, 2)) else 1.5
+        bump = 4.2 if (idx in (1, 2)) else (2.6 if idx == 0 else 1.5)
         ax.text(xi - w, rv + 1.5, f"{rv:.0f}" if idx in (1, 2) else f"{rv:.1f}", ha="center", va="bottom", fontsize=5.5, color=C_SLATE)
-        ax.text(xi, v4 + bump, f"{v4:.0f}" if idx in (1, 2) else f"{v4:.1f}", ha="center", va="bottom", fontsize=5.5, color=C_NAVY)
-        lbl5 = "-1.8" if idx == 3 else (f"{v5v:.0f}" if idx in (1, 2) else f"{v5v:.1f}")
-        ax.text(xi + w, v5v + 1.5, lbl5, ha="center", va="bottom", fontsize=5.7, color=C_TEAL_DK, fontweight="bold")
+        ax.text(xi - (0.04 if idx == 0 else 0.0), v4 + bump, f"{v4:.0f}" if idx in (1, 2) else f"{v4:.1f}", ha="center", va="bottom", fontsize=5.5, color=C_NAVY)
+        if idx == 0:
+            ax.text(xi + w + 0.07, 79.1 + 1.5, "41/79*", ha="center", va="bottom", fontsize=5.3, color=C_TEAL_DK, fontweight="bold")
+        elif idx == 3:
+            ax.text(xi + w, 1.5, "-1.8", ha="center", va="bottom", fontsize=5.7, color=C_TEAL_DK, fontweight="bold")
+        else:
+            ax.text(xi + w, v5v + 1.5, f"{v5v:.0f}", ha="center", va="bottom", fontsize=5.7, color=C_TEAL_DK, fontweight="bold")
 
     ax.text(
         0.98, 0.96,
-        "HSVC V5 Guarantees:\nSilence: -240.0 dBFS (RVC -52.8)\n80 ms Stream: 9.9 ms (RVC N/A)\nCausality Leak >50 ms: 0.00",
-        transform=ax.transAxes, ha="right", va="top", fontsize=6.0, color=C_INK,
-        bbox=dict(boxstyle="round,pad=0.28", facecolor=BG_TEAL, edgecolor=C_TEAL, lw=0.65, alpha=0.95),
+        "HSVC V5 Guarantees:\nSilence: -240.0 dBFS (RVC -52.8)\n80 ms Stream: 9.9 ms (RVC N/A)\nCausality Leak >50 ms: 0.00\n*41.2x w/ FAISS, 79.1x isolated",
+        transform=ax.transAxes, ha="right", va="top", fontsize=5.8, color=C_INK,
+        bbox=dict(boxstyle="round,pad=0.26", facecolor=BG_TEAL, edgecolor=C_TEAL, lw=0.65, alpha=0.95),
         zorder=6,
     )
 

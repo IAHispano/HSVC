@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import time
 from pathlib import Path
@@ -60,8 +61,8 @@ from plot_style import (
 
 FIG_DIR = PAPER_DIR / "figures"
 DATA_DIR = PAPER_DIR / "data"
-CKPT_PATH = "/home/pascal/Applio/logs/pretrain_v4_rc1_colab/checkpoints/hsvc_base_48k_v4_rc1_10k.pth"
-MANIFEST_PATH = "/home/pascal/Applio/logs/pretrain_v2/manifest.json"
+DEFAULT_CKPT_PATH = os.environ.get("HSVC_V4_CKPT", "")
+DEFAULT_MANIFEST_PATH = os.environ.get("HSVC_MANIFEST", "")
 
 apply_paper_style()
 
@@ -497,23 +498,27 @@ def main() -> None:
                         help="Re-run GPU multi-SR benchmark instead of using saved v4_figures_data.json")
     parser.add_argument("--multi-sr-only", action="store_true",
                         help="Only regenerate fig_v4_multi_sr.pdf from saved v4_figures_data.json")
+    parser.add_argument("--ckpt", default=DEFAULT_CKPT_PATH,
+                        help="Path to HSVC-v4 FIR checkpoint (or set HSVC_V4_CKPT)")
+    parser.add_argument("--manifest", default=DEFAULT_MANIFEST_PATH,
+                        help="Path to pretraining manifest JSON (or set HSVC_MANIFEST)")
     args = parser.parse_args()
 
     cache_path = DATA_DIR / "v4_figures_data.json"
     cached = json.loads(cache_path.read_text()) if cache_path.exists() else {}
 
-    if args.multi_sr_only:
+    if args.multi_sr_only or not args.ckpt or not args.manifest:
         plot_fig_v4_multi_sr(cached["v4_multi_sr_6clips"])
         return
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ckpt = torch.load(CKPT_PATH, map_location="cpu", weights_only=False)
+    ckpt = torch.load(args.ckpt, map_location="cpu", weights_only=False)
     sd = ckpt.get("model", ckpt.get("weight", ckpt))
     mcfg = HSVCConfig(**ckpt["config"])
     model = HSVCGenerator(mcfg).to(device).eval()
     model.load_state_dict(sd, strict=True)
 
-    with open(MANIFEST_PATH) as f:
+    with open(args.manifest) as f:
         man = json.load(f)
     wanted = [
         ("unseen_vctk", "VCTK (speech)", C_NAVY, "-"),
@@ -531,7 +536,7 @@ def main() -> None:
                 selected.append((key, label, col, ls, p))
                 break
 
-    pipe = HSVCPipeline(CKPT_PATH, device=device)
+    pipe = HSVCPipeline(args.ckpt, device=device)
     cf, decomp_stats = make_fig_excitation_and_decomp(model, pipe, selected, device)
 
     if args.rebench_sr or "v4_multi_sr_6clips" not in cached:
