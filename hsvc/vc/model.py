@@ -386,6 +386,7 @@ class HSVCGenerator(nn.Module):
         source_noise: Optional[torch.Tensor] = None,
         *,
         reduce_artifacts: Optional[bool] = None,
+        broadband_noise_prob: Optional[torch.Tensor] = None,
     ):
         """
         Synthesize 48 kHz waveform from bottleneck content, prosody controls, and speaker ID.
@@ -459,6 +460,15 @@ class HSVCGenerator(nn.Module):
         with torch.amp.autocast(device_type=h.device.type, enabled=False):
             g_sil_stft = F.interpolate(g_sil.unsqueeze(1).float(), size=T_stft, mode="linear", align_corners=False)
 
+            bb_stft: Optional[torch.Tensor] = None
+            if apply_artifact_controls and broadband_noise_prob is not None:
+                bb_in = broadband_noise_prob.to(device=h.device, dtype=torch.float32)
+                if bb_in.dim() == 1:
+                    bb_in = bb_in.unsqueeze(0)
+                bb_stft = F.interpolate(
+                    bb_in.unsqueeze(1), size=T_stft, mode="linear", align_corners=False
+                ).clamp(0.0, 1.0)
+
             h_log_erb = params_erb[:, 0:2].clamp(-12.0, 4.5)
             if apply_artifact_controls:
                 h_log_erb = stabilize_harmonic_log_envelope(h_log_erb, f0_100hz, self.erb_out_hz)
@@ -472,9 +482,26 @@ class HSVCGenerator(nn.Module):
             spec_harm = (harm_stft * h_filt).sum(dim=1)
 
             n_params = params_erb[:, 4:13].view(B, 3, 3, c.n_erb_bands, T_stft)
-            n_log_lin = torch.einsum("bcet,ef->bcft", n_params[:, :, 0].clamp(-12.0, 4.5), self.W_erb)
+            n_log_erb = n_params[:, :, 0].clamp(-12.0, 4.5)
+            if bb_stft is not None:
+                # Broadband noise de-resonation: flatten narrowband vowel-formant Q-peaks in
+                # broadband noise channel 0 toward a smooth -3 dB/oct pink tilt on confirmed
+                # stationary broadband noise frames without touching speech or whisper formants.
+                erb_hz = self.erb_out_hz.view(1, 1, -1, 1)
+                pink_shape = -0.5 * torch.log(erb_hz.clamp_min(80.0) / 500.0)
+                pink_shape = pink_shape - pink_shape.mean(dim=2, keepdim=True)
+                mean_gain = n_log_erb[:, 0:1].mean(dim=2, keepdim=True)
+                flat_target = (mean_gain + pink_shape).clamp(-12.0, 4.5)
+                bb_4 = bb_stft.unsqueeze(1)
+                n_log_erb_0 = n_log_erb[:, 0:1] * (1.0 - bb_4) + flat_target * bb_4
+                n_log_erb = torch.cat([n_log_erb_0, n_log_erb[:, 1:]], dim=1)
+            n_log_lin = torch.einsum("bcet,ef->bcft", n_log_erb, self.W_erb)
             n_re = torch.einsum("bcet,ef->bcft", n_params[:, :, 1], self.W_erb)
             n_im = torch.einsum("bcet,ef->bcft", n_params[:, :, 2], self.W_erb)
+            if bb_stft is not None:
+                bb_4 = bb_stft.unsqueeze(1)
+                n_re = torch.cat([n_re[:, 0:1] * (1.0 - bb_4) + bb_4, n_re[:, 1:]], dim=1)
+                n_im = torch.cat([n_im[:, 0:1] * (1.0 - bb_4), n_im[:, 1:]], dim=1)
             n_norm = torch.sqrt(n_re * n_re + n_im * n_im + 1e-6)
             n_mag = torch.exp(n_log_lin)
             n_filt = torch.complex(n_mag * (n_re / n_norm), n_mag * (n_im / n_norm))
@@ -486,9 +513,18 @@ class HSVCGenerator(nn.Module):
                 harmonic_gain, noise_gain = synthesis_artifact_gains(
                     f0_100hz, vuv_conf, frequency, T_stft, c.sample_rate / 2
                 )
+                if bb_stft is not None:
+                    # Bypass 340 Hz unvoiced notch & upper taper on confirmed broadband noise frames
+                    # so filtering cannot carve an artificial narrowband resonance peak.
+                    noise_gain = noise_gain * (1.0 - bb_stft) + bb_stft
+                    harmonic_gain = harmonic_gain * (1.0 - bb_stft)
                 spec_harm = spec_harm * harmonic_gain
-                spec_noise = taper_excess_upper_noise(
-                    spec_noise * noise_gain, vuv_conf, frequency
+                raw_noise = spec_noise * noise_gain
+                tapered_noise = taper_excess_upper_noise(raw_noise, vuv_conf, frequency)
+                spec_noise = (
+                    tapered_noise * (1.0 - bb_stft) + raw_noise * bb_stft
+                    if bb_stft is not None
+                    else tapered_noise
                 )
                 shifted_harmonic = self._shifted_harmonic_synthesis(
                     harm_wav, h_filt * (harmonic_gain * g_sil_stft).unsqueeze(1)
@@ -528,6 +564,7 @@ class HSVCGenerator(nn.Module):
         source_noise: Optional[torch.Tensor] = None,
         *,
         reduce_artifacts: Optional[bool] = None,
+        broadband_noise_prob: Optional[torch.Tensor] = None,
     ):
         """
         Full forward pass from 100 Hz SpIn v2 / HuBERT content and prosody controls to 48 kHz audio.
@@ -546,6 +583,7 @@ class HSVCGenerator(nn.Module):
             noise_scale=noise_scale,
             reduce_artifacts=reduce_artifacts,
             ref_timbre=ref_timbre,
+            broadband_noise_prob=broadband_noise_prob,
         )
         if return_bottleneck:
             return audio, z_content, end_turns

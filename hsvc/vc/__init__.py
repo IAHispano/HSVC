@@ -1,5 +1,6 @@
 """HSVC Voice Conversion subpackage (offline + real-time + one-shot)."""
 
+from hsvc.vc.adapt import LinearLoRA, adapt_reference_timbre
 from hsvc.vc.convert import (
     batch_convert_hsvc_checkpoint,
     convert_hsvc_checkpoint,
@@ -17,7 +18,7 @@ from hsvc.vc.prepare import (
     summarize_dataset_qa,
 )
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder, HSVCReferenceEncoderConfig
-from hsvc.vc.streaming import HSVCStreamer
+from hsvc.vc.streaming import HSVCStreamer, StatefulHSVCStreamer
 
 __all__ = [
     "HSVCConfig",
@@ -26,6 +27,9 @@ __all__ = [
     "HSVCReferenceEncoder",
     "HSVCReferenceEncoderConfig",
     "HSVCStreamer",
+    "LinearLoRA",
+    "StatefulHSVCStreamer",
+    "adapt_reference_timbre",
     "audit_clip_acoustics",
     "batch_convert_hsvc_checkpoint",
     "calibrate_audio_active_rms",

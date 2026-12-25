@@ -415,10 +415,15 @@ class HSVCTTS(nn.Module):
         temperature: float = 0.40,
         space_scale: float = 0.30,
         trailing_silence_frames: int = 6,
+        sway_coef: float = 0.0,
+        solver: str = "midpoint",
+        batched_cfg: bool = True,
     ) -> Dict[str, torch.Tensor]:
-        """Generate 50 Hz ``(z_content, rel_log_f0, vuv, energy_db, hf_energy_db)`` via Euler OT-CFM."""
+        """Generate 50 Hz ``(z_content, rel_log_f0, vuv, energy_db, hf_energy_db)`` via OT-CFM ODE."""
         c = self.config
         B, T_x = tokens.shape
+        if solver not in ("midpoint", "euler"):
+            raise ValueError(f"Unsupported ODE solver '{solver}'; expected 'midpoint' or 'euler'.")
         if x_lengths is None:
             x_lengths = (tokens != 0).sum(dim=1).clamp_min(1)
         x_mask = sequence_mask(x_lengths, T_x)
@@ -452,25 +457,51 @@ class HSVCTTS(nn.Module):
         mu_y = torch.bmm(attn.transpose(1, 2), mu_x)  # [B, T_y, D]
         x = (float(temperature) * torch.randn_like(mu_y)).masked_fill(~y_mask.unsqueeze(-1), 0.0)
 
-        dt = 1.0 / max(1, int(n_steps))
+        # Uniform or Sway (F5-TTS) ODE time schedule in [0, 1]
+        steps_n = max(1, int(n_steps))
+        u = torch.linspace(0.0, 1.0, steps_n + 1, device=tokens.device, dtype=torch.float32)
+        if sway_coef != 0.0:
+            ts = u + float(sway_coef) * (torch.cos(0.5 * math.pi * u) - 1.0 + u)
+            ts[0] = 0.0
+            ts[-1] = 1.0
+        else:
+            ts = u
+
         zeros_mu = torch.zeros_like(mu_y)
         zeros_cond = torch.zeros_like(cond)
+        use_batched = bool(batched_cfg and cfg_scale != 1.0)
+        if use_batched:
+            mu_cat = torch.cat([mu_y, zeros_mu], dim=0)
+            cond_cat = torch.cat([cond, zeros_cond], dim=0)
+            mask_cat = torch.cat([y_mask, y_mask], dim=0)
 
-        def _vel(x_in: torch.Tensor, t_in: torch.Tensor) -> torch.Tensor:
-            v_c = self.velocity_net(x_in, mu_y, t_in, cond, y_mask)
-            if cfg_scale != 1.0:
-                v_u = self.velocity_net(x_in, zeros_mu, t_in, zeros_cond, y_mask)
+        def _vel(x_in: torch.Tensor, t_scalar: torch.Tensor) -> torch.Tensor:
+            if cfg_scale == 1.0:
+                return self.velocity_net(x_in, mu_y, t_scalar.expand(B), cond, y_mask)
+            if use_batched:
+                x_cat = torch.cat([x_in, x_in], dim=0)
+                v_both = self.velocity_net(x_cat, mu_cat, t_scalar.expand(2 * B), cond_cat, mask_cat)
+                v_c, v_u = v_both[:B], v_both[B:]
                 return v_u + float(cfg_scale) * (v_c - v_u)
-            return v_c
+            t_b = t_scalar.expand(B)
+            v_c = self.velocity_net(x_in, mu_y, t_b, cond, y_mask)
+            v_u = self.velocity_net(x_in, zeros_mu, t_b, zeros_cond, y_mask)
+            return v_u + float(cfg_scale) * (v_c - v_u)
 
-        # Midpoint (RK2) ODE integration for crisp formants & smooth trajectories
-        for step in range(int(n_steps)):
-            t0 = torch.full((B,), step * dt, device=tokens.device, dtype=torch.float32)
-            t_mid = torch.full((B,), (step + 0.5) * dt, device=tokens.device, dtype=torch.float32)
-            v0 = _vel(x, t0)
-            x_mid = (x + 0.5 * dt * v0).masked_fill(~y_mask.unsqueeze(-1), 0.0)
-            v_mid = _vel(x_mid, t_mid)
-            x = (x + dt * v_mid).masked_fill(~y_mask.unsqueeze(-1), 0.0)
+        for step in range(steps_n):
+            t0 = ts[step]
+            t1 = ts[step + 1]
+            dt = t1 - t0
+            if solver == "euler":
+                v0 = _vel(x, t0)
+                x = (x + dt * v0).masked_fill(~y_mask.unsqueeze(-1), 0.0)
+            else:
+                # Midpoint (RK2) ODE integration for crisp formants & smooth trajectories
+                t_mid = 0.5 * (t0 + t1)
+                v0 = _vel(x, t0)
+                x_mid = (x + 0.5 * dt * v0).masked_fill(~y_mask.unsqueeze(-1), 0.0)
+                v_mid = _vel(x_mid, t_mid)
+                x = (x + dt * v_mid).masked_fill(~y_mask.unsqueeze(-1), 0.0)
 
         # Denormalize back to raw HSVC latent space before splitting into z_content + prosody
         x = self.denormalize_latents(x)

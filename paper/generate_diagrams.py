@@ -246,10 +246,6 @@ def make_fig_architecture() -> None:
         f'<rect x="{ox}" y="{oy}" width="{ow}" height="{oh}" rx="10" '
         f'fill="url(#grad-out)" stroke="{NAVY}" stroke-width="1.5"/>',
     )
-    cv.add(
-        "cards",
-        f'<rect x="{ox + 10}" y="{oy + 1.5}" width="{ow - 20}" height="3.2" rx="1.6" fill="{NAVY}"/>',
-    )
     cx_out = ox + ow / 2.0
     cv.add(
         "cards",

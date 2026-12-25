@@ -812,3 +812,128 @@ def detect_dataset_sample_rate(
         "raw_effective_sr": round(med_raw, 1),
         "clips_analyzed": len(bws),
     }
+
+
+def compute_broadband_noise_prob(
+    wav: np.ndarray,
+    sr: int,
+    n_frames: int,
+    vuv_100hz: np.ndarray,
+    energy_db_100hz: np.ndarray,
+    *,
+    smooth_frames: int = 5,
+    causal: bool = True,
+    flat_lo: float = 0.42,
+    flat_hi: float = 0.54,
+    harm_hi: float = 0.46,
+) -> np.ndarray:
+    """Estimate causal [0, 1] per-frame stationary broadband noise probability at 100 Hz.
+
+    Combines four sample-rate-invariant acoustic cues:
+      1. 1/f-whitened spectral flatness over 80–4000 Hz (pink/white noise is flat while
+         both voiced vowels and formant-shaped whispers retain deep spectral valleys).
+      2. Normalized pitch-lag autocorrelation peak over 75–500 Hz (voiced speech/singing > 0.55;
+         broadband noise < 0.30).
+      3. Low-to-mid broadband energy fraction (80–2500 Hz / 80–12000 Hz) so high-frequency
+         sibilants (/s/, /sh/, /f/) never trigger flattening.
+      4. Low RMVPE voicing confidence (``vuv < 0.22``) above silence floor.
+    """
+    n_frames = int(n_frames)
+    if n_frames <= 0:
+        return np.zeros(0, dtype=np.float32)
+
+    sr = int(sr)
+    hop = max(1, int(round(sr / 100.0)))
+    win_len = hop * 2
+    n_fft = 1024 if sr >= 32000 else 512
+    win_len = min(win_len, n_fft)
+
+    x = np.asarray(wav, dtype=np.float32).reshape(-1)
+    need = n_frames * hop
+    if len(x) < need:
+        x = np.pad(x, (0, need - len(x)))
+    else:
+        x = x[:need]
+
+    x_t = torch.from_numpy(x).unsqueeze(0)
+    win = torch.hann_window(win_len)
+    spec = torch.stft(
+        x_t, n_fft=n_fft, hop_length=hop, win_length=win_len, window=win, center=True, return_complex=True
+    )
+    pwr = (spec.real.pow(2) + spec.imag.pow(2))[0, :, :n_frames]
+    if pwr.shape[-1] < n_frames:
+        pwr = F.pad(pwr, (0, n_frames - pwr.shape[-1]), mode="replicate")
+
+    freqs = torch.linspace(0.0, float(sr) / 2.0, n_fft // 2 + 1)
+    nyq = float(sr) / 2.0
+
+    # 1. 1/f-whitened spectral flatness in 80..min(4000, nyq) Hz
+    m_flat = (freqs >= 80.0) & (freqs <= min(4000.0, nyq))
+    p_band = pwr[m_flat] * (freqs[m_flat].unsqueeze(1) / 80.0)
+    gmean = torch.exp(torch.log(p_band.clamp_min(1e-12)).mean(dim=0))
+    amean = p_band.mean(dim=0).clamp_min(1e-12)
+    flatness = (gmean / amean).clamp(0.0, 1.0)
+
+    # 2. Low-mid band fraction (80..2500 Hz vs 80..min(12000, nyq) Hz)
+    m_low = (freqs >= 80.0) & (freqs <= min(2500.0, nyq))
+    m_tot = (freqs >= 80.0) & (freqs <= min(12000.0, nyq))
+    band_frac = (pwr[m_low].sum(dim=0) / pwr[m_tot].sum(dim=0).clamp_min(1e-12)).clamp(0.0, 1.0)
+
+    # 3. Autocorrelation harmonicity over lags corresponding to 75..500 Hz
+    ac_full = torch.fft.irfft(pwr.T, n=n_fft, dim=-1)
+    ac0 = ac_full[:, 0].clamp_min(1e-12)
+    lag_lo = max(1, int(sr / 500.0))
+    lag_hi = min(n_fft // 2, max(lag_lo + 1, int(sr / 75.0)))
+    harm_peak = (ac_full[:, lag_lo:lag_hi].amax(dim=-1) / ac0).clamp(0.0, 1.0)
+
+    def _smooth(v: torch.Tensor) -> torch.Tensor:
+        k = int(smooth_frames)
+        if k <= 1 or v.numel() <= 1:
+            return v
+        v3 = v.view(1, 1, -1)
+        if causal:
+            v3 = F.pad(v3, (k - 1, 0), mode="replicate")
+        else:
+            p_l = k // 2
+            p_r = k - 1 - p_l
+            v3 = F.pad(v3, (p_l, p_r), mode="replicate")
+        w = torch.ones(1, 1, k) / float(k)
+        return F.conv1d(v3, w)[0, 0]
+
+    flat_s = _smooth(flatness)
+    harm_s = _smooth(harm_peak)
+    bfrac_s = _smooth(band_frac)
+    vuv_t = torch.from_numpy(np.asarray(vuv_100hz[:n_frames], dtype=np.float32))
+    vuv_s = _smooth(vuv_t)
+    e_t = torch.from_numpy(np.asarray(energy_db_100hz[:n_frames], dtype=np.float32))
+
+    g_flat = ((flat_s - float(flat_lo)) / max(float(flat_hi - flat_lo), 1e-4)).clamp(0.0, 1.0)
+    g_harm = ((float(harm_hi) - harm_s) / 0.14).clamp(0.0, 1.0)
+    g_band = ((bfrac_s - 0.30) / 0.15).clamp(0.0, 1.0)
+    g_vuv = ((0.22 - vuv_s) / 0.14).clamp(0.0, 1.0)
+    g_active = ((e_t + 64.0) / 8.0).clamp(0.0, 1.0)
+    return (g_flat * g_harm * g_band * g_vuv * g_active).clamp(0.0, 1.0).numpy().astype(np.float32)
+
+
+def estimate_auto_pitch_shift(
+    src_f0: np.ndarray,
+    target_median_f0_hz: Optional[float],
+    *,
+    strength: float = 0.85,
+    max_semitones: float = 12.0,
+) -> float:
+    """Estimate speech register-matching pitch shift in semitones toward ``target_median_f0_hz``.
+
+    Intended for spoken voice conversion (preserve ``pitch_shift=0`` for musical singing).
+    Returns ``0.0`` if either source or target lacks sufficient voiced frames.
+    """
+    if target_median_f0_hz is None or not math.isfinite(float(target_median_f0_hz)) or float(target_median_f0_hz) <= 40.0:
+        return 0.0
+    s_arr = np.asarray(src_f0, dtype=np.float32).reshape(-1)
+    voiced = s_arr[s_arr > 40.0]
+    if len(voiced) < 5:
+        return 0.0
+    src_med = float(np.median(voiced))
+    delta = 12.0 * math.log2(float(target_median_f0_hz) / src_med) * float(strength)
+    limit = abs(float(max_semitones))
+    return float(max(-limit, min(limit, delta)))

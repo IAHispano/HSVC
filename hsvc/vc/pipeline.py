@@ -12,12 +12,20 @@ import soxr
 import torch
 import torch.nn.functional as F
 
-from hsvc.audio import apply_soft_noise_gate, clean_hsvc_controls, cleanup_audio, compute_energy_100hz_torch
+from hsvc.audio import (
+    apply_soft_noise_gate,
+    clean_hsvc_controls,
+    cleanup_audio,
+    compute_broadband_noise_prob,
+    compute_energy_100hz_torch,
+    estimate_auto_pitch_shift,
+)
 from hsvc.hub import download_rmvpe, load_embedder, resolve_model_path
+from hsvc.vc.adapt import adapt_reference_timbre
 from hsvc.vc.model import HSVCGenerator
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
-from hsvc.vc.streaming import HSVCStreamer
+from hsvc.vc.streaming import HSVCStreamer, StatefulHSVCStreamer
 
 AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a")
 
@@ -52,6 +60,12 @@ class HSVCPipeline:
         self.sr = self.model.config.sample_rate
         self.hop = self.model.config.hop_in
         self.streamer = HSVCStreamer(self.model, device=self.device)
+        self.stateful_streamer: Optional[StatefulHSVCStreamer] = (
+            StatefulHSVCStreamer(self.model, device=self.device)
+            if getattr(self.model.config, "spec_2d_causal_norm", False)
+            else None
+        )
+        self._cached_ref_f0_hz: Optional[float] = None
 
         resolved_rmvpe = (
             rmvpe_path
@@ -114,26 +128,65 @@ class HSVCPipeline:
             wav, sr = ref_audio
         return self.ref_encoder.encode_audio(wav, sr)
 
-    @torch.inference_mode()
     def set_oneshot_reference(
         self,
         ref_audio: Union[str, Tuple[np.ndarray, int]],
         inject_sid: Optional[int] = None,
+        *,
+        adapt_steps: int = 0,
+        use_film_lora: bool = False,
+        lora_rank: int = 8,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """Cache one-shot reference timbre once for repeated offline or real-time streaming calls.
 
-        When ``inject_sid`` is given (e.g. ``0``), also writes ``(global_emb, proto_values)``
-        directly into ``self.model.timbre_bank`` for zero per-chunk overhead during live streaming.
+        When ``adapt_steps > 0`` (recommended: ``60``), runs fast test-time micro-adaptation on
+        ``ref_audio`` (~6 s on GPU for 17 KB timbre-only mode, leaving the 21.8M generator frozen)
+        to close the unseen-speaker verification gap. When ``inject_sid`` is given (e.g. ``0``),
+        also writes ``(global_emb, proto_values)`` directly into ``self.model.timbre_bank``.
         """
-        timbre = self.extract_reference_timbre(ref_audio)
+        if isinstance(ref_audio, str):
+            ref_wav, ref_sr = sf.read(ref_audio, dtype="float32")
+        else:
+            ref_wav, ref_sr = ref_audio
+        if ref_wav.ndim > 1:
+            ref_wav = ref_wav.mean(axis=1)
+        ref_wav = ref_wav.astype(np.float32)
+
+        timbre = self.extract_reference_timbre((ref_wav, ref_sr))
+        ref_feats = self.extract_features(ref_wav, ref_sr, index_rate=0.0)
+        voiced_f0 = ref_feats[1][ref_feats[1] > 40.0]
+        self._cached_ref_f0_hz = float(np.median(voiced_f0)) if len(voiced_f0) >= 5 else None
+
+        if int(adapt_steps) > 0:
+            ref_wav_sr = (
+                soxr.resample(ref_wav, ref_sr, self.sr, quality="HQ").astype(np.float32)
+                if ref_sr != self.sr
+                else ref_wav
+            )
+            timbre, adapted_model, _ = adapt_reference_timbre(
+                self.model,
+                ref_wav_sr,
+                ref_feats,
+                timbre,
+                steps=int(adapt_steps),
+                use_film_lora=bool(use_film_lora),
+                lora_rank=int(lora_rank),
+            )
+            if adapted_model is not None:
+                self.model = adapted_model
+                self.streamer = HSVCStreamer(self.model, device=self.device)
+                if getattr(self.model.config, "spec_2d_causal_norm", False):
+                    self.stateful_streamer = StatefulHSVCStreamer(self.model, device=self.device)
+
         self._cached_ref_timbre = timbre
         if inject_sid is not None:
             self.model.inject_reference_timbre(timbre[0], timbre[1], sid=int(inject_sid))
         return timbre
 
     def clear_oneshot_reference(self) -> None:
-        """Clear any cached one-shot reference timbre."""
+        """Clear any cached one-shot reference timbre and median pitch."""
         self._cached_ref_timbre = None
+        self._cached_ref_f0_hz = None
 
     @torch.inference_mode()
     def convert_oneshot(
@@ -151,6 +204,9 @@ class HSVCPipeline:
         noise_gate_db: float = -100.0,
         *,
         reduce_artifacts: Optional[bool] = None,
+        auto_pitch: float = 0.0,
+        broadband_noise_guard: bool = True,
+        stateful_streaming: bool = True,
     ) -> np.ndarray:
         """One-shot voice-to-voice conversion (offline or real-time streaming) from a 3-30 s reference."""
         if ref_audio is None and self._cached_ref_timbre is None:
@@ -169,6 +225,9 @@ class HSVCPipeline:
             cleanup_stage=cleanup_stage,
             noise_gate_db=noise_gate_db,
             reduce_artifacts=reduce_artifacts,
+            auto_pitch=auto_pitch,
+            broadband_noise_guard=broadband_noise_guard,
+            stateful_streaming=stateful_streaming,
         )
 
     def convert_oneshot_file(
@@ -187,6 +246,9 @@ class HSVCPipeline:
         subtype: str = "PCM_16",
         *,
         reduce_artifacts: Optional[bool] = None,
+        auto_pitch: float = 0.0,
+        broadband_noise_guard: bool = True,
+        stateful_streaming: bool = True,
     ) -> str:
         """Convert an audio file on disk using one-shot reference timbre (offline or streaming)."""
         wav, sr = sf.read(input_path, dtype="float32")
@@ -203,6 +265,9 @@ class HSVCPipeline:
             cleanup_stage=cleanup_stage,
             noise_gate_db=noise_gate_db,
             reduce_artifacts=reduce_artifacts,
+            auto_pitch=auto_pitch,
+            broadband_noise_guard=broadband_noise_guard,
+            stateful_streaming=stateful_streaming,
         )
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         sf.write(output_path, out, self.sr, subtype=subtype)
@@ -235,8 +300,24 @@ class HSVCPipeline:
         preview = [k for k, _ in self.list_speakers()[:20]]
         raise KeyError(f"Unknown speaker '{speaker}'. Available ({len(self.speaker_map)}): {preview}...")
 
-    def _apply_index_retrieval(self, c50: np.ndarray, index_rate: float, k: int = 8) -> np.ndarray:
-        """Blend 50 Hz ContentVec frames with top-k inverse-distance weighted FAISS neighbors."""
+    def _apply_index_retrieval(
+        self,
+        c50: np.ndarray,
+        index_rate: float,
+        k: int = 8,
+        *,
+        f0_100: Optional[np.ndarray] = None,
+        adaptive: bool = False,
+        cos_lo: float = 0.82,
+        cos_hi: float = 0.98,
+    ) -> np.ndarray:
+        """Blend 50 Hz content frames with top-k inverse-distance weighted FAISS neighbors.
+
+        When ``adaptive=True``, gates the blend ratio per frame by squared cosine similarity
+        between the query and retrieved neighbor (plus voiced-frame protection when ``f0_100``
+        is supplied) so in-language vowels retrieve strongly while out-of-language phonemes and
+        unvoiced consonants stay clean.
+        """
         if self.faiss_index is None or self.faiss_feats is None or index_rate <= 0.0:
             return c50
         k = min(k, self.faiss_index.ntotal)
@@ -252,7 +333,23 @@ class HSVCPipeline:
         total = weight.sum(axis=1, keepdims=True)
         weight /= np.where(total > 0, total, 1.0)
         retrieved = np.sum(self.faiss_feats[np.where(valid, ix, 0)] * weight[:, :, None], axis=1)
-        result = (index_rate * retrieved + (1.0 - index_rate) * npy).astype(np.float32)
+
+        if adaptive:
+            q_norm = npy / np.maximum(np.linalg.norm(npy, axis=1, keepdims=True), 1e-8)
+            r_norm = retrieved / np.maximum(np.linalg.norm(retrieved, axis=1, keepdims=True), 1e-8)
+            cos_sim = np.sum(q_norm * r_norm, axis=1, keepdims=True)
+            gate = np.clip((cos_sim - float(cos_lo)) / max(float(cos_hi - cos_lo), 1e-5), 0.0, 1.0) ** 2
+            if f0_100 is not None and len(f0_100) > 0:
+                v100 = (np.asarray(f0_100, dtype=np.float32) > 1.0).astype(np.float32)
+                v50 = np.interp(np.linspace(0, len(v100) - 1, len(npy)), np.arange(len(v100)), v100)[:, None]
+                voice_mult = 0.10 + 0.90 * v50
+            else:
+                voice_mult = 1.0
+            eff_rate = (float(index_rate) * gate * voice_mult).astype(np.float32)
+        else:
+            eff_rate = float(index_rate)
+
+        result = (eff_rate * retrieved + (1.0 - eff_rate) * npy).astype(np.float32)
         np.copyto(result, npy, where=total == 0)
         return result
 
@@ -262,6 +359,8 @@ class HSVCPipeline:
         audio: np.ndarray,
         orig_sr: int,
         index_rate: float = 0.0,
+        *,
+        adaptive_index: bool = False,
     ):
         """Extract aligned 100 Hz SpIn v2 / HuBERT, RMVPE F0/VUV confidence, and fullband/HF energy curves."""
         if audio.ndim > 1:
@@ -294,7 +393,9 @@ class HSVCPipeline:
         c50_raw = self.contentvec(audio_t)["last_hidden_state"][0].float().cpu().numpy()
         c50 = c50_raw
         if index_rate > 0.0 and self.faiss_index is not None:
-            c50 = self._apply_index_retrieval(c50_raw, index_rate=index_rate)
+            c50 = self._apply_index_retrieval(
+                c50_raw, index_rate=index_rate, f0_100=f0, adaptive=adaptive_index
+            )
         c50_t = torch.from_numpy(c50).T.unsqueeze(0)
         content = F.interpolate(c50_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
 
@@ -337,6 +438,10 @@ class HSVCPipeline:
         noise_gate_db: float = -100.0,
         *,
         reduce_artifacts: Optional[bool] = None,
+        adaptive_index: bool = False,
+        auto_pitch: float = 0.0,
+        broadband_noise_guard: bool = True,
+        stateful_streaming: bool = True,
     ) -> np.ndarray:
         """Convert an in-memory waveform to the target speaker at ``self.sr``."""
         work_audio = audio
@@ -347,8 +452,17 @@ class HSVCPipeline:
         if float(noise_gate_db) > -95.0:
             work_audio = apply_soft_noise_gate(work_audio, orig_sr, threshold_db=float(noise_gate_db))
 
+        ref_med_f0 = self._cached_ref_f0_hz
         if ref_audio is not None:
             ref_timbre = self.extract_reference_timbre(ref_audio)
+            if float(auto_pitch) > 0.0:
+                if isinstance(ref_audio, str):
+                    rw, rsr = sf.read(ref_audio, dtype="float32")
+                else:
+                    rw, rsr = ref_audio
+                rf = self.extract_features(rw, rsr, index_rate=0.0)[1]
+                vf = rf[rf > 40.0]
+                ref_med_f0 = float(np.median(vf)) if len(vf) >= 5 else None
         elif speaker_id == "oneshot" and self._cached_ref_timbre is not None:
             ref_timbre = self._cached_ref_timbre
         else:
@@ -356,27 +470,58 @@ class HSVCPipeline:
         sid = 0 if ref_timbre is not None else self.resolve_speaker(speaker_id)
 
         content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
-            work_audio, orig_sr, index_rate=index_rate
+            work_audio, orig_sr, index_rate=index_rate, adaptive_index=adaptive_index
         )
 
-        if pitch_shift != 0.0:
-            f0 = np.where(f0 > 1.0, f0 * (2.0 ** (pitch_shift / 12.0)), 0.0)
+        eff_pitch = float(pitch_shift)
+        if float(auto_pitch) > 0.0 and ref_med_f0 is not None:
+            eff_pitch = eff_pitch + estimate_auto_pitch_shift(f0, ref_med_f0, strength=float(auto_pitch))
+        if eff_pitch != 0.0:
+            f0 = np.where(f0 > 1.0, f0 * (2.0 ** (eff_pitch / 12.0)), 0.0)
 
-        # Auto-chunk long waveforms (>20s) via phase-continuous 10s OLA chunks to prevent GPU OOM
+        bb_prob: Optional[np.ndarray] = None
+        apply_ra = True if reduce_artifacts is None else bool(reduce_artifacts)
+        if broadband_noise_guard and apply_ra:
+            mono_work = work_audio.mean(axis=1) if work_audio.ndim > 1 else work_audio
+            wav_sr_guard = (
+                soxr.resample(mono_work.astype(np.float32), orig_sr, self.sr, quality="HQ")
+                if orig_sr != self.sr
+                else mono_work.astype(np.float32)
+            )
+            bb_prob = compute_broadband_noise_prob(
+                wav_sr_guard, self.sr, len(f0), vuv_conf, energy_db, smooth_frames=5, causal=True
+            )
+
+        # Auto-chunk long waveforms (>20s) via phase-continuous chunks to prevent GPU OOM
         if streaming or len(f0) > 2000:
             eff_chunk = chunk_frames if streaming else 1000
-            out = self.streamer.stream_full_features(
-                content,
-                f0,
-                vuv_conf,
-                energy_db,
-                hf_energy_db,
-                sid,
-                chunk_frames=eff_chunk,
-                noise_scale=noise_scale,
-                ref_timbre=ref_timbre,
-                reduce_artifacts=reduce_artifacts,
-            )
+            if streaming and stateful_streaming and self.stateful_streamer is not None:
+                out = self.stateful_streamer.stream_full_features(
+                    content,
+                    f0,
+                    vuv_conf,
+                    energy_db,
+                    hf_energy_db,
+                    sid=sid,
+                    chunk_frames=eff_chunk,
+                    noise_scale=noise_scale,
+                    ref_timbre=ref_timbre,
+                    reduce_artifacts=reduce_artifacts,
+                    broadband_noise_prob=bb_prob,
+                )
+            else:
+                out = self.streamer.stream_full_features(
+                    content,
+                    f0,
+                    vuv_conf,
+                    energy_db,
+                    hf_energy_db,
+                    sid,
+                    chunk_frames=eff_chunk,
+                    noise_scale=noise_scale,
+                    ref_timbre=ref_timbre,
+                    reduce_artifacts=reduce_artifacts,
+                )
         else:
             c_t = torch.from_numpy(content).unsqueeze(0).to(self.device)
             f0_t = torch.from_numpy(f0).unsqueeze(0).to(self.device)
@@ -384,11 +529,17 @@ class HSVCPipeline:
             e_t = torch.from_numpy(energy_db).unsqueeze(0).to(self.device)
             hf_t = torch.from_numpy(hf_energy_db).unsqueeze(0).to(self.device)
             sid_t = torch.tensor([sid], dtype=torch.long, device=self.device)
+            bb_t = (
+                torch.from_numpy(bb_prob).unsqueeze(0).to(self.device)
+                if bb_prob is not None
+                else None
+            )
             out = self.model(
                 c_t, f0_t, vc_t, e_t, hf_t, sid_t,
                 noise_scale=noise_scale,
                 ref_timbre=ref_timbre,
                 reduce_artifacts=reduce_artifacts,
+                broadband_noise_prob=bb_t,
             )[0, 0].cpu().float().numpy()
 
         if cleanup_mode != "off" and cleanup_stage in ("output", "both"):
@@ -415,6 +566,10 @@ class HSVCPipeline:
         subtype: str = "PCM_16",
         *,
         reduce_artifacts: Optional[bool] = None,
+        adaptive_index: bool = False,
+        auto_pitch: float = 0.0,
+        broadband_noise_guard: bool = True,
+        stateful_streaming: bool = True,
     ) -> str:
         """Convert an audio file on disk and write the converted waveform to ``output_path``."""
         wav, sr = sf.read(input_path, dtype="float32")
@@ -433,6 +588,10 @@ class HSVCPipeline:
             cleanup_stage=cleanup_stage,
             noise_gate_db=noise_gate_db,
             reduce_artifacts=reduce_artifacts,
+            adaptive_index=adaptive_index,
+            auto_pitch=auto_pitch,
+            broadband_noise_guard=broadband_noise_guard,
+            stateful_streaming=stateful_streaming,
         )
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         sf.write(output_path, out, self.sr, subtype=subtype)

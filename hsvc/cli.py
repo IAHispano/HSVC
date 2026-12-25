@@ -38,8 +38,11 @@ def _cmd_infer(args: argparse.Namespace) -> None:
         speaker_id=args.speaker,
         pitch_shift=args.pitch,
         index_rate=args.index_rate,
+        adaptive_index=args.adaptive_index,
+        auto_pitch=args.auto_pitch,
         noise_scale=args.noise_scale,
         reduce_artifacts=args.reduce_artifacts,
+        broadband_noise_guard=args.broadband_noise_guard,
         streaming=args.streaming,
         chunk_frames=args.chunk_frames,
         ref_audio=args.ref_audio or None,
@@ -69,12 +72,20 @@ def _cmd_oneshot(args: argparse.Namespace) -> None:
         ref_encoder_path=args.ref_encoder,
         cache_dir=args.cache_dir,
     )
-    pipe.set_oneshot_reference(args.ref_audio, inject_sid=(0 if args.streaming else None))
+    pipe.set_oneshot_reference(
+        args.ref_audio,
+        inject_sid=(0 if args.streaming else None),
+        adapt_steps=args.adapt_steps,
+        use_film_lora=args.adapt_film_lora,
+        lora_rank=args.adapt_lora_rank,
+    )
     kwargs = dict(
         ref_audio=None,
         pitch_shift=args.pitch,
+        auto_pitch=args.auto_pitch,
         noise_scale=args.noise_scale,
         reduce_artifacts=args.reduce_artifacts,
+        broadband_noise_guard=args.broadband_noise_guard,
         streaming=args.streaming,
         chunk_frames=args.chunk_frames,
         cleanup_mode=args.cleanup_mode,
@@ -140,6 +151,8 @@ def _cmd_tts(args: argparse.Namespace) -> None:
             noise_scale=args.noise_scale,
             voiced_hf_trim_db=args.voiced_hf_trim_db,
             reduce_artifacts=args.reduce_artifacts,
+            sway_coef=args.sway_coef,
+            solver=args.solver,
             seed=args.seed,
         )
     except (OSError, RuntimeError, ValueError) as error:
@@ -248,6 +261,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True, help="Control buzz, rumble, and high-frequency synthesis transients (default: enabled).")
     p_inf.add_argument("--index", default="", help="Optional FAISS .index path.")
     p_inf.add_argument("--index-rate", type=float, default=0.0, help="FAISS retrieval blend ratio [0..1].")
+    p_inf.add_argument("--adaptive-index", action="store_true", help="Use cosine + voiced gated FAISS retrieval to protect cross-lingual intelligibility.")
+    p_inf.add_argument("--auto-pitch", type=float, default=0.0, help="Speech register auto-pitch matching strength [0..1] when ref-audio is supplied (0 disables; keep 0 for singing).")
+    p_inf.add_argument("--broadband-noise-guard", action=argparse.BooleanOptionalAction, default=True, help="Suppress narrowband formant resonances on broadband pink/room noise (default: enabled).")
     p_inf.add_argument("--ref-audio", default="", help="Optional one-shot reference audio clip.")
     p_inf.add_argument("--ref-encoder", default="", help="Path to HSVCReferenceEncoder .pth sidecar.")
     p_inf.add_argument("--cleanup-mode", choices=("off", "light", "speech"), default="off", help="Optional denoiser.")
@@ -270,6 +286,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_os.add_argument("--input", "-i", required=True, help="Input audio file or directory.")
     p_os.add_argument("--output", "-o", required=True, help="Output WAV file or directory.")
     p_os.add_argument("--pitch", "-p", type=float, default=0.0, help="Pitch shift in semitones.")
+    p_os.add_argument("--auto-pitch", type=float, default=0.0, help="Speech register auto-pitch matching strength [0..1] toward ref-audio (0 disables; keep 0 for singing).")
+    p_os.add_argument("--adapt-steps", type=int, default=0, help="Optional fast test-time reference adaptation steps on ref-audio (e.g. 60 = ~6s on GPU for 17 KB timbre).")
+    p_os.add_argument("--adapt-film-lora", action="store_true", help="Also adapt mergeable FiLM LoRA layers during --adapt-steps for higher speaker similarity.")
+    p_os.add_argument("--adapt-lora-rank", type=int, default=8, help="Rank for --adapt-film-lora (default: 8).")
+    p_os.add_argument("--broadband-noise-guard", action=argparse.BooleanOptionalAction, default=True)
     p_os.add_argument("--target-sr", type=int, default=None, help="Zero-shot target sample rate (16000..48000).")
     p_os.add_argument("--streaming", action="store_true", help="Use bounded-context phase-continuous real-time streaming.")
     p_os.add_argument("--chunk-frames", type=int, default=8, help="Streaming chunk size in 10 ms frames (default: 8 = 80 ms).")
@@ -301,6 +322,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_tts.add_argument("--pitch", "-p", type=float, default=0.0, help="Pitch shift in semitones.")
     p_tts.add_argument("--target-sr", type=int, default=None, help="Optional native multi-rate output (16000..48000).")
     p_tts.add_argument("--steps", type=int, default=8, help="OT-CFM midpoint sampling steps (default: 8).")
+    p_tts.add_argument("--sway-coef", type=float, default=0.0, help="Optional F5-TTS sway time-schedule coefficient (e.g. -1.0; default: 0.0 uniform).")
+    p_tts.add_argument("--solver", choices=("midpoint", "euler"), default="midpoint", help="OT-CFM ODE integrator (default: midpoint).")
     p_tts.add_argument("--cfg", type=float, default=1.5, help="Classifier-Free Guidance scale (default: 1.5).")
     p_tts.add_argument("--length-scale", type=float, default=1.0, help="Speaking rate multiplier (>1 slower, <1 faster).")
     p_tts.add_argument("--temperature", type=float, default=0.40, help="CFM prior sampling temperature.")

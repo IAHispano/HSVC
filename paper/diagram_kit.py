@@ -287,7 +287,7 @@ class SVGCanvas:
         border: str = "#CBD5E1",
         rx: float = 8.5,
         chip: tuple[str, str, str] | None = None,
-        accent_side: str = "left",
+        accent_side: str = "none",
         center: bool = True,
         title_size: float = 11.2,
         title_color: str = INK,
@@ -306,20 +306,8 @@ class SVGCanvas:
         self.add(
             "cards",
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
-            f'rx="{rx:.1f}" fill="url(#{fill_grad})" stroke="{border}" stroke-width="1.25"/>',
+            f'rx="{rx:.1f}" fill="url(#{fill_grad})" stroke="{border}" stroke-width="1.35"/>',
         )
-        if accent and accent_side == "left":
-            self.add(
-                "cards",
-                f'<rect x="{x + 1.5:.1f}" y="{y + 6.5:.1f}" width="3.3" '
-                f'height="{max(4.0, h - 13.0):.1f}" rx="1.65" fill="{accent}"/>',
-            )
-        elif accent and accent_side == "top":
-            self.add(
-                "cards",
-                f'<rect x="{x + 7.5:.1f}" y="{y + 1.5:.1f}" width="{max(4.0, w - 15.0):.1f}" '
-                f'height="3.2" rx="1.6" fill="{accent}"/>',
-            )
 
         sub_lines = lines or []
         line_h = 13.6
@@ -328,7 +316,7 @@ class SVGCanvas:
         if chip:
             y0 += 2.2
 
-        tx = x + w / 2.0 + (2.0 if accent_side == "left" and accent else 0.0) if center else (x + 13.0)
+        tx = x + w / 2.0 if center else (x + 12.0)
         ta = "middle" if center else "start"
 
         self.add(
@@ -395,17 +383,12 @@ class SVGCanvas:
         self.add(
             "cards",
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
-            f'rx="7" fill="url(#grad-white)" stroke="{border}" stroke-width="1.15"/>',
-        )
-        self.add(
-            "cards",
-            f'<rect x="{x + 1.4:.1f}" y="{y + 5.0:.1f}" width="3.2" '
-            f'height="{h - 10.0:.1f}" rx="1.6" fill="{accent}"/>',
+            f'rx="7" fill="url(#grad-white)" stroke="{border}" stroke-width="1.25"/>',
         )
         cy = y + h * 0.63
         self.add(
             "cards",
-            f'<text x="{x + 13:.1f}" y="{cy:.1f}" font-family="{FONT_SANS}" '
+            f'<text x="{x + 12:.1f}" y="{cy:.1f}" font-family="{FONT_SANS}" '
             f'font-size="10.6" font-weight="700" fill="{INK}">{rich_svg_text(left_bold)}</text>',
         )
         self.add(

@@ -275,6 +275,8 @@ class HSVCTTSPipeline:
         voiced_hf_trim_db: float = 1.5,
         unvoiced_hf_boost_db: float = 2.0,
         reduce_artifacts: bool = True,
+        sway_coef: float = 0.0,
+        solver: str = "midpoint",
         seed: Optional[int] = None,
     ) -> Tuple[np.ndarray, int, Dict[str, Any]]:
         """Synthesize 48 kHz (or adapted-rate) mono speech from text using any HSVC voice."""
@@ -342,6 +344,8 @@ class HSVCTTSPipeline:
             cfg_scale=cfg_scale,
             length_scale=effective_length_scale,
             temperature=temperature,
+            sway_coef=sway_coef,
+            solver=solver,
         )
         z_100, f0_100, vuv_100, e_100, hf_100 = unpack_latents_to_100hz(
             latents,
