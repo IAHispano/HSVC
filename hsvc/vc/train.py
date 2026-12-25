@@ -520,6 +520,9 @@ def train_hsvc(
     cache_dir: Optional[str] = None,
     content_anchor_weight: float = -1.0,
     content_anchor_hinge: float = -1.0,
+    embed_index: bool = True,
+    embed_index_k: int = 4096,
+    embed_index_quant: str = "int8",
 ) -> str:
     """Fine-tune or pretrain an HSVC voice conversion model and export ``<model_name>.pth``."""
     resolved_dev = _resolve_device(device)
@@ -1102,6 +1105,41 @@ def train_hsvc(
         def _export_disc(path: str, st: int) -> None:
             torch.save({"architecture": "hsvc_disc", "step": st, "model": net_d.state_dict()}, path)
 
+        embedded_index_dict: Optional[dict] = None
+        if finetune_mode and embed_index and int(embed_index_k) > 0:
+            try:
+                from hsvc.vc.index import EmbeddedFeatureIndex, _load_feature_file
+
+                feat_arrays = []
+                for item in getattr(ds, "items", []):
+                    fp = item[1] if isinstance(item, tuple) and len(item) >= 2 else None
+                    if isinstance(fp, str) and os.path.isfile(fp):
+                        arr = _load_feature_file(fp)
+                        if arr is not None and arr.ndim == 2 and arr.shape[0] > 0:
+                            feat_arrays.append(arr)
+                if feat_arrays:
+                    all_c50 = np.concatenate(feat_arrays, axis=0)
+                    if all_c50.shape[0] > 250_000:
+                        step_s = all_c50.shape[0] / 250_000.0
+                        all_c50 = all_c50[np.floor(np.arange(250_000) * step_s).astype(np.int64)]
+                    emb_idx = EmbeddedFeatureIndex.from_features(
+                        all_c50,
+                        max_vectors=int(embed_index_k),
+                        quant=str(embed_index_quant),
+                        embedder_model=embedder,
+                        device=resolved_dev,
+                    )
+                    embedded_index_dict = emb_idx.to_dict()
+                    info_idx = emb_idx.summary()
+                    print(
+                        f"[HSVC] Embedded native feature index: {info_idx['num_vectors']:,} "
+                        f"{info_idx['quant'].upper()} centroids ({info_idx['size_mb']:.2f} MB) "
+                        f"from {info_idx['num_source_frames']:,} frames.",
+                        flush=True,
+                    )
+            except Exception as exc:
+                print(f"[HSVC] Warning: could not build embedded feature index ({exc}); continuing without it.", flush=True)
+
         t0 = time.time()
         tb_dir = os.path.join(output_dir, "eval")
         os.makedirs(tb_dir, exist_ok=True)
@@ -1466,7 +1504,13 @@ def train_hsvc(
                     tb.log_media_preview(step, ema_g, *preview_sample, swap_sid_1=swap_sid_p)
                 if save_every_weights:
                     ep_path = os.path.join(output_dir, f"{model_name}_{epoch_idx}e_{step}s.pth")
-                    ema_g.export_package(ep_path, speaker_map=speaker_map, fp16=fp16_export, metadata=_make_meta(epoch_idx, step))
+                    ema_g.export_package(
+                        ep_path,
+                        speaker_map=speaker_map,
+                        fp16=fp16_export,
+                        metadata=_make_meta(epoch_idx, step),
+                        feature_index=embedded_index_dict,
+                    )
                     saved_ep_paths.add(ep_path)
                     if not finetune_mode:
                         d_ep_path = os.path.join(output_dir, f"{model_name}_{epoch_idx}e_{step}s_d.pth")
@@ -1476,9 +1520,21 @@ def train_hsvc(
         final_meta = _make_meta(epoch_idx, step)
         final_ep_path = os.path.join(output_dir, f"{model_name}_{epoch_idx}e_{step}s.pth")
         if final_ep_path not in saved_ep_paths:
-            ema_g.export_package(final_ep_path, speaker_map=speaker_map, fp16=fp16_export, metadata=final_meta)
+            ema_g.export_package(
+                final_ep_path,
+                speaker_map=speaker_map,
+                fp16=fp16_export,
+                metadata=final_meta,
+                feature_index=embedded_index_dict,
+            )
         pkg_path = os.path.join(output_dir, f"{model_name}.pth")
-        ema_g.export_package(pkg_path, speaker_map=speaker_map, fp16=fp16_export, metadata=final_meta)
+        ema_g.export_package(
+            pkg_path,
+            speaker_map=speaker_map,
+            fp16=fp16_export,
+            metadata=final_meta,
+            feature_index=embedded_index_dict,
+        )
         if not finetune_mode:
             disc_path = os.path.join(output_dir, f"{model_name}_d.pth")
             _export_disc(disc_path, step)
@@ -1544,6 +1600,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--rmvpe-path", default=None)
     p.add_argument("--content-anchor-weight", type=float, default=-1.0)
     p.add_argument("--content-anchor-hinge", type=float, default=-1.0)
+    p.add_argument("--embed-index", action=argparse.BooleanOptionalAction, default=True, help="Embed a compact pure-tensor retrieval index inside exported fine-tune checkpoints (default: enabled).")
+    p.add_argument("--embed-index-k", type=int, default=4096, help="Max prototype vectors for the embedded feature index (default: 4096, ~3 MB INT8).")
+    p.add_argument("--embed-index-quant", choices=("int8", "fp16"), default="int8", help="Storage precision for the embedded feature index (default: int8).")
     args = p.parse_args(argv)
 
     out_dir = args.output_dir or args.exp_dir or os.path.join("logs", args.model_name)
@@ -1576,6 +1635,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         rmvpe_path=args.rmvpe_path,
         content_anchor_weight=args.content_anchor_weight,
         content_anchor_hinge=args.content_anchor_hinge,
+        embed_index=args.embed_index,
+        embed_index_k=args.embed_index_k,
+        embed_index_quant=args.embed_index_quant,
     )
 
 

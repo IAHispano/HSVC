@@ -10,7 +10,7 @@ authors:
 repository-code: "https://github.com/IAHispano/HSVC"
 url: "https://github.com/IAHispano/HSVC"
 license: MIT
-version: "5.0.1"
+version: "5.1.0"
 date-released: "2026-12-25"
 keywords:
   - voice-conversion

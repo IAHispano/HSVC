@@ -14,7 +14,7 @@ import importlib.machinery
 import sys
 from typing import Dict
 
-__version__ = "5.0.1"
+__version__ = "5.1.0"
 
 _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.convert": "hsvc.vc.convert",
@@ -100,6 +100,7 @@ from hsvc.tts import (
     load_tts_config,
 )
 from hsvc.vc import (
+    EmbeddedFeatureIndex,
     HSVCConfig,
     HSVCGenerator,
     HSVCPipeline,
@@ -111,11 +112,15 @@ from hsvc.vc import (
     adapt_reference_timbre,
     audit_clip_acoustics,
     batch_convert_hsvc_checkpoint,
+    build_kmeans_centroids,
     calibrate_audio_active_rms,
     compute_clip_quality_score,
     convert_hsvc_checkpoint,
+    embed_index_into_checkpoint,
+    extract_embedded_index,
     fuse_hybrid_pitch,
     inspect_checkpoint,
+    inspect_embedded_index,
     is_hsvc_checkpoint,
     prepare_dataset_hsvc,
     slice_audio_hsvc,
@@ -149,6 +154,7 @@ from hsvc.vocoder import (
 __all__ = [
     "__version__",
     "BandlimitedSourceGenerator",
+    "EmbeddedFeatureIndex",
     "FreqCoordSpectralBlock",
     "HardenedSpectralSpeakerCritic",
     "HarmonicPeakValleyLoss",
@@ -181,6 +187,7 @@ __all__ = [
     "bigvsan_discriminator_loss",
     "bigvsan_generator_loss",
     "build_erb_interpolation_matrix",
+    "build_kmeans_centroids",
     "calibrate_audio_active_rms",
     "cleanup_audio",
     "compute_10ms_log_rms",
@@ -195,7 +202,9 @@ __all__ = [
     "download_pretrained",
     "download_rmvpe",
     "download_swiftf0",
+    "embed_index_into_checkpoint",
     "estimate_auto_pitch_shift",
+    "extract_embedded_index",
     "feature_loss",
     "fuse_hybrid_pitch",
     "generator_loss",
@@ -203,6 +212,7 @@ __all__ = [
     "get_config_path",
     "inject_style_lora",
     "inspect_checkpoint",
+    "inspect_embedded_index",
     "is_hsvc_checkpoint",
     "is_pretrained_variant",
     "load_embedder",

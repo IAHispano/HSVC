@@ -141,4 +141,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber
+          REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" dist/*.whl dist/*.tar.gz --repo "$REPO" --clobber

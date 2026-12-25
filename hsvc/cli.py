@@ -215,6 +215,25 @@ def _cmd_download(args: argparse.Namespace) -> None:
         print(f"[HSVC] Pretrained (v5) -> {p}")
 
 
+def _cmd_embed_index(args: argparse.Namespace) -> None:
+    from hsvc.vc.index import embed_index_into_checkpoint
+
+    dest, summary = embed_index_into_checkpoint(
+        args.model,
+        output_path=args.output or None,
+        index_path=args.index or None,
+        feat_dir=args.feat_dir or None,
+        max_vectors=args.max_vectors,
+        quant=args.quant,
+        iters=args.iters,
+        device=args.device,
+    )
+    print(
+        f"[HSVC Index] Embedded {summary['num_vectors']:,} {summary['quant'].upper()} centroids "
+        f"({summary['size_mb']:.2f} MB from {summary['num_source_frames']:,} frames) -> {dest}"
+    )
+
+
 def _cmd_info(args: argparse.Namespace) -> None:
     from hsvc.vc.convert import inspect_checkpoint
 
@@ -235,6 +254,12 @@ def _cmd_info(args: argparse.Namespace) -> None:
     for key in ("model_name", "epoch", "step", "dataset_length", "creation_date", "author", "info"):
         if key in info:
             print(f"  {key:12s} : {info[key]}")
+    if "embedded_index" in info:
+        ei = info["embedded_index"]
+        print(
+            f"  Embedded Idx : {ei['num_vectors']:,} {ei['quant'].upper()} centroids "
+            f"({ei['size_mb']:.2f} MB, dim={ei['dim']}, src_frames={ei['num_source_frames']:,})"
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -259,8 +284,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--chunk-frames", type=int, default=8, help="Streaming chunk size in 10 ms frames (default: 8 = 80 ms).")
     p_inf.add_argument("--noise-scale", type=float, default=1.0, help="Aperiodic/breath noise multiplier.")
     p_inf.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True, help="Control buzz, rumble, and high-frequency synthesis transients (default: enabled).")
-    p_inf.add_argument("--index", default="", help="Optional FAISS .index path.")
-    p_inf.add_argument("--index-rate", type=float, default=0.0, help="FAISS retrieval blend ratio [0..1].")
+    p_inf.add_argument("--index", default="", help="Optional external FAISS .index path (overrides embedded checkpoint index).")
+    p_inf.add_argument("--index-rate", type=float, default=0.0, help="Feature retrieval blend ratio [0..1] (uses external .index or built-in embedded checkpoint index).")
     p_inf.add_argument("--adaptive-index", action="store_true", help="Use cosine + voiced gated FAISS retrieval to protect cross-lingual intelligibility.")
     p_inf.add_argument("--auto-pitch", type=float, default=0.0, help="Speech register auto-pitch matching strength [0..1] when ref-audio is supplied (0 disables; keep 0 for singing).")
     p_inf.add_argument("--broadband-noise-guard", action=argparse.BooleanOptionalAction, default=True, help="Suppress narrowband formant resonances on broadband pink/room noise (default: enabled).")
@@ -359,6 +384,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_dl.add_argument("--force", action="store_true", help="Re-download even if already cached.")
     p_dl.add_argument("--cache-dir", default=None)
     p_dl.set_defaults(func=_cmd_download)
+
+    # embed-index
+    p_emb = sub.add_parser("embed-index", help="Embed a compact pure-tensor retrieval index directly inside a .pth checkpoint.")
+    p_emb.add_argument("--model", "-m", required=True, help="Target .pth checkpoint file.")
+    p_emb.add_argument("--output", "-o", default="", help="Optional output .pth path (modifies --model in place when omitted).")
+    p_emb.add_argument("--index", default="", help="Legacy FAISS .index file to compress and embed.")
+    p_emb.add_argument("--feat-dir", default="", help="Directory of prepared .npy/.npz features to cluster and embed.")
+    p_emb.add_argument("--max-vectors", "-k", type=int, default=4096, help="Max prototype centroids (default: 4096, ~3 MB INT8).")
+    p_emb.add_argument("--quant", choices=("int8", "fp16"), default="int8", help="Prototype quantization format (default: int8).")
+    p_emb.add_argument("--iters", type=int, default=25, help="k-means iterations (default: 25).")
+    p_emb.add_argument("--device", default=None, help="Device for k-means clustering (cuda or cpu).")
+    p_emb.set_defaults(func=_cmd_embed_index)
 
     # info
     p_info = sub.add_parser("info", help="Inspect an HSVC .pth checkpoint.")

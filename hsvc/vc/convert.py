@@ -13,6 +13,7 @@ from typing import Any, Dict, List, Optional
 import torch
 
 from hsvc.hub import resolve_model_path
+from hsvc.vc.index import inspect_embedded_index
 from hsvc.vc.model import HSVCConfig, HSVCGenerator, is_hsvc_checkpoint
 
 
@@ -50,6 +51,9 @@ def inspect_checkpoint(path: str, cache_dir: Optional[str] = None) -> Dict[str, 
     for k in ("model_name", "epoch", "step", "creation_date", "dataset_length", "author", "info"):
         if k in pkg:
             info[k] = pkg[k]
+    emb_idx = inspect_embedded_index(pkg)
+    if emb_idx is not None:
+        info["embedded_index"] = emb_idx
     return info
 
 
@@ -85,9 +89,16 @@ def convert_hsvc_checkpoint(
     )
     metadata = {k: pkg[k] for k in preserve_keys if k in pkg}
 
+    feature_index = pkg.get("feature_index") if isinstance(pkg.get("feature_index"), dict) else None
     out_abs = os.path.abspath(output_path)
     os.makedirs(os.path.dirname(out_abs), exist_ok=True)
-    model.export_package(out_abs, speaker_map=speaker_map, fp16=fp16, metadata=metadata)
+    model.export_package(
+        out_abs,
+        speaker_map=speaker_map,
+        fp16=fp16,
+        metadata=metadata,
+        feature_index=feature_index,
+    )
     return out_abs
 
 

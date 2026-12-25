@@ -22,6 +22,7 @@ from hsvc.audio import (
 )
 from hsvc.hub import download_rmvpe, load_embedder, resolve_model_path
 from hsvc.vc.adapt import adapt_reference_timbre
+from hsvc.vc.index import EmbeddedFeatureIndex
 from hsvc.vc.model import HSVCGenerator
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
@@ -88,8 +89,22 @@ class HSVCPipeline:
 
         self.faiss_index = None
         self.faiss_feats = None
+        self.embedded_index: Optional[EmbeddedFeatureIndex] = None
+        embedded_raw = getattr(self.model, "_embedded_index_dict", None)
+        if isinstance(embedded_raw, dict):
+            try:
+                self.embedded_index = EmbeddedFeatureIndex.from_dict(embedded_raw, device=self.device)
+            except Exception:
+                self.embedded_index = None
         if index_path and os.path.isfile(index_path):
             self.load_index(index_path)
+
+    @property
+    def has_index(self) -> bool:
+        """True if either an external FAISS index or an embedded checkpoint index is available."""
+        return (self.faiss_index is not None and self.faiss_feats is not None) or (
+            self.embedded_index is not None
+        )
 
     @classmethod
     def from_pretrained(
@@ -311,14 +326,30 @@ class HSVCPipeline:
         cos_lo: float = 0.82,
         cos_hi: float = 0.98,
     ) -> np.ndarray:
-        """Blend 50 Hz content frames with top-k inverse-distance weighted FAISS neighbors.
+        """Blend 50 Hz content frames with top-k inverse-distance weighted neighbors.
+
+        Uses an explicitly loaded external FAISS ``.index`` when present, otherwise falls back
+        automatically to the pure-tensor ``EmbeddedFeatureIndex`` stored inside the ``.pth``
+        checkpoint (zero FAISS dependency, GPU-native).
 
         When ``adaptive=True``, gates the blend ratio per frame by squared cosine similarity
         between the query and retrieved neighbor (plus voiced-frame protection when ``f0_100``
         is supplied) so in-language vowels retrieve strongly while out-of-language phonemes and
         unvoiced consonants stay clean.
         """
-        if self.faiss_index is None or self.faiss_feats is None or index_rate <= 0.0:
+        if index_rate <= 0.0:
+            return c50
+        if self.faiss_index is None or self.faiss_feats is None:
+            if self.embedded_index is not None:
+                return self.embedded_index.retrieve(
+                    c50,
+                    index_rate=index_rate,
+                    k=k,
+                    f0_100=f0_100,
+                    adaptive=adaptive,
+                    cos_lo=cos_lo,
+                    cos_hi=cos_hi,
+                )
             return c50
         k = min(k, self.faiss_index.ntotal)
         if k <= 0:
@@ -392,7 +423,7 @@ class HSVCPipeline:
 
         c50_raw = self.contentvec(audio_t)["last_hidden_state"][0].float().cpu().numpy()
         c50 = c50_raw
-        if index_rate > 0.0 and self.faiss_index is not None:
+        if index_rate > 0.0 and self.has_index:
             c50 = self._apply_index_retrieval(
                 c50_raw, index_rate=index_rate, f0_100=f0, adaptive=adaptive_index
             )
@@ -405,8 +436,8 @@ class HSVCPipeline:
         vuv_t = torch.from_numpy(vuv_conf).to(self.device).unsqueeze(0)
         f0_t, vuv_t, e_t, hf_t, voice_floor_db = clean_hsvc_controls(f0_t, vuv_t, e_t, hf_t)
 
-        # Protect low-energy unvoiced frames (room noise / pauses) from FAISS consonant hallucinations
-        if index_rate > 0.0 and self.faiss_index is not None:
+        # Protect low-energy unvoiced frames (room noise / pauses) from retrieval consonant hallucinations
+        if index_rate > 0.0 and self.has_index:
             c50_raw_t = torch.from_numpy(c50_raw).T.unsqueeze(0)
             content_raw = F.interpolate(c50_raw_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
             unv_keep = torch.sigmoid((e_t - (voice_floor_db + 6.0)) / 3.0)

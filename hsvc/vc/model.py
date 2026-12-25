@@ -659,6 +659,7 @@ class HSVCGenerator(nn.Module):
         speaker_map: Optional[dict] = None,
         fp16: bool = False,
         metadata: Optional[dict] = None,
+        feature_index: Optional[dict] = None,
     ):
         """
         Export a self-contained inference/fine-tuning HSVC checkpoint package (.pth).
@@ -668,6 +669,7 @@ class HSVCGenerator(nn.Module):
             speaker_map (Optional[dict]): Mapping from speaker names to integer IDs.
             fp16 (bool): If True, store floating-point weights in float16 (~39 MB vs ~78 MB FP32).
             metadata (Optional[dict]): Optional custom metadata fields (epoch, step, model_name, etc.).
+            feature_index (Optional[dict]): Optional pure-tensor embedded retrieval index dict.
         """
         weights = {}
         for k, v in self.state_dict().items():
@@ -688,9 +690,11 @@ class HSVCGenerator(nn.Module):
             "speaker_map": speaker_map or {},
             "weight": weights,
         }
+        if feature_index is not None:
+            pkg["feature_index"] = feature_index
         if metadata:
             for mk, mv in metadata.items():
-                if mk not in ("weight", "config", "architecture", "vocoder") and mv is not None:
+                if mk not in ("weight", "config", "architecture", "vocoder", "feature_index") and mv is not None:
                     pkg[mk] = mv
         torch.save(pkg, path)
 
@@ -718,6 +722,7 @@ class HSVCGenerator(nn.Module):
         model = model.to(device).eval()
         if target_sr is not None and int(target_sr) != model.config.sample_rate:
             model.adapt_sample_rate(int(target_sr))
+        model._embedded_index_dict = pkg.get("feature_index") if isinstance(pkg.get("feature_index"), dict) else None
         return model, pkg.get("speaker_map", {})
 
     @classmethod
