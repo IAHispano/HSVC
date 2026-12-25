@@ -456,7 +456,7 @@ Trained on identical 213 VCTK `p225` PCM-24 clips (`723.87 s`), identical `Paire
 | **Runtime** Offline ×RT ↑ / 80 ms Stream ↓ / VRAM ↓ | 10.3× / N/A / 1,838 MB | **81.8×** / 10.1 ms / **1,642 MB** | 41.2× (FAISS) / 79.1× (isolated) · **9.9–10.4 ms** · **186 MB** gen stream |
 | **Artifacts** Silence floor ↓ / 200 Hz comb ↓ | −52.8 dBFS / 5.34 dB | **−240.0 dBFS** / 2.88 dB | **−240.0 dBFS** / **−1.79 dB** |
 
-See Section 6.3 of the [paper](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) and the companion [`vc-benchmark` paper](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Report.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
+See Section 6.3 of the [paper](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) and the companion [`vc-benchmark` paper](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Paper.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
 
 ### Multi-rate synthesis
 
