@@ -1,0 +1,142 @@
+{
+  "NoIndex (ir=0.0)": {
+    "EN": {
+      "wavlm": 0.8373,
+      "wespeaker": 0.7739
+    },
+    "ES": {
+      "wavlm": 0.7659,
+      "wespeaker": 0.6119
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "FAISS (ir=0.30)": {
+    "EN": {
+      "wavlm": 0.8784,
+      "wespeaker": 0.7884
+    },
+    "ES": {
+      "wavlm": 0.7898,
+      "wespeaker": 0.644
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "K2048_INT8 (ir=0.30)": {
+    "EN": {
+      "wavlm": 0.877,
+      "wespeaker": 0.7876
+    },
+    "ES": {
+      "wavlm": 0.7882,
+      "wespeaker": 0.645
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "K4096_INT8 (ir=0.30)": {
+    "EN": {
+      "wavlm": 0.8794,
+      "wespeaker": 0.7871
+    },
+    "ES": {
+      "wavlm": 0.7903,
+      "wespeaker": 0.6443
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "K4096_FP16 (ir=0.30)": {
+    "EN": {
+      "wavlm": 0.8764,
+      "wespeaker": 0.7877
+    },
+    "ES": {
+      "wavlm": 0.7931,
+      "wespeaker": 0.6441
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "FAISS (ir=0.75)": {
+    "EN": {
+      "wavlm": 0.941,
+      "wespeaker": 0.8023
+    },
+    "ES": {
+      "wavlm": 0.8785,
+      "wespeaker": 0.7047
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "K4096_INT8 (ir=0.75)": {
+    "EN": {
+      "wavlm": 0.9462,
+      "wespeaker": 0.8038
+    },
+    "ES": {
+      "wavlm": 0.8793,
+      "wespeaker": 0.7085
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "K4096_FP16 (ir=0.75)": {
+    "EN": {
+      "wavlm": 0.9439,
+      "wespeaker": 0.8104
+    },
+    "ES": {
+      "wavlm": 0.8786,
+      "wespeaker": 0.7099
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "FAISS Adapt(0.75)": {
+    "EN": {
+      "wavlm": 0.9002,
+      "wespeaker": 0.7966
+    },
+    "ES": {
+      "wavlm": 0.7852,
+      "wespeaker": 0.6339
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  },
+  "K4096_INT8 Adapt(0.75)": {
+    "EN": {
+      "wavlm": 0.8898,
+      "wespeaker": 0.7922
+    },
+    "ES": {
+      "wavlm": 0.7816,
+      "wespeaker": 0.6313
+    },
+    "Sing": {
+      "wavlm": NaN,
+      "wespeaker": NaN
+    }
+  }
+}
