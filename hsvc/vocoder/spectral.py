@@ -120,8 +120,8 @@ def synthesis_artifact_gains(
 def taper_excess_upper_noise(
     noise: torch.Tensor, confidence: torch.Tensor, frequency: torch.Tensor
 ) -> torch.Tensor:
-    """Limit excess upper-band aperiodic energy during unvoiced consonants."""
-    upper = ((frequency - 10500) / 1500).clamp(0, 1)
+    """Limit extreme upper-band (>12 kHz) aperiodic overshoot while preserving natural 6-12 kHz sibilance."""
+    upper = ((frequency - 12000) / 1800).clamp(0, 1)
     mid = ((frequency - 4500) / 1000).clamp(0, 1) * (1 - upper)
     power = noise.abs().square()
 
@@ -129,14 +129,14 @@ def taper_excess_upper_noise(
         frame_power = (power * weight).sum(dim=1, keepdim=True)
         return F.avg_pool1d(F.pad(frame_power, (1, 1), mode="replicate"), 3, stride=1)
 
-    budget = 0.45 * band_power(mid)
+    budget = 0.90 * band_power(mid)
     excess_db = 10 * torch.log10((band_power(upper) + 1e-8) / (budget + 1e-8))
-    # Allow mild excess and ease into the limiter over 1.5 dB. The output
-    # remains monotonic as upper-band energy rises.
-    excess = (excess_db - 0.25).clamp_min(0)
-    knee = excess.clamp_max(1.5)
-    reduction_db = knee.square() / 3.0 + (excess - knee)
-    amplitude = torch.exp(-math.log(10.0) / 20.0 * reduction_db).clamp_min(math.sqrt(0.05))
+    # Preserve natural studio sibilants (where 10-16 kHz often equals 4.5-10 kHz)
+    # and gently tame only genuine ultrasonic (>12 kHz) hiss spikes.
+    excess = (excess_db - 0.75).clamp_min(0)
+    knee = excess.clamp_max(2.0)
+    reduction_db = knee.square() / 4.0 + (excess - knee)
+    amplitude = torch.exp(-math.log(10.0) / 20.0 * reduction_db).clamp_min(math.sqrt(0.10))
     vuv = F.interpolate(
         confidence.unsqueeze(1).float(), size=noise.shape[-1], mode="linear", align_corners=False
     )

@@ -88,7 +88,8 @@ def unpack_latents_to_100hz(
     target_f0_hz: float = 180.0,
     pitch_shift_semitones: float = 0.0,
     vuv_threshold: float = 0.45,
-    voiced_hf_trim_db: float = 6.0,
+    voiced_hf_trim_db: float = 1.5,
+    unvoiced_hf_boost_db: float = 2.0,
     smooth_prosody: bool = True,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Upsample 50 Hz ``HSVCTTS`` latents to 100 Hz ``HSVCGenerator.decode_from_content`` inputs."""
@@ -103,13 +104,10 @@ def unpack_latents_to_100hz(
         w_f0 = torch.tensor([0.2, 0.6, 0.2], dtype=rel_50.dtype, device=rel_50.device).view(1, 1, 3)
         r = F.conv1d(F.pad(rel_50.unsqueeze(1), (1, 1), mode="replicate"), w_f0)
         rel_50 = F.conv1d(F.pad(r, (1, 1), mode="replicate"), w_f0).squeeze(1)
-        # Median-3 filter on 50 Hz VUV eliminates 1-frame voicing chatter
+        # Median-3 filter on 50 Hz VUV eliminates 1-frame voicing chatter while keeping
+        # z_content unblurred so fast 20 ms sibilant and plosive bursts stay crisp.
         vp = F.pad(vuv_50.unsqueeze(1), (1, 1), mode="replicate").squeeze(1)
         vuv_50 = torch.stack([vp[:, :-2], vp[:, 1:-1], vp[:, 2:]], dim=-1).median(dim=-1).values
-        # Mild 3-tap smoothing on z_content reduces frame-to-frame roughness
-        C = z_50.shape[2]
-        w_z = torch.tensor([0.15, 0.70, 0.15], dtype=z_50.dtype, device=z_50.device).view(1, 1, 3).expand(C, 1, 3)
-        z_50 = F.conv1d(F.pad(z_50.transpose(1, 2), (1, 1), mode="replicate"), w_z, groups=C).transpose(1, 2)
 
     T_100 = z_50.shape[1] * 2
     z_100 = F.interpolate(z_50.transpose(1, 2), size=T_100, mode="linear", align_corners=False).transpose(1, 2)
@@ -121,9 +119,13 @@ def unpack_latents_to_100hz(
     base_f0 = float(target_f0_hz) * (2.0 ** (float(pitch_shift_semitones) / 12.0))
     f0_cont = (base_f0 * torch.pow(2.0, rel_100.clamp(-2.0, 2.0))).clamp(45.0, 1400.0)
     if voiced_hf_trim_db != 0.0:
-        # Softly attenuate excess >3 kHz noise control on voiced frames while preserving crisp unvoiced consonants
+        # Gently trim excess >3 kHz noise control on voiced frames without de-essing voiced fricatives
         voiced_w = ((vuv_100 - float(vuv_threshold)) / 0.35).clamp(0.0, 1.0)
         hf_100 = (hf_100 - voiced_w * float(voiced_hf_trim_db)).clamp(-100.0, 0.0)
+    if unvoiced_hf_boost_db != 0.0:
+        # Lift unvoiced consonant >3 kHz energy slightly to restore natural 48 kHz sibilant presence
+        unv_w = (1.0 - vuv_100 / max(float(vuv_threshold), 1e-3)).clamp(0.0, 1.0)
+        hf_100 = (hf_100 + unv_w * float(unvoiced_hf_boost_db)).clamp(-100.0, 0.0)
     voiced = (vuv_100 >= float(vuv_threshold)) & (e_100 > -62.0)
     f0_100 = torch.where(voiced, f0_cont, torch.zeros_like(f0_cont))
     return z_100, f0_100, vuv_100, e_100, hf_100
@@ -265,12 +267,13 @@ class HSVCTTSPipeline:
         ref_timbre: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
         target_f0_hz: Optional[float] = None,
         pitch_shift: float = 0.0,
-        n_steps: int = 8,
-        cfg_scale: float = 1.5,
+        n_steps: int = 12,
+        cfg_scale: float = 2.0,
         length_scale: float = 1.0,
-        temperature: float = 0.40,
-        noise_scale: float = 0.55,
-        voiced_hf_trim_db: float = 6.0,
+        temperature: float = 0.30,
+        noise_scale: float = 0.85,
+        voiced_hf_trim_db: float = 1.5,
+        unvoiced_hf_boost_db: float = 2.0,
         reduce_artifacts: bool = True,
         seed: Optional[int] = None,
     ) -> Tuple[np.ndarray, int, Dict[str, Any]]:
@@ -345,6 +348,7 @@ class HSVCTTSPipeline:
             target_f0_hz=f0_base,
             pitch_shift_semitones=pitch_shift,
             voiced_hf_trim_db=voiced_hf_trim_db,
+            unvoiced_hf_boost_db=unvoiced_hf_boost_db,
         )
 
         sid_t = torch.tensor([sid_int], dtype=torch.long, device=self.device)
