@@ -22,3 +22,6 @@ checkpoints/
 *.ogg
 events.out.tfevents.*
 .DS_Store
+
+# Rust build artifacts
+rust/target/

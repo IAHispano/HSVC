@@ -1,0 +1,19 @@
+[package]
+name = "hsvc"
+version = "5.0.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+description = "Standalone Rust implementation of HSVC (48 kHz Causal Harmonic-Spectral Voice Conversion, One-Shot Reference Encoder, and Streaming Engine)"
+repository = "https://github.com/IAHispano/HSVC"
+
+[dependencies]
+anyhow = "1"
+byteorder = "1.5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tch = "0.24.0"
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+hound = "3.5"
