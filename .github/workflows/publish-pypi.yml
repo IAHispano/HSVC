@@ -75,17 +75,20 @@ jobs:
 
       - name: Smoke test wheel installation
         run: |
-          python -m venv /tmp/wheel-smoke
-          /tmp/wheel-smoke/bin/pip install --no-deps dist/*.whl
-          /tmp/wheel-smoke/bin/python - <<'PY'
-          import importlib.metadata, importlib.resources, pathlib
+          python -m pip uninstall -y hsvc
+          python -m pip install --no-deps dist/*.whl
+          cd /tmp
+          python - <<'PY'
+          import importlib.metadata, importlib.resources, hsvc
           version = importlib.metadata.version("hsvc")
+          assert hsvc.__version__ == version, (hsvc.__version__, version)
           cfg_dir = importlib.resources.files("hsvc") / "configs"
           configs = sorted(p.name for p in cfg_dir.iterdir() if p.name.endswith(".json"))
           assert "48000_v5.json" in configs, f"Missing 48000_v5.json in wheel: {configs}"
           assert "tts_base.json" in configs, f"Missing tts_base.json in wheel: {configs}"
           print(f"Wheel smoke test passed: hsvc=={version}, configs={configs}")
           PY
+          hsvc --help > /dev/null
 
       - name: Upload distribution artifacts
         uses: actions/upload-artifact@v4
