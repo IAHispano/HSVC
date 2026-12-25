@@ -1,0 +1,141 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: "Target package index"
+        required: true
+        default: "pypi"
+        type: choice
+        options:
+          - pypi
+          - testpypi
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-verify:
+    name: Test, build, and validate distributions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify package version consistency
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, re, tomllib
+          from pathlib import Path
+
+          pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          pkg_version = pyproject["project"]["version"]
+          init_text = Path("hsvc/__init__.py").read_text(encoding="utf-8")
+          match = re.search(r'^__version__\s*=\s*"([^"]+)"', init_text, re.M)
+          assert match, "Could not find __version__ in hsvc/__init__.py"
+          init_version = match.group(1)
+          assert pkg_version == init_version, (
+              f"Version mismatch: pyproject.toml={pkg_version!r} vs hsvc/__init__.py={init_version!r}"
+          )
+          if os.environ.get("EVENT_NAME") == "release":
+              tag = os.environ.get("REF_NAME", "")
+              expected_tag = f"v{pkg_version}"
+              assert tag == expected_tag, (
+                  f"Release tag {tag!r} does not match package version {expected_tag!r}"
+              )
+          print(f"Verified version consistency: {pkg_version}")
+          PY
+
+      - name: Install CPU PyTorch and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+          python -m pip install -e ".[dev]"
+
+      - name: Run unit tests
+        run: pytest -v
+
+      - name: Build sdist and wheel
+        run: |
+          rm -rf dist/
+          python -m build
+
+      - name: Validate distributions with twine
+        run: twine check --strict dist/*
+
+      - name: Smoke test wheel installation
+        run: |
+          python -m venv /tmp/wheel-smoke
+          /tmp/wheel-smoke/bin/pip install --no-deps dist/*.whl
+          /tmp/wheel-smoke/bin/python - <<'PY'
+          import importlib.metadata, importlib.resources, pathlib
+          version = importlib.metadata.version("hsvc")
+          cfg_dir = importlib.resources.files("hsvc") / "configs"
+          configs = sorted(p.name for p in cfg_dir.iterdir() if p.name.endswith(".json"))
+          assert "48000_v5.json" in configs, f"Missing 48000_v5.json in wheel: {configs}"
+          assert "tts_base.json" in configs, f"Missing tts_base.json in wheel: {configs}"
+          print(f"Wheel smoke test passed: hsvc=={version}, configs={configs}")
+          PY
+
+      - name: Upload distribution artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+  publish:
+    name: Publish to PyPI
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Publish to PyPI
+        if: github.event_name == 'release' || inputs.repository == 'pypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+
+      - name: Publish to TestPyPI
+        if: github.event_name == 'workflow_dispatch' && inputs.repository == 'testpypi'
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.TEST_PYPI_API_TOKEN }}
+          repository-url: https://test.pypi.org/legacy/
+
+  attach-release-assets:
+    name: Attach distributions to GitHub Release
+    needs: publish
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download distribution artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Upload wheel and sdist to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/*.whl dist/*.tar.gz --clobber

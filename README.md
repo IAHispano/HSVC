@@ -1,9 +1,10 @@
 # HSVC — Harmonic-Spectral Voice Conversion
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](pyproject.toml)
+[![PyPI version](https://img.shields.io/pypi/v/hsvc.svg)](https://pypi.org/project/hsvc/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/IAHispano/HSVC/blob/main/LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://github.com/IAHispano/HSVC/blob/main/pyproject.toml)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M)
-[![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](paper/HSVC_Technical_Report.pdf)
+[![Technical Report](https://img.shields.io/badge/Technical%20Report-PDF-B31B1B.svg)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf)
 
 **A strictly causal 48 kHz harmonic-spectral architecture for speech and singing voice conversion, one-shot vocal-color cloning, and multilingual TTS, with automatic multi-rate bandwidth adaptation (`sample_rate="auto"`) and 80 ms real-time streaming.**
 
@@ -13,7 +14,7 @@ Developed by [AI Hispano](https://github.com/IAHispano), HSVC is a standalone Py
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-[Technical report](paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
+[Technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
 ## At a glance
 
@@ -96,7 +97,7 @@ streamer = StatefulHSVCStreamer(pipe.model, sid=0)
 
 `HSTTS` learns to predict the frozen HSVC V5 encoder's 256-dimensional content latent and four prosody controls at 50 Hz. The paired HSVC V5 decoder (or any user's fine-tuned HSVC V5 voice, or one-shot `HSVCReferenceEncoder`) renders them at 48 kHz.
 
-Install the IPA frontend with `pip install -e ".[tts]"`. On first generation, HSVC downloads and verifies [HSTTS-Base-48k_v5_31M](https://huggingface.co/IAHispano/HSTTS-Base-48k_v5_31M) and the paired HSVC V5 decoder. Checkpoints are cached under `~/.cache/hsvc/` (or `$HSVC_CACHE_DIR/`).
+Install the IPA frontend with `pip install "hsvc[tts]"` (or `pip install -e ".[tts]"` from source). On first generation, HSVC downloads and verifies [HSTTS-Base-48k_v5_31M](https://huggingface.co/IAHispano/HSTTS-Base-48k_v5_31M) and the paired HSVC V5 decoder. Checkpoints are cached under `~/.cache/hsvc/` (or `$HSVC_CACHE_DIR/`).
 
 ```bash
 hsvc tts --list-speakers
@@ -116,26 +117,33 @@ hsvc train-tts --config tts_medium --hsvc-ckpt v5 --manifest manifest.json \
 Requires Python 3.10 or later.
 
 ```bash
-pip install git+https://github.com/IAHispano/HSVC.git
+pip install hsvc
 ```
 
-For local development or training:
+Or with optional extras (training telemetry, FAISS index retrieval, and native 9-language TTS):
+
+```bash
+pip install "hsvc[all]"
+```
+
+For local development from source:
 
 ```bash
 git clone https://github.com/IAHispano/HSVC.git
 cd HSVC
-pip install -e .
+pip install -e ".[all,dev]"
 ```
 
 <details>
 <summary>Optional dependencies</summary>
 
 ```bash
-pip install -e ".[train]"   # TensorBoard and spectrogram/audio diagnostics
-pip install -e ".[faiss]"   # FAISS feature retrieval (.index support)
-pip install -e ".[tts]"     # eSpeak IPA frontend for the released TTS preview
-pip install -e ".[all]"     # Training telemetry and FAISS
-pip install -e ".[dev]"     # pytest
+pip install "hsvc[train]"    # TensorBoard and spectrogram/audio diagnostics
+pip install "hsvc[faiss]"    # FAISS feature retrieval (.index support)
+pip install "hsvc[tts]"      # eSpeak IPA frontend for multilingual HSTTS
+pip install "hsvc[swiftf0]"  # ONNX Runtime CPU backend for SwiftF0 / auto F0
+pip install "hsvc[all]"      # Training telemetry, FAISS, and TTS extras
+pip install "hsvc[dev]"      # pytest, build, twine
 ```
 
 </details>
@@ -387,7 +395,7 @@ Training uses a 5.06M 12-head `MultiDomainSANDiscriminator` with five period bra
 
 The earlier experimental `LinearFIRVocoder` (19.51M, `HSVC-FIR`) replaced STFT filtering with time-varying FIR synthesis and a fused Triton kernel, but showed lower noise and reverb robustness and 2× higher offline VRAM; see Section 3.4 and Section 6.1 of the report.
 
-See Figure 1 and Sections 3–4 of the [technical report](paper/HSVC_Technical_Report.pdf) for the full architecture, inference artifact controls, and formal DSP proofs (Appendix A).
+See Figure 1 and Sections 3–4 of the [technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf) for the full architecture, inference artifact controls, and formal DSP proofs (Appendix A).
 
 ### Training corpus
 
@@ -397,7 +405,7 @@ See Section 4, Section 7, Appendix B, and Appendix C of the report for the audit
 
 ## Evaluation
 
-The following results are reported in the [technical report](paper/HSVC_Technical_Report.pdf). The protocols measure different aspects of the system and should not be interpreted as a single quality or latency benchmark.
+The following results are reported in the [technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf). The protocols measure different aspects of the system and should not be interpreted as a single quality or latency benchmark.
 
 ### Model size
 
@@ -447,7 +455,7 @@ Trained on identical 213 VCTK `p225` PCM-24 clips (`723.87 s`), identical `Paire
 | **Runtime** Offline ×RT ↑ / 80 ms Stream ↓ / VRAM ↓ | 10.3× / N/A / 1,838 MB | **81.8×** / 10.1 ms / **1,642 MB** | 41.2× (FAISS) / 79.1× (isolated) · **9.9–10.4 ms** · **186 MB** gen stream |
 | **Artifacts** Silence floor ↓ / 200 Hz comb ↓ | −52.8 dBFS / 5.34 dB | **−240.0 dBFS** / 2.88 dB | **−240.0 dBFS** / **−1.79 dB** |
 
-See Section 6.3 of the [technical report](paper/HSVC_Technical_Report.pdf) and the companion [`vc-benchmark` report](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Report.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
+See Section 6.3 of the [technical report](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf) and the companion [`vc-benchmark` report](https://github.com/IAHispano/vc-benchmark/blob/main/paper/VC_Benchmark_Report.pdf) for the full 18-system, 10-paradigm comparison against 14 external zero-shot SOTA baselines plus `ShiroRVC`.
 
 ### Multi-rate synthesis
 
@@ -455,7 +463,7 @@ One 48 kHz checkpoint can be adapted to 32, 40, and 44.1 kHz without retraining.
 
 ### Reproducibility & Open-Science Artifacts
 
-The repository includes anonymized benchmark rows, provenance records, SHA-256 checksums (`paper/data/SHA256SUMS.txt`), a structured [Model Card](MODEL_CARD.md), machine-readable [CITATION.cff](CITATION.cff), controlled ablation scripts, and DSP validation tools. From the repository root:
+The repository includes anonymized benchmark rows, provenance records, SHA-256 checksums (`paper/data/SHA256SUMS.txt`), a structured [Model Card](https://github.com/IAHispano/HSVC/blob/main/MODEL_CARD.md), machine-readable [CITATION.cff](https://github.com/IAHispano/HSVC/blob/main/CITATION.cff), controlled ablation scripts, and DSP validation tools. From the repository root:
 
 ```bash
 python paper/reproduce_paper.py --verify-only
@@ -490,9 +498,9 @@ If you use HSVC in your research, please cite the technical report:
 }
 ```
 
-- [Technical report (PDF)](paper/HSVC_Technical_Report.pdf)
-- [LaTeX source and report materials](paper/)
-- [arXiv submission archive](paper/arxiv_submission.tar.gz)
+- [Technical report (PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf)
+- [LaTeX source and report materials](https://github.com/IAHispano/HSVC/tree/main/paper)
+- [arXiv submission archive](https://github.com/IAHispano/HSVC/blob/main/paper/arxiv_submission.tar.gz)
 
 ## Related projects
 
@@ -501,4 +509,4 @@ If you use HSVC in your research, please cite the technical report:
 
 ## License
 
-The HSVC package source is released under the [MIT License](LICENSE). The checkpoint repository displays MIT metadata; underlying corpus terms, speaker permissions, and checkpoint redistribution rights require separate review. See Section 7 of the technical report.
+The HSVC package source is released under the [MIT License](https://github.com/IAHispano/HSVC/blob/main/LICENSE). The checkpoint repository displays MIT metadata; underlying corpus terms, speaker permissions, and checkpoint redistribution rights require separate review. See Section 7 of the technical report.

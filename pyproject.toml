@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hsvc"
-version = "5.0.0"
+version = "5.0.1"
 description = "HSVC — Unified 48 kHz Harmonic-Spectral Voice Suite (Voice-to-Voice, One-Shot Real-Time, and Multilingual HSVC-TTS)"
 readme = "README.md"
 license = "MIT"
@@ -29,6 +29,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Multimedia :: Sound/Audio :: Conversion",
     "Topic :: Multimedia :: Sound/Audio :: Speech",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
@@ -56,6 +58,9 @@ tts = [
     "phonemizer>=3.2.1",
     "espeakng-loader>=0.2.4",
 ]
+swiftf0 = [
+    "onnxruntime>=1.17.0",
+]
 all = [
     "tensorboard>=2.14.0",
     "matplotlib>=3.7.0",
@@ -66,6 +71,8 @@ all = [
 ]
 dev = [
     "pytest>=7.4.0",
+    "build>=1.2.0",
+    "twine>=5.0.0",
 ]
 
 [project.scripts]
@@ -74,7 +81,11 @@ hsvc = "hsvc.cli:main"
 [project.urls]
 Homepage = "https://github.com/IAHispano/HSVC"
 Repository = "https://github.com/IAHispano/HSVC"
+Issues = "https://github.com/IAHispano/HSVC/issues"
+Changelog = "https://github.com/IAHispano/HSVC/releases"
+"Technical Report" = "https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Technical_Report.pdf"
 "Pretrained Weights" = "https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M"
+"TTS Weights" = "https://huggingface.co/IAHispano/HSTTS-Base-48k_v5_31M"
 "Standalone Vocoder" = "https://github.com/IAHispano/HSVocoder"
 "VC Benchmark" = "https://github.com/IAHispano/vc-benchmark"
 

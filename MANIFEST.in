@@ -1,0 +1,8 @@
+include LICENSE
+include README.md
+include pyproject.toml
+recursive-include hsvc *.py *.json
+recursive-include tests *.py
+prune paper
+prune scripts
+global-exclude __pycache__ *.py[cod]
