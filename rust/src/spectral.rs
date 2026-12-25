@@ -352,9 +352,9 @@ pub fn synthesis_artifact_gains(
     (harmonic_gain, noise_gain)
 }
 
-/// Limit excess upper-band (>10.5 kHz) aperiodic energy during unvoiced consonants.
+/// Limit extreme upper-band (>12 kHz) aperiodic overshoot while preserving natural 6-12 kHz sibilance.
 pub fn taper_excess_upper_noise(noise: &Tensor, confidence: &Tensor, frequency: &Tensor) -> Tensor {
-    let upper = ((frequency - 10500.0) / 1500.0).clamp(0.0, 1.0);
+    let upper = ((frequency - 12000.0) / 1800.0).clamp(0.0, 1.0);
     let mid = ((frequency - 4500.0) / 1000.0).clamp(0.0, 1.0) * (-&upper + 1.0);
     let power = noise.abs().square();
 
@@ -363,14 +363,14 @@ pub fn taper_excess_upper_noise(noise: &Tensor, confidence: &Tensor, frequency: 
         fp.replication_pad1d([1, 1])
             .avg_pool1d([3], [1], [0], false, true)
     };
-    let budget = band_power(&mid) * 0.45;
+    let budget = band_power(&mid) * 0.90;
     let excess_db = ((band_power(&upper) + 1e-8) / (budget + 1e-8)).log10() * 10.0;
-    let excess = (excess_db - 0.25).clamp_min(0.0);
-    let knee = excess.clamp_max(1.5);
-    let reduction_db = knee.square() / 3.0 + (&excess - &knee);
+    let excess = (excess_db - 0.75).clamp_min(0.0);
+    let knee = excess.clamp_max(2.0);
+    let reduction_db = knee.square() / 4.0 + (&excess - &knee);
     let amplitude = (reduction_db * (-10.0_f64.ln() / 20.0))
         .exp()
-        .clamp_min(0.05_f64.sqrt());
+        .clamp_min(0.10_f64.sqrt());
     let t_stft = noise.size()[2];
     let vuv = confidence
         .unsqueeze(1)
