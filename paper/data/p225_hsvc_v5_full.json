@@ -1,5 +1,5 @@
 {
-  "checkpoint": "/home/pascal/.cache/Applio/p225-rc1-20261213/logs/p225_hsvc_v5_330k/p225_hsvc_v5_330k_100e_3600s.pth",
+  "checkpoint": "p225_hsvc_v5_330k_100e_3600s.pth",
   "stress_rtx3060ti": {
     "model": "hsvc_v5_330k_100e",
     "paradigm": "Native Spin-v2 Causal Harmonic-Source iSTFT (FT)",
