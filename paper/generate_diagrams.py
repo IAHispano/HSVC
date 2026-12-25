@@ -691,7 +691,7 @@ def make_fig_ecosystem_overview() -> None:
         160, 368, 206, 70,
         title="OT-CFM Velocity Decoder",
         lines=[
-            ("8–16 Euler Steps (CFG 1.5)", INK, 8.9, "600"),
+            ("6–12 Batched RK2 (Sway Opt.)", INK, 8.9, "600"),
             ("Predicts 256-d *z*_{c} + 4 Prosody", NAVY, 8.5, "600"),
             ("+ Optional <1 MB Style LoRA", SLATE_MID, 8.2, "500"),
         ],
@@ -737,7 +737,7 @@ def make_fig_ecosystem_overview() -> None:
         title="Mode 2: Zero-Shot / One-Shot",
         lines=[
             ("3–10 s Ref → HSVCReferenceEncoder", INK, 8.8, "600"),
-            ("2.64M Sidecar (+ StylePrompt TTS)", TEXT_MUTED, 8.5, "500"),
+            ("2.64M Sidecar + Opt. 6 s 17 KB TTT", TEXT_MUTED, 8.4, "500"),
             ("Predicts (*ĝ*, *V̂*) · Cached 0-ms RT", CORAL_DARK, 8.7, "600"),
         ],
         accent=CORAL_DARK, fill_grad="grad-coral", border=CORAL, title_size=10.3,
@@ -820,37 +820,37 @@ def make_fig_ecosystem_overview() -> None:
         f'<rect x="736" y="{strip_y}" width="454" height="50" rx="8" '
         f'fill="{WHITE}" stroke="#7BD4C7" stroke-width="1.1"/>',
     )
-    for div_x in (906, 1054):
+    for div_x in (896, 1054):
         cv.add(
             "cards",
             f'<line x1="{div_x}" y1="{strip_y + 9}" x2="{div_x}" y2="{strip_y + 41}" '
             f'stroke="#E2E8F0" stroke-width="1.0"/>',
         )
     guarantees = [
-        (748, "Offline Throughput", "79–133× RT (VC) · 18–22× (TTS)", NAVY),
-        (916, "Live 80 ms Streaming", "9.9 ms p50 · 186 MB Gen VRAM", TEAL_DARK),
+        (746, "Offline Throughput", "79–133× RT (VC) · 34–52× (TTS)", NAVY),
+        (906, "Live Stateful Stream", "8.9 ms GPU · 16.6 ms CPU · 125 MB", TEAL_DARK),
         (1064, "Causality & Cleanliness", "0.00 Leak >50 ms · −240 dBFS", CORAL_DARK),
     ]
     for gx, gtitle, gsub, gcol in guarantees:
         cv.add(
             "cards",
             f'<text x="{gx}" y="{strip_y + 19}" font-family="{FONT_SANS}" '
-            f'font-size="8.8" font-weight="700" fill="{gcol}">{rich_svg_text(gtitle)}</text>',
+            f'font-size="8.7" font-weight="700" fill="{gcol}">{rich_svg_text(gtitle)}</text>',
         )
         cv.add(
             "cards",
             f'<text x="{gx}" y="{strip_y + 36}" font-family="{FONT_SANS}" '
-            f'font-size="8.0" font-weight="600" fill="{TEXT_MUTED}">{rich_svg_text(gsub)}</text>',
+            f'font-size="7.7" font-weight="600" fill="{TEXT_MUTED}">{rich_svg_text(gsub)}</text>',
         )
 
     # ------------------------------------------------------------------
     # BOTTOM STRIP (y = 468..552): 2x2 Unified Ecosystem Matrix (4 Cards)
     # ------------------------------------------------------------------
     modes = [
-        ("1A. Fine-Tuned VC", "SpIn v2 + 13-min FT + Auto-SR", "14.99% ES WER · 0.944 Sg F1 · 41–79× RT", NAVY, "#8FB6D9", "grad-navy"),
-        ("1B. One-Shot VC & Vocal-Color", "SpIn v2 + 5.06 MiB RefEncoder", "7.56% EN / 13.58% ES · 0.958 Sg F1 · 73.9×", CORAL, CORAL_BORDER, "grad-coral"),
-        ("2A. Native-Voice HSTTS", "30.64M OT-CFM + Frozen FT/Base V5", "0.899 WavLM-SV · 10.1% EN WER · 21.7× RT", TEAL, "#5CC6B8", "grad-teal"),
-        ("2B. One-Shot Zero-Shot HSTTS", "HSTTS + StylePrompt + Same RefEnc", "7.75% EN WER (2.79% CER) · 17.8× RT", SLATE, "#94A3B8", "grad-white"),
+        ("1A. Fine-Tuned VC", "SpIn v2 + 13-min FT + Adaptive FAISS", "14.99% ES WER · 0.944 Sg F1 · 41–79× RT", NAVY, "#8FB6D9", "grad-navy"),
+        ("1B. One-Shot VC & 6 s TTT", "5.06 MiB RefEnc + Opt. 17 KB TTT", "7.56–7.85% EN · 0.506–0.568 We · 0.960 F1", CORAL, CORAL_BORDER, "grad-coral"),
+        ("2A. Native-Voice HSTTS", "30.64M Batched RK2 + Frozen V5", "0.899–0.913 WL · 10.1% EN · 51.6× RT", TEAL, "#5CC6B8", "grad-teal"),
+        ("2B. One-Shot Zero-Shot HSTTS", "HSTTS + StylePrompt + 17 KB TTT", "6.2–7.0% EN WER · 0.475–0.522 WeSpeaker", SLATE, "#94A3B8", "grad-white"),
     ]
     mw = 286.0
     mgap = 16.0
