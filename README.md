@@ -9,7 +9,7 @@
 
 > **Current release: HSVC V5** (`48000_v5`): 100% from-scratch native **SpIn v2** + **Causal `Spec2D`** (`CausalFreqGroupNorm`, exact 0.00 future leakage beyond 50 ms) + exact-linear soft limiter (`±0.85`) + 12-head SAN discriminator + decoupled ContentVec anchor. Ranks **#1** (`67.8 ± 1.8` Multi-Spk / `67.6 ± 1.8` One-Shot, `14–0` Holm–Bonferroni) on the 4,768-evaluation, 10-paradigm `vc-benchmark` suite (`79.1× RT` offline, `9.9 / 14.4 ms` 80 ms streaming, `-240.0 dBFS` silence & pauses, `0.918–0.922` Pitch F1 at `+12 st` octave-up), while 100-epoch `p225` fine-tuning (13 min on RTX 3060 Ti) cuts Spanish WER to **13.84–15.40%** vs. 21.22% for 200-epoch RVC v2 (44 min).
 
-Developed by [AI Hispano](https://github.com/IAHispano) for [Applio](https://github.com/IAHispano/Applio), HSVC is also available as a standalone Python package for research, training, and integration into custom audio pipelines.
+Developed by [AI Hispano](https://github.com/IAHispano), HSVC is a standalone Python package for research, training, real-time streaming, and integration into custom audio pipelines.
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
@@ -28,7 +28,7 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 | `+12 st` Pitch Stress (448 evals) | **0.918–0.922** Pitch F1 (`4.1–4.2%` oct err vs `17.0–50.5%` external SVC) |
 | Speed / VRAM (RTX 3060 Ti) | **79.1× RT** offline (`1,643 MiB`) · **9.9 / 14.4 ms** per 80 ms chunk |
 | Training corpus | 729.80 hours · 597 speaker IDs · 15 languages |
-| Interfaces | Python API, CLI (`hsvc`), and Applio WebUI / Realtime |
+| Interfaces | Python API, CLI (`hsvc`), and stateful streaming API |
 | Source code license | MIT |
 
 ## Features
@@ -37,7 +37,7 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 - **Multi-rate inference from a single checkpoint** — adapt the 48 kHz model to supported sample rates without additional training, while maintaining near-constant frame durations and FFT-bin spacing.
 - **Streaming support** — overlapping feature windows, shared oscillator phase and noise, and crossfaded synthesis through `HSVCStreamer`.
 - **Silence-aware decoding** — energy gating at the excitation, filtered spectrum, and output; additive STFT residuals are disabled in the released checkpoint.
-- **Standalone integration** — no Applio runtime or `librosa` dependency. Supports HSVC `.pth` checkpoints shared with Applio.
+- **Standalone integration** — lightweight runtime with no `librosa` dependency and self-contained `.pth` checkpoints.
 - **End-to-end workflows** — file and batch conversion, optional FAISS retrieval, FFmpeg/DeepFilterNet3 cleanup, soft noise gating, single-speaker fine-tuning, multilingual pretraining, and checkpoint conversion.
 - **Exact-linear soft limiter** — `soft_headroom_limit` passes audio unchanged below ±0.85 and soft-clips smoothly up to ±0.995, which replaces the old global `tanh`.
 - **12-head SAN discriminator** — 5.06M parameters across waveform, compressed-STFT, HF-phase, and Hilbert-envelope branches, 54% smaller than the v3 discriminator.
@@ -234,7 +234,7 @@ hsvc infer --model logs/my_voice/my_voice.pth -i input.wav -o out.wav \
 
 ### Low-level API
 
-For custom inference engines, such as Applio Realtime or audio plugin hosts, HSVC exposes its generator and streaming synthesizer directly:
+For custom inference engines, real-time streaming servers, or audio plugin hosts, HSVC exposes its generator and streaming synthesizer directly:
 
 ```python
 from hsvc import HSVCGenerator, HSVCStreamer
@@ -278,12 +278,12 @@ hsvc train \
 
 The training command automatically:
 
-1. Builds a manifest and extracts sharded int8+scale ContentVec and RMVPE features into `logs/my_voice/prepared/`.
-2. Downloads and verifies the pretrained generator (`v4.1`) and 12-head `MultiDomainSANDiscriminator` (`v4.1-disc`).
+1. Builds a manifest and extracts sharded int8+scale SpIn v2 and RMVPE features into `logs/my_voice/prepared/`.
+2. Downloads and verifies the pretrained generator (`v5`) and 12-head `MultiDomainSANDiscriminator` (`v5-disc`).
 3. Freezes the content bottleneck trained with gradient reversal (GRL) while fine-tuning timbre and backbone.
 4. Exports the resulting checkpoint to `logs/my_voice/my_voice.pth`.
 
-Additional options include `--fp16-export`, `--sample-rate 40000` for native 40 kHz fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for Applio experiment directories.
+Additional options include `--fp16-export`, `--sample-rate auto` (or an explicit rate like `40000`) for native multi-rate fine-tuning, `--manifest` with `--feat-dir` for pre-extracted features, `--from-scratch` for scratch training, and `--exp-dir logs/my_voice` for experiment directories.
 
 ### One-click from-scratch pretraining (V5)
 
@@ -467,7 +467,7 @@ The 23-configuration leaderboard reproduces with `vc-bench-eval` from [IAHispano
 
 - The released v4.1 checkpoint converts to learned target speaker slots. Unseen-target enrollment remains experimental; it is not an established zero-shot capability.
 - External baselines under matched conditions, single-component ablations, and blinded listening tests are still open (see [`paper/RESEARCH_ROADMAP.md`](paper/RESEARCH_ROADMAP.md)). Reverberation remains the hardest condition.
-- `Spec2D` uses window-level 2D GroupNorm, so v4.1 is chunk-streamable but not strictly causal.
+- V5's `CausalFreqGroupNorm` achieves strict 0.00 future leakage beyond the 50 ms frame window, whereas legacy `v4.1` checkpoints used window-level 2D GroupNorm.
 - Multi-rate fixed-control tests and feature-streaming timing do not establish perceptual equivalence or device-to-device latency.
 - Obtain explicit consent from target speakers for training, conversion, and distribution. Do not use the project for impersonation or fraud.
 - The MIT source license does not establish clearance of all training-audio rights or checkpoint redistribution terms. The report documents an open provenance and rights audit.
@@ -493,7 +493,6 @@ If you use HSVC in your research, please cite the technical report:
 
 ## Related projects
 
-- [**Applio**](https://github.com/IAHispano/Applio) — web-based and real-time voice conversion studio integrating HSVC alongside RVC v2.
 - [**vc-benchmark**](https://github.com/IAHispano/vc-benchmark) — reproducible voice conversion evaluation suite.
 - [**HSVocoder**](https://github.com/IAHispano/HSVocoder) — standalone mel / mel+F0 neural vocoder.
 

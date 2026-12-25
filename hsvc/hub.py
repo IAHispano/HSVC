@@ -12,7 +12,10 @@ from typing import Dict, Optional, Tuple
 import urllib.request
 
 DEFAULT_HSVC_REPO = "https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M/resolve/main"
-DEFAULT_APPLIO_RESOURCES = "https://huggingface.co/IAHispano/Applio/resolve/main/Resources"
+DEFAULT_ASSET_BASE_URL = os.environ.get(
+    "HSVC_ASSET_BASE_URL",
+    "https://huggingface.co/IAHispano/Applio/resolve/main/Resources",
+).rstrip("/")
 BASE_TTS_FILENAME = "HSTTS-Base-48k_v5_31M.pth"
 BASE_TTS_URL = "https://huggingface.co/IAHispano/HSTTS-Base-48k_v5_31M/resolve/main/HSTTS-Base-48k_v5_31M.pth"
 BASE_TTS_SHA256: Optional[str] = "8729537ebe118d9dc54bd09c43e40bb302cad5bf8deecce8b861e1076b9e9466"
@@ -66,8 +69,8 @@ EMBEDDER_SUBDIRS: Dict[str, str] = {
     "korean-hubert-base": "korean_hubert_base",
 }
 
-RMVPE_URL = f"{DEFAULT_APPLIO_RESOURCES}/predictors/rmvpe.pt"
-SWIFT_URL = f"{DEFAULT_APPLIO_RESOURCES}/predictors/swift.onnx"
+RMVPE_URL = f"{DEFAULT_ASSET_BASE_URL}/predictors/rmvpe.pt"
+SWIFT_URL = f"{DEFAULT_ASSET_BASE_URL}/predictors/swift.onnx"
 
 
 def get_cache_dir(cache_dir: Optional[str] = None) -> Path:
@@ -142,7 +145,7 @@ def download_pretrained(
     if key not in PRETRAINED_MODELS:
         raise ValueError(f"Unknown pretrained variant '{variant}'. Choose from: {list(PRETRAINED_MODELS)}")
     filename, url, digest = PRETRAINED_MODELS[key]
-    base_override = os.environ.get("HSVC_PRETRAIN_URL") or os.environ.get("APPLIO_HSVC_PRETRAIN_URL")
+    base_override = os.environ.get("HSVC_PRETRAIN_URL")
     if base_override:
         url = f"{base_override.rstrip('/')}/{filename}"
     dest = get_cache_dir(cache_dir) / "pretrained" / filename
@@ -243,8 +246,8 @@ def load_embedder(
             )
         sub = EMBEDDER_SUBDIRS[key]
         model_dir = get_cache_dir(cache_dir) / "embedders" / sub
-        download_file(f"{DEFAULT_APPLIO_RESOURCES}/embedders/{sub}/pytorch_model.bin", model_dir / "pytorch_model.bin")
-        download_file(f"{DEFAULT_APPLIO_RESOURCES}/embedders/{sub}/config.json", model_dir / "config.json")
+        download_file(f"{DEFAULT_ASSET_BASE_URL}/embedders/{sub}/pytorch_model.bin", model_dir / "pytorch_model.bin")
+        download_file(f"{DEFAULT_ASSET_BASE_URL}/embedders/{sub}/config.json", model_dir / "config.json")
 
     hubert_cls = _get_hubert_class()
     return hubert_cls.from_pretrained(str(model_dir))

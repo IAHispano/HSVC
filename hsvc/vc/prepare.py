@@ -939,7 +939,7 @@ def _resolve_device(device: Optional[str], gpu: str = "") -> str:
     return "cpu"
 
 
-def _write_applio_metadata(
+def _write_experiment_metadata(
     exp_dir: str,
     qa_summary: Dict[str, Any],
     embedder_label: str,
@@ -948,7 +948,7 @@ def _write_applio_metadata(
     normalization_mode: str,
     num_speakers: int = 1,
 ) -> None:
-    """Update Applio's ``model_info.json`` and ``config.json`` when preparing an experiment dir."""
+    """Update ``model_info.json`` and ``config.json`` when preparing an experiment directory."""
     os.makedirs(exp_dir, exist_ok=True)
     info_path = os.path.join(exp_dir, "model_info.json")
     try:
@@ -973,7 +973,7 @@ def _write_applio_metadata(
     with open(info_path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=4)
 
-    # Ensure config.json exists so Applio PID tracking (Stop Training) works seamlessly.
+    # Ensure config.json exists for experiment-directory metadata and PID tracking.
     cfg_path = os.path.join(exp_dir, "config.json")
     if not os.path.isfile(cfg_path):
         with open(cfg_path, "w", encoding="utf-8") as f:
@@ -1416,7 +1416,7 @@ def prepare_dataset_hsvc(
         json.dump(qa_summary, f, indent=2)
 
     if exp_dir:
-        _write_applio_metadata(
+        _write_experiment_metadata(
             exp_dir=exp_dir,
             qa_summary=qa_summary,
             embedder_label=resolved_embedder_label,
@@ -1452,7 +1452,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     )
     parser.add_argument("--dataset-dir", type=str, required=True, help="Root folder containing raw audio files.")
     parser.add_argument("--output-dir", type=str, default="", help="Output directory for hsvc_prepared artifacts.")
-    parser.add_argument("--exp-dir", type=str, default="", help="Optional Applio experiment dir (defaults output-dir to <exp-dir>/hsvc_prepared).")
+    parser.add_argument("--exp-dir", type=str, default="", help="Optional experiment directory (defaults output-dir to <exp-dir>/hsvc_prepared).")
     parser.add_argument("--sample-rate", type=str, default="auto", help="Target sample rate in Hz (16000-48000) or 'auto' to detect true voice bandwidth (default: auto).")
     parser.add_argument("--cut-mode", type=str, default="Automatic", choices=("Automatic", "Simple", "Skip"))
     parser.add_argument("--normalization", type=str, default="active_rms", choices=("active_rms", "pre", "post", "none"))
@@ -1468,7 +1468,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--swift-path", type=str, default=None, help="Optional local swift.onnx path.")
     parser.add_argument("--filter-bad-slices", action="store_true", help="Quarantine heavily clipped or pure-noise slices.")
     parser.add_argument("--device", type=str, default=None, help="PyTorch device (cuda, cpu, mps).")
-    parser.add_argument("--gpu", type=str, default="", help="Applio-style GPU index string (e.g. '0' or '-').")
+    parser.add_argument("--gpu", type=str, default="", help="GPU index string (e.g. '0' or '-').")
     parser.add_argument("--batch-size", type=int, default=8, help="GPU batch size for length-bucketed extraction.")
     parser.add_argument("--workers", type=int, default=4, help="CPU worker threads for decoding and slicing.")
     parser.add_argument("--macro-batch-clips", type=int, default=256, help="Max slices held in RAM before GPU flush.")

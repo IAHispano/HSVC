@@ -1,7 +1,7 @@
 """Curated TensorBoard telemetry, audio previews, and spectrogram diagnostics for HSVC training.
 
 Shared by both:
-  - `hsvc/train.py` (Applio Gradio/CLI fine-tuning & scratch pretraining)
+  - `hsvc/vc/train.py` (fine-tuning & scratch pretraining)
   - `hsvc/pretrain.py` (Large-scale multi-corpus base pretraining)
 
 Organizes TensorBoard into clean, intuitive sections:

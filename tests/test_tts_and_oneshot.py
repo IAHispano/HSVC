@@ -341,7 +341,9 @@ class TestOneShotRealtimeAndTTS(unittest.TestCase):
         self.assertIs(hsvc.HSTTS, hsvc.tts.HSTTS)
 
     def test_hstts_end_to_end_with_local_v5_checkpoint(self) -> None:
-        v5_ckpt = Path("/home/pascal/.cache/Applio/hsvc_v5_release_stage/HSVC-Base-48k_v5_21M/HSVC-Base-48k_v5_21M.pth")
+        from hsvc.hub import get_cache_dir
+
+        v5_ckpt = get_cache_dir() / "pretrained" / "HSVC-Base-48k_v5_21M.pth"
         if not v5_ckpt.is_file():
             self.skipTest("Local HSVC V5 checkpoint not present")
 

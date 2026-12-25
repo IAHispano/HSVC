@@ -629,7 +629,7 @@ class HSVCGenerator(nn.Module):
             path (str): Output file path for the ``.pth`` package.
             speaker_map (Optional[dict]): Mapping from speaker names to integer IDs.
             fp16 (bool): If True, store floating-point weights in float16 (~39 MB vs ~78 MB FP32).
-            metadata (Optional[dict]): Optional Applio metadata fields (epoch, step, model_name, etc.).
+            metadata (Optional[dict]): Optional custom metadata fields (epoch, step, model_name, etc.).
         """
         weights = {}
         for k, v in self.state_dict().items():

@@ -7,9 +7,9 @@ Supports three input modes:
      from scratch when ``base_package=""``).
   2. Manifest Mode (``manifest_path="manifest.json", feat_dir="features/"``):
      Trains directly from pre-extracted ``.npz`` features produced by ``hsvc prepare``.
-  3. Applio Experiment Mode (``exp_dir="logs/<model_name>"``):
-     Reads Applio's ``sliced_audios/``, ``extracted/``, and ``f0_voiced/`` layout directly
-     for drop-in compatibility.
+  3. Experiment Directory Mode (``exp_dir="logs/<model_name>"``):
+     Reads a prepared ``hsvc_prepared/`` bundle or legacy ``sliced_audios/``, ``extracted/``,
+     and ``f0_voiced/`` layout directly.
 """
 
 from __future__ import annotations
@@ -84,7 +84,7 @@ def _format_duration(seconds: float) -> str:
 
 
 class EpochRecorder:
-    """Records elapsed time per epoch in Applio RVC's terminal logging format."""
+    """Records wall-clock timestamp and elapsed time per training epoch."""
 
     def __init__(self):
         self.last_time = time.time()
@@ -148,7 +148,7 @@ def _resolve_device(device_arg: Optional[str], gpu_arg: str = "") -> str:
 
 
 def _register_pid(exp_dir: str, add: bool = True) -> None:
-    """Register/unregister process PID in Applio's config.json if present."""
+    """Register/unregister process PID in an experiment's config.json if present."""
     if not exp_dir or not os.path.isdir(exp_dir):
         return
     cfg_path = os.path.join(exp_dir, "config.json")
@@ -268,8 +268,8 @@ def _crop_and_augment(
     )
 
 
-class ApplioExpHSVCDataset(Dataset):
-    """Reads directly from an Applio ``logs/<model_name>/`` experiment directory."""
+class LegacyExpHSVCDataset(Dataset):
+    """Reads directly from a legacy ``sliced_audios/`` + ``extracted/`` + ``f0_voiced/`` experiment directory."""
 
     def __init__(
         self,
@@ -548,7 +548,7 @@ def train_hsvc(
         resolved_disc = _resolve_optional_checkpoint(base_discriminator, cache_dir=cache_dir)
         finetune_mode = bool(resolved_base)
 
-        # Auto-detect HSVC-native prepared dataset inside an Applio experiment directory
+        # Auto-detect HSVC-native prepared dataset inside an experiment directory
         # (if the user later re-ran legacy 2-step Preprocess + Extract, honor the newer layout)
         resolved_manifest_path = manifest_path
         resolved_feat_dir = feat_dir
@@ -727,11 +727,11 @@ def train_hsvc(
                 steps = max(1, epochs * max(1, len(loader)))
         elif exp_dir:
             print(
-                "[HSVC] Using legacy Applio extracted layout (sliced_audios/extracted/f0_voiced; "
+                "[HSVC] Using legacy extracted layout (sliced_audios/extracted/f0_voiced; "
                 "binary vuv_conf fallback). Re-prepare with HSVC-native Prepare for continuous vuv_conf.",
                 flush=True,
             )
-            ds = ApplioExpHSVCDataset(
+            ds = LegacyExpHSVCDataset(
                 exp_dir,
                 sr=eff_sr,
                 hop_in=eff_hop,
@@ -858,7 +858,7 @@ def train_hsvc(
             optim_sc = torch.optim.AdamW(spk_critic.parameters(), lr=1e-3, betas=(0.9, 0.99), weight_decay=1e-4, fused=use_fused)
             spk_f0_lists = {}
             seen_per_spk = {}
-            if isinstance(ds, ApplioExpHSVCDataset):
+            if isinstance(ds, LegacyExpHSVCDataset):
                 for _, _, f0p, item_sid in ds.items:
                     if seen_per_spk.get(item_sid, 0) >= 12:
                         continue
@@ -1519,7 +1519,7 @@ def train_hsvc(
 def main(argv: Optional[List[str]] = None) -> None:
     p = argparse.ArgumentParser(description="HSVC Standalone Trainer & Fine-Tuner")
     p.add_argument("--data-dir", default="", help="Folder of target voice WAV/FLAC/OGG files (auto-prepares features)")
-    p.add_argument("--exp-dir", default="", help="Applio experiment directory (e.g. logs/my-voice)")
+    p.add_argument("--exp-dir", default="", help="Experiment directory (e.g. logs/my-voice)")
     p.add_argument("--model-name", default="hsvc_model")
     p.add_argument("--manifest", default="")
     p.add_argument("--feat-dir", default="")
