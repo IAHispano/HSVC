@@ -4,7 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/IAHispano/HSVC/blob/main/LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](https://github.com/IAHispano/HSVC/blob/main/pyproject.toml)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Model%20Weights-FFD21E.svg)](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M)
-[![Paper](https://img.shields.io/badge/Paper-PDF-B31B1B.svg)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf)
+[![Paper](https://img.shields.io/badge/Paper-20p%20PDF-B31B1B.svg)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf)
+[![Compact Paper](https://img.shields.io/badge/Compact%20Paper-5p%20PDF-8B1E3F.svg)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper_Compact_5p.pdf)
 
 **A strictly causal 48 kHz harmonic-spectral architecture for speech and singing voice conversion, one-shot vocal-color cloning, and multilingual TTS, with automatic multi-rate bandwidth adaptation (`sample_rate="auto"`) and 80 ms real-time streaming.**
 
@@ -14,7 +15,7 @@ Developed by [AI Hispano](https://github.com/IAHispano), HSVC is a standalone Py
 
 HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-noise source and learned complex spectral filters. Its closed-form raised-cosine harmonic excitation has computational cost independent of the number of partials for a fixed number of phase classes. A precomputed cepstral phase prior and inverse STFT complete the synthesis pipeline.
 
-[Paper (PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
+[Paper (20p PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf) · [Compact (5p PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper_Compact_5p.pdf) · [Pretrained models](https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M) · [Quickstart](#quickstart) · [Architecture](#architecture) · [Evaluation](#evaluation) · [Citation](#citation)
 
 ## At a glance
 
@@ -499,7 +500,8 @@ If you use HSVC in your research, please cite the paper:
 }
 ```
 
-- [Paper (PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf)
+- [Paper — Full Version (20-page PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf)
+- [Paper — Compact Conference Version (5-page PDF)](https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper_Compact_5p.pdf)
 - [LaTeX source and reproducibility artifacts](https://github.com/IAHispano/HSVC/tree/main/paper)
 - [arXiv submission archive](https://github.com/IAHispano/HSVC/blob/main/paper/arxiv_submission.tar.gz)
 
