@@ -446,7 +446,7 @@ class HSVCPipeline:
         wav_16k = soxr.resample(wav_sr, self.sr, 16000, quality="HQ").astype(np.float32)
 
         audio_t = torch.from_numpy(wav_16k).to(self.device).unsqueeze(0)
-        if self.hspe is not None:
+        if getattr(self, "hspe", None) is not None:
             f0, vuv_conf = self.hspe.infer_100hz(wav_16k, n_frames)
         else:
             assert self.rmvpe is not None

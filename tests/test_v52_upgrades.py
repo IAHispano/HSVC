@@ -195,6 +195,7 @@ def test_pipeline_tta2x_interleaving_and_cli_flags():
     pipe.device = "cpu"
     pipe.sr = 48000
     pipe.hop = 480
+    pipe.hspe = None
     pipe.rmvpe = FakeRMVPE()
     pipe.contentvec = fake_embedder
     pipe.faiss_index = None
