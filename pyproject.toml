@@ -61,6 +61,9 @@ tts = [
 swiftf0 = [
     "onnxruntime>=1.17.0",
 ]
+hspe = [
+    "hspe>=1.0.0",
+]
 all = [
     "tensorboard>=2.14.0",
     "matplotlib>=3.7.0",

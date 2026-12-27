@@ -20,10 +20,11 @@ from hsvc.audio import (
     compute_energy_100hz_torch,
     estimate_auto_pitch_shift,
 )
-from hsvc.hub import download_rmvpe, load_embedder, resolve_model_path
+from hsvc.hub import download_hspe, download_rmvpe, load_embedder, resolve_model_path
 from hsvc.vc.adapt import adapt_reference_timbre
 from hsvc.vc.index import EmbeddedFeatureIndex
 from hsvc.vc.model import HSVCGenerator
+from hsvc.vc.predictors.hspe import HSPEPredictor
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.speaker_encoder import HSVCReferenceEncoder
 from hsvc.vc.streaming import HSVCStreamer, StatefulHSVCStreamer
@@ -49,6 +50,8 @@ class HSVCPipeline:
         target_sr: Optional[int] = None,
         ref_encoder_path: Optional[str] = None,
         cache_dir: Optional[str] = None,
+        f0_method: str = "rmvpe",
+        hspe_path: Optional[str] = None,
     ):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.cache_dir = cache_dir
@@ -67,13 +70,29 @@ class HSVCPipeline:
             else None
         )
         self._cached_ref_f0_hz: Optional[float] = None
+        self.f0_method = (f0_method or "rmvpe").strip().lower().replace("-", "_")
+        self.rmvpe: Optional[RMVPE0Predictor] = None
+        self.hspe: Optional[HSPEPredictor] = None
 
-        resolved_rmvpe = (
-            rmvpe_path
-            if (rmvpe_path and os.path.isfile(rmvpe_path))
-            else download_rmvpe(cache_dir=cache_dir)
-        )
-        self.rmvpe = RMVPE0Predictor(resolved_rmvpe, device=self.device)
+        if self.f0_method in ("hspe", "hspe_fast"):
+            variant = "fast" if self.f0_method == "hspe_fast" else "offline"
+            resolved_hspe = (
+                hspe_path
+                if (hspe_path and os.path.isfile(hspe_path))
+                else download_hspe(variant=variant, cache_dir=cache_dir)
+            )
+            self.hspe = HSPEPredictor(resolved_hspe, device=self.device)
+        elif self.f0_method == "rmvpe":
+            resolved_rmvpe = (
+                rmvpe_path
+                if (rmvpe_path and os.path.isfile(rmvpe_path))
+                else download_rmvpe(cache_dir=cache_dir)
+            )
+            self.rmvpe = RMVPE0Predictor(resolved_rmvpe, device=self.device)
+        else:
+            raise ValueError(
+                f"Unsupported HSVCPipeline f0_method '{f0_method}'. Choose 'rmvpe', 'hspe', or 'hspe_fast'."
+            )
         resolved_embedder = (
             str(getattr(self.model.config, "embedder_model", "spin-v2") or "spin-v2")
             if (not embedder_name or str(embedder_name).strip().lower() == "auto")
@@ -114,6 +133,8 @@ class HSVCPipeline:
         target_sr: Optional[int] = None,
         embedder_name: str = "auto",
         cache_dir: Optional[str] = None,
+        f0_method: str = "rmvpe",
+        hspe_path: Optional[str] = None,
     ) -> "HSVCPipeline":
         """Create an ``HSVCPipeline`` backed by an official pretrained HSVC checkpoint."""
         return cls(
@@ -122,6 +143,8 @@ class HSVCPipeline:
             embedder_name=embedder_name,
             target_sr=target_sr,
             cache_dir=cache_dir,
+            f0_method=f0_method,
+            hspe_path=hspe_path,
         )
 
     def load_reference_encoder(self, ref_encoder_path: str) -> None:
@@ -408,10 +431,14 @@ class HSVCPipeline:
         wav_16k = soxr.resample(wav_sr, self.sr, 16000, quality="HQ").astype(np.float32)
 
         audio_t = torch.from_numpy(wav_16k).to(self.device).unsqueeze(0)
-        mel = self.rmvpe.mel_extractor(audio_t, center=True)
-        hidden = self.rmvpe.mel2hidden(mel).squeeze(0).cpu().numpy()
-        vuv_conf = np.max(hidden, axis=1).astype(np.float32)
-        f0 = self.rmvpe.decode(hidden, thred=0.03).astype(np.float32)
+        if self.hspe is not None:
+            f0, vuv_conf = self.hspe.infer_100hz(wav_16k, n_frames)
+        else:
+            assert self.rmvpe is not None
+            mel = self.rmvpe.mel_extractor(audio_t, center=True)
+            hidden = self.rmvpe.mel2hidden(mel).squeeze(0).cpu().numpy()
+            vuv_conf = np.max(hidden, axis=1).astype(np.float32)
+            f0 = self.rmvpe.decode(hidden, thred=0.03).astype(np.float32)
 
         def _fit(arr: np.ndarray) -> np.ndarray:
             if len(arr) >= n_frames:

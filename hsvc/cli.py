@@ -17,6 +17,8 @@ def _cmd_infer(args: argparse.Namespace) -> None:
         device=args.device,
         embedder_name=args.embedder,
         rmvpe_path=args.rmvpe_path,
+        hspe_path=args.hspe_path,
+        f0_method=args.f0_method,
         index_path=args.index or None,
         target_sr=args.target_sr,
         ref_encoder_path=args.ref_encoder or None,
@@ -68,6 +70,8 @@ def _cmd_oneshot(args: argparse.Namespace) -> None:
         device=args.device,
         embedder_name=args.embedder,
         rmvpe_path=args.rmvpe_path,
+        hspe_path=args.hspe_path,
+        f0_method=args.f0_method,
         target_sr=args.target_sr,
         ref_encoder_path=args.ref_encoder,
         cache_dir=args.cache_dir,
@@ -197,7 +201,7 @@ def _cmd_convert_sr(args: argparse.Namespace) -> None:
 
 
 def _cmd_download(args: argparse.Namespace) -> None:
-    from hsvc.hub import download_pretrained, download_rmvpe, load_embedder
+    from hsvc.hub import download_hspe, download_pretrained, download_rmvpe, load_embedder
 
     if args.model:
         for variant in args.model:
@@ -206,11 +210,15 @@ def _cmd_download(args: argparse.Namespace) -> None:
     if args.rmvpe or args.all:
         p = download_rmvpe(cache_dir=args.cache_dir, force=args.force)
         print(f"[HSVC] RMVPE -> {p}")
+    if args.hspe or args.all:
+        for variant in ("offline", "fast"):
+            p = download_hspe(variant=variant, cache_dir=args.cache_dir, force=args.force)
+            print(f"[HSVC] HSPE ({variant}) -> {p}")
     if args.embedder or args.all:
         emb = args.embedder or "spin-v2"
         load_embedder(emb, cache_dir=args.cache_dir)
         print(f"[HSVC] Embedder ({emb}) cached and verified.")
-    if not (args.model or args.rmvpe or args.embedder or args.all):
+    if not (args.model or args.rmvpe or args.hspe or args.embedder or args.all):
         p = download_pretrained("v5", cache_dir=args.cache_dir, force=args.force)
         print(f"[HSVC] Pretrained (v5) -> {p}")
 
@@ -296,7 +304,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--cleanup-stage", choices=("input", "output", "both"), default="input")
     p_inf.add_argument("--noise-gate-db", type=float, default=-100.0, help="Soft background noise gate threshold in dB (<= -95 disables).")
     p_inf.add_argument("--embedder", default="auto", help="Speech embedder name or local directory ('auto' matches checkpoint).")
+    p_inf.add_argument("--f0-method", choices=("rmvpe", "hspe", "hspe_fast"), default="rmvpe", help="Pitch/voicing extractor ('rmvpe', 'hspe', or 'hspe_fast').")
     p_inf.add_argument("--rmvpe-path", default=None, help="Optional local rmvpe.pt path (auto-downloads if omitted).")
+    p_inf.add_argument("--hspe-path", default=None, help="Optional local hspe_offline.onnx or hspe_fast.onnx path (auto-downloads if omitted).")
     p_inf.add_argument("--device", default=None, help="PyTorch device (cuda, cpu, mps).")
     p_inf.add_argument("--cache-dir", default=None, help="Override HSVC cache directory.")
     p_inf.add_argument("--list-speakers", action="store_true", help="List available speakers in the checkpoint and exit.")
@@ -326,7 +336,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_os.add_argument("--cleanup-stage", choices=("input", "output", "both"), default="input")
     p_os.add_argument("--noise-gate-db", type=float, default=-100.0)
     p_os.add_argument("--embedder", default="auto", help="Speech embedder name or local directory ('auto' matches checkpoint).")
+    p_os.add_argument("--f0-method", choices=("rmvpe", "hspe", "hspe_fast"), default="rmvpe", help="Pitch/voicing extractor ('rmvpe', 'hspe', or 'hspe_fast').")
     p_os.add_argument("--rmvpe-path", default=None)
+    p_os.add_argument("--hspe-path", default=None)
     p_os.add_argument("--device", default=None)
     p_os.add_argument("--cache-dir", default=None)
     p_os.set_defaults(func=_cmd_oneshot)
@@ -379,6 +391,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dl = sub.add_parser("download", help="Download and verify official HSVC V5 weights, RMVPE, and embedders.")
     p_dl.add_argument("--model", nargs="*", default=None, help="Pretrained variants: v5, v5-fp16, v5-disc, v5-ref-encoder, v5-ref-encoder-fp16.")
     p_dl.add_argument("--rmvpe", action="store_true", help="Download RMVPE pitch predictor.")
+    p_dl.add_argument("--hspe", action="store_true", help="Download HSPE and HSPE-Fast ONNX pitch predictors.")
     p_dl.add_argument("--embedder", default="", help="Download embedder (e.g. spin-v2).")
     p_dl.add_argument("--all", action="store_true", help="Download v5 generator + RMVPE + SpIn v2.")
     p_dl.add_argument("--force", action="store_true", help="Re-download even if already cached.")

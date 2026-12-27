@@ -21,6 +21,7 @@ _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.model": "hsvc.vc.model",
     "hsvc.pipeline": "hsvc.vc.pipeline",
     "hsvc.predictors": "hsvc.vc.predictors",
+    "hsvc.predictors.hspe": "hsvc.vc.predictors.hspe",
     "hsvc.predictors.rmvpe": "hsvc.vc.predictors.rmvpe",
     "hsvc.predictors.swiftf0": "hsvc.vc.predictors.swiftf0",
     "hsvc.prepare": "hsvc.vc.prepare",
@@ -76,6 +77,7 @@ from hsvc.audio import (
     quantize_hsvc_sample_rate,
 )
 from hsvc.hub import (
+    download_hspe,
     download_pretrained,
     download_rmvpe,
     download_swiftf0,
@@ -199,6 +201,7 @@ __all__ = [
     "compute_energy_100hz_torch",
     "convert_hsvc_checkpoint",
     "discriminator_loss",
+    "download_hspe",
     "download_pretrained",
     "download_rmvpe",
     "download_swiftf0",
