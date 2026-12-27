@@ -61,7 +61,7 @@ class HSPEPredictor:
 
         self.session = ort.InferenceSession(model_path, opts, providers=providers)
         meta = self.session.get_modelmeta().custom_metadata_map or {}
-        self.causal = meta.get("causal", "0") == "1"
+        self.causal = meta.get("causal", "").strip().lower() in ("1", "true")
 
     def _run_window(self, audio: np.ndarray, fmin: float, fmax: float) -> Tuple[np.ndarray, np.ndarray]:
         pitch, conf = self.session.run(
