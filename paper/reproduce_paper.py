@@ -85,6 +85,16 @@ def verify_headline_numbers() -> None:
         emb["synthesis_p225_unseen_48clips"]["K4096_INT8 (ir=0.75)"]["EN"]["wavlm"]
         > emb["synthesis_p225_unseen_48clips"]["FAISS (ir=0.75)"]["EN"]["wavlm"]
     )
+
+    shiro_v3 = json.loads((DATA_DIR / "p225_shiro_v3_screen.json").read_text(encoding="utf-8"))
+    assert abs(shiro_v3["metrics"]["shiro_v3_ft_8step_ir75"]["en"]["wer"] - 8.43) < 0.02
+    assert abs(shiro_v3["metrics"]["shiro_v3_ft_8step_ir0"]["es"]["wer"] - 13.40) < 0.02
+    assert shiro_v3["cepstral_comb_5ms_audit"]["shiro_v3_ft_8step_ir0"]["en_cepstral_mean_db"] < 0.0
+
+    v52 = json.loads((DATA_DIR / "p225_hsvc_v52_ablation.json").read_text(encoding="utf-8"))
+    assert abs(v52["phaseA_zero_retrain_inference"]["metrics"]["v5_tta2x_ir0"]["en"]["wer"] - 6.98) < 0.02
+    assert v52["phaseB2_strong_deleak_ft"]["metrics"]["v52_deleak_ir0"]["singers"]["we"] > 0.50
+    assert v52["phaseB2_strong_deleak_ft"]["metrics"]["v52_deleak_raw_ir75"]["singers"]["we"] > 0.57
     print("[OK] Verified paper headline statistics against archived JSON data")
 
 

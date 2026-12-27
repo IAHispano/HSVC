@@ -1,0 +1,653 @@
+{
+  "provenance": {
+    "suite": "vc-benchmark Suite 3 (p225, 128-clip screen + stress + +12st probe)",
+    "model": "ShiromiyaG/ShiroRVC Flow v3 (120.14M) + Nagi-STFT 48k hop480 128bin (2.96M) = 123.10M",
+    "commit": "d6c91fa",
+    "finetune_clips": 211,
+    "finetune_epochs": 100,
+    "finetune_steps": 3400,
+    "index_vectors": 67520,
+    "comb_metric_note": "stress[*].comb_200hz_db is the FFT 200 Hz bin prominence from run_external_vc.py; cepstral_comb_5ms_audit uses the exact eval_v5_full.py cepstral 5 ms quefrency metric."
+  },
+  "mode": "screen",
+  "stress": {
+    "shiro_v3_ft_8step_ir0": {
+      "tag": "shiro_v3_ft_8step_ir0",
+      "native_sr": 48000,
+      "flow_params_m": 120.14,
+      "vocoder_params_m": 2.96,
+      "gen_voc_params_m": 123.1,
+      "embedder_params_m": 94.57,
+      "offline_10s_sec_median": 0.53,
+      "offline_x_rt_e2e": 18.87,
+      "peak_vram_alloc_mb": 2275.8,
+      "peak_vram_reserved_mb": 2936.0,
+      "silence_floor_dbfs": -240.0,
+      "comb_200hz_db": 4.5,
+      "pink_voicing_pct": 6.57,
+      "click_delta_crest_db": -17.25,
+      "probe_bands_db": {
+        "hf_3_6": -15.91,
+        "hf_6_8": -17.5,
+        "hf_8_16": -16.08,
+        "hf_8_20": -17.46
+      }
+    },
+    "shiro_v3_ft_1nfe_ir0": {
+      "tag": "shiro_v3_ft_1nfe_ir0",
+      "native_sr": 48000,
+      "flow_params_m": 120.14,
+      "vocoder_params_m": 2.96,
+      "gen_voc_params_m": 123.1,
+      "embedder_params_m": 94.57,
+      "offline_10s_sec_median": 0.2158,
+      "offline_x_rt_e2e": 46.34,
+      "peak_vram_alloc_mb": 2275.9,
+      "peak_vram_reserved_mb": 5213.5,
+      "silence_floor_dbfs": -240.0,
+      "comb_200hz_db": 4.87,
+      "pink_voicing_pct": 4.04,
+      "click_delta_crest_db": -16.39,
+      "probe_bands_db": {
+        "hf_3_6": -16.63,
+        "hf_6_8": -18.21,
+        "hf_8_16": -16.39,
+        "hf_8_20": -17.75
+      }
+    },
+    "shiro_v3_ft_mid8_ir0": {
+      "tag": "shiro_v3_ft_mid8_ir0",
+      "native_sr": 48000,
+      "flow_params_m": 120.14,
+      "vocoder_params_m": 2.96,
+      "gen_voc_params_m": 123.1,
+      "embedder_params_m": 94.57,
+      "offline_10s_sec_median": 0.9021,
+      "offline_x_rt_e2e": 11.09,
+      "peak_vram_alloc_mb": 2275.9,
+      "peak_vram_reserved_mb": 5213.5,
+      "silence_floor_dbfs": -240.0,
+      "comb_200hz_db": 4.6,
+      "pink_voicing_pct": 6.57,
+      "click_delta_crest_db": -17.32,
+      "probe_bands_db": {
+        "hf_3_6": -15.81,
+        "hf_6_8": -17.42,
+        "hf_8_16": -16.1,
+        "hf_8_20": -17.49
+      }
+    },
+    "shiro_v3_ft_8step_ir75": {
+      "tag": "shiro_v3_ft_8step_ir75",
+      "native_sr": 48000,
+      "flow_params_m": 120.14,
+      "vocoder_params_m": 2.96,
+      "gen_voc_params_m": 123.1,
+      "embedder_params_m": 94.57,
+      "offline_10s_sec_median": 0.5705,
+      "offline_x_rt_e2e": 17.53,
+      "peak_vram_alloc_mb": 2482.9,
+      "peak_vram_reserved_mb": 5213.5,
+      "silence_floor_dbfs": -240.0,
+      "comb_200hz_db": 4.27,
+      "pink_voicing_pct": 7.07,
+      "click_delta_crest_db": -16.94,
+      "probe_bands_db": {
+        "hf_3_6": -16.65,
+        "hf_6_8": -16.79,
+        "hf_8_16": -15.33,
+        "hf_8_20": -16.72
+      }
+    },
+    "shiro_v3_zs_8step_ref": {
+      "tag": "shiro_v3_zs_8step_ref",
+      "native_sr": 48000,
+      "flow_params_m": 120.14,
+      "vocoder_params_m": 2.96,
+      "gen_voc_params_m": 123.1,
+      "embedder_params_m": 94.57,
+      "offline_10s_sec_median": 0.9194,
+      "offline_x_rt_e2e": 10.88,
+      "peak_vram_alloc_mb": 2484.6,
+      "peak_vram_reserved_mb": 5716.8,
+      "silence_floor_dbfs": -240.0,
+      "comb_200hz_db": 4.54,
+      "pink_voicing_pct": 7.07,
+      "click_delta_crest_db": -16.44,
+      "probe_bands_db": {
+        "hf_3_6": -13.26,
+        "hf_6_8": -14.19,
+        "hf_8_16": -16.94,
+        "hf_8_20": -18.65
+      }
+    }
+  },
+  "cepstral_comb_5ms_audit": {
+    "shiro_v3_ft_8step_ir0": {
+      "probe_10s_cepstral_db": 0.42,
+      "probe_10s_fft_db": 4.5,
+      "en_cepstral_mean_db": -1.94,
+      "es_cepstral_mean_db": -0.71,
+      "singers_cepstral_mean_db": -2.25
+    },
+    "shiro_v3_ft_1nfe_ir0": {
+      "probe_10s_cepstral_db": -1.81,
+      "probe_10s_fft_db": 4.87,
+      "en_cepstral_mean_db": -1.21,
+      "es_cepstral_mean_db": -0.34,
+      "singers_cepstral_mean_db": -2.2
+    },
+    "shiro_v3_ft_8step_ir75": {
+      "probe_10s_cepstral_db": -0.64,
+      "probe_10s_fft_db": 4.27,
+      "en_cepstral_mean_db": -1.38,
+      "es_cepstral_mean_db": -0.32,
+      "singers_cepstral_mean_db": -1.95
+    },
+    "shiro_v3_zs_8step_ref": {
+      "probe_10s_cepstral_db": -0.3,
+      "probe_10s_fft_db": 4.54,
+      "en_cepstral_mean_db": -0.98,
+      "es_cepstral_mean_db": 0.2,
+      "singers_cepstral_mean_db": -1.87
+    }
+  },
+  "metrics": {
+    "shiro_v3_ft_8step_ir0": {
+      "en": {
+        "n": 52,
+        "wer": 9.01,
+        "cer": 3.46,
+        "wl": 0.8435,
+        "we": 0.6,
+        "f1": 0.8309,
+        "rms": 0.9542,
+        "missing_interior_pct": 0.61,
+        "lufs_mean": -18.64,
+        "lufs_sd": 1.87,
+        "comb_200hz_db_mean": 4.5,
+        "bands_db": {
+          "hf_3_6": -13.41,
+          "hf_6_8": -16.21,
+          "hf_8_16": -18.2,
+          "hf_8_20": -19.57
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.4,
+        "cer": 6.45,
+        "wl": 0.7633,
+        "we": 0.5489,
+        "f1": 0.8531,
+        "rms": 0.9835,
+        "missing_interior_pct": 1.66,
+        "lufs_mean": -19.38,
+        "lufs_sd": 1.47,
+        "comb_200hz_db_mean": 5.74,
+        "bands_db": {
+          "hf_3_6": -16.48,
+          "hf_6_8": -20.12,
+          "hf_8_16": -22.94,
+          "hf_8_20": -24.33
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7585,
+        "we": 0.5364,
+        "f1": 0.9545,
+        "rms": 0.9757,
+        "missing_interior_pct": 0.13,
+        "lufs_mean": -14.88,
+        "lufs_sd": 1.99,
+        "comb_200hz_db_mean": 6.23,
+        "bands_db": {
+          "hf_3_6": -18.87,
+          "hf_6_8": -24.47,
+          "hf_8_16": -26.55,
+          "hf_8_20": -27.93
+        }
+      },
+      "octave_up_12st": {
+        "n": 16,
+        "pitch_f1_50c": 0.7615,
+        "f0_cents_mae": 167.2,
+        "octave_err_pct": 12.67
+      }
+    },
+    "shiro_v3_ft_8step_ir0_ref": {
+      "en": {
+        "n": 52,
+        "wer": 8.43,
+        "cer": 3.25,
+        "wl": 0.8473,
+        "we": 0.6003,
+        "f1": 0.8334,
+        "rms": 0.954,
+        "missing_interior_pct": 0.56,
+        "lufs_mean": -18.67,
+        "lufs_sd": 1.88,
+        "comb_200hz_db_mean": 4.51,
+        "bands_db": {
+          "hf_3_6": -13.48,
+          "hf_6_8": -16.17,
+          "hf_8_16": -18.25,
+          "hf_8_20": -19.62
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.58,
+        "cer": 6.52,
+        "wl": 0.7636,
+        "we": 0.5496,
+        "f1": 0.8553,
+        "rms": 0.9835,
+        "missing_interior_pct": 1.68,
+        "lufs_mean": -19.39,
+        "lufs_sd": 1.45,
+        "comb_200hz_db_mean": 5.71,
+        "bands_db": {
+          "hf_3_6": -16.54,
+          "hf_6_8": -19.94,
+          "hf_8_16": -22.96,
+          "hf_8_20": -24.35
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7614,
+        "we": 0.5356,
+        "f1": 0.9542,
+        "rms": 0.9756,
+        "missing_interior_pct": 0.12,
+        "lufs_mean": -14.87,
+        "lufs_sd": 2.02,
+        "comb_200hz_db_mean": 6.23,
+        "bands_db": {
+          "hf_3_6": -19.03,
+          "hf_6_8": -24.51,
+          "hf_8_16": -26.66,
+          "hf_8_20": -28.04
+        }
+      }
+    },
+    "shiro_v3_ft_1nfe_ir0": {
+      "en": {
+        "n": 52,
+        "wer": 10.47,
+        "cer": 4.33,
+        "wl": 0.8408,
+        "we": 0.5893,
+        "f1": 0.8324,
+        "rms": 0.9527,
+        "missing_interior_pct": 0.61,
+        "lufs_mean": -18.62,
+        "lufs_sd": 1.85,
+        "comb_200hz_db_mean": 4.57,
+        "bands_db": {
+          "hf_3_6": -13.9,
+          "hf_6_8": -16.48,
+          "hf_8_16": -18.55,
+          "hf_8_20": -19.92
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.49,
+        "cer": 6.4,
+        "wl": 0.7564,
+        "we": 0.5486,
+        "f1": 0.8562,
+        "rms": 0.982,
+        "missing_interior_pct": 1.55,
+        "lufs_mean": -19.47,
+        "lufs_sd": 1.47,
+        "comb_200hz_db_mean": 5.85,
+        "bands_db": {
+          "hf_3_6": -17.17,
+          "hf_6_8": -20.34,
+          "hf_8_16": -23.35,
+          "hf_8_20": -24.73
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.759,
+        "we": 0.5292,
+        "f1": 0.9545,
+        "rms": 0.9688,
+        "missing_interior_pct": 0.14,
+        "lufs_mean": -15.99,
+        "lufs_sd": 1.93,
+        "comb_200hz_db_mean": 6.17,
+        "bands_db": {
+          "hf_3_6": -21.27,
+          "hf_6_8": -25.57,
+          "hf_8_16": -26.97,
+          "hf_8_20": -28.33
+        }
+      },
+      "octave_up_12st": {
+        "n": 16,
+        "pitch_f1_50c": 0.838,
+        "f0_cents_mae": 66.3,
+        "octave_err_pct": 4.19
+      }
+    },
+    "shiro_v3_ft_mid8_ir0": {
+      "en": {
+        "n": 52,
+        "wer": 8.72,
+        "cer": 3.54,
+        "wl": 0.8406,
+        "we": 0.6069,
+        "f1": 0.8335,
+        "rms": 0.9537,
+        "missing_interior_pct": 0.49,
+        "lufs_mean": -18.68,
+        "lufs_sd": 1.87,
+        "comb_200hz_db_mean": 4.52,
+        "bands_db": {
+          "hf_3_6": -13.35,
+          "hf_6_8": -16.16,
+          "hf_8_16": -18.22,
+          "hf_8_20": -19.58
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 14.53,
+        "cer": 6.56,
+        "wl": 0.7609,
+        "we": 0.568,
+        "f1": 0.8543,
+        "rms": 0.9833,
+        "missing_interior_pct": 1.7,
+        "lufs_mean": -19.4,
+        "lufs_sd": 1.48,
+        "comb_200hz_db_mean": 5.72,
+        "bands_db": {
+          "hf_3_6": -16.38,
+          "hf_6_8": -20.13,
+          "hf_8_16": -22.94,
+          "hf_8_20": -24.33
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7605,
+        "we": 0.5524,
+        "f1": 0.9536,
+        "rms": 0.9757,
+        "missing_interior_pct": 0.13,
+        "lufs_mean": -14.88,
+        "lufs_sd": 1.97,
+        "comb_200hz_db_mean": 6.18,
+        "bands_db": {
+          "hf_3_6": -18.56,
+          "hf_6_8": -24.27,
+          "hf_8_16": -26.44,
+          "hf_8_20": -27.82
+        }
+      }
+    },
+    "shiro_v3_ft_8step_ir75": {
+      "en": {
+        "n": 52,
+        "wer": 8.43,
+        "cer": 3.32,
+        "wl": 0.9052,
+        "we": 0.6463,
+        "f1": 0.8282,
+        "rms": 0.9522,
+        "missing_interior_pct": 0.47,
+        "lufs_mean": -18.55,
+        "lufs_sd": 1.84,
+        "comb_200hz_db_mean": 4.53,
+        "bands_db": {
+          "hf_3_6": -13.92,
+          "hf_6_8": -16.0,
+          "hf_8_16": -17.71,
+          "hf_8_20": -19.08
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 18.62,
+        "cer": 8.5,
+        "wl": 0.8243,
+        "we": 0.6175,
+        "f1": 0.8514,
+        "rms": 0.9809,
+        "missing_interior_pct": 1.95,
+        "lufs_mean": -19.46,
+        "lufs_sd": 1.43,
+        "comb_200hz_db_mean": 5.45,
+        "bands_db": {
+          "hf_3_6": -16.6,
+          "hf_6_8": -19.62,
+          "hf_8_16": -21.85,
+          "hf_8_20": -23.26
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7756,
+        "we": 0.5701,
+        "f1": 0.9525,
+        "rms": 0.9736,
+        "missing_interior_pct": 0.16,
+        "lufs_mean": -14.71,
+        "lufs_sd": 2.07,
+        "comb_200hz_db_mean": 6.27,
+        "bands_db": {
+          "hf_3_6": -18.7,
+          "hf_6_8": -24.19,
+          "hf_8_16": -26.06,
+          "hf_8_20": -27.47
+        }
+      },
+      "octave_up_12st": {
+        "n": 16,
+        "pitch_f1_50c": 0.7824,
+        "f0_cents_mae": 133.3,
+        "octave_err_pct": 9.91
+      }
+    },
+    "shiro_v3_ft_8step_loud": {
+      "en": {
+        "n": 52,
+        "wer": 8.43,
+        "cer": 3.32,
+        "wl": 0.8435,
+        "we": 0.6001,
+        "f1": 0.8309,
+        "rms": 0.9542,
+        "missing_interior_pct": 0.59,
+        "lufs_mean": -18.33,
+        "lufs_sd": 0.73,
+        "comb_200hz_db_mean": 4.5,
+        "bands_db": {
+          "hf_3_6": -13.41,
+          "hf_6_8": -16.21,
+          "hf_8_16": -18.2,
+          "hf_8_20": -19.57
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.49,
+        "cer": 6.47,
+        "wl": 0.7633,
+        "we": 0.5487,
+        "f1": 0.8531,
+        "rms": 0.9835,
+        "missing_interior_pct": 1.65,
+        "lufs_mean": -18.72,
+        "lufs_sd": 1.03,
+        "comb_200hz_db_mean": 5.74,
+        "bands_db": {
+          "hf_3_6": -16.48,
+          "hf_6_8": -20.11,
+          "hf_8_16": -22.94,
+          "hf_8_20": -24.33
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7584,
+        "we": 0.5368,
+        "f1": 0.9547,
+        "rms": 0.976,
+        "missing_interior_pct": 0.13,
+        "lufs_mean": -17.53,
+        "lufs_sd": 0.98,
+        "comb_200hz_db_mean": 6.23,
+        "bands_db": {
+          "hf_3_6": -18.87,
+          "hf_6_8": -24.47,
+          "hf_8_16": -26.55,
+          "hf_8_20": -27.93
+        }
+      }
+    },
+    "shiro_v3_ft_8step_styled": {
+      "en": {
+        "n": 52,
+        "wer": 8.14,
+        "cer": 3.32,
+        "wl": 0.8484,
+        "we": 0.6251,
+        "f1": 0.806,
+        "rms": 0.9536,
+        "missing_interior_pct": 0.83,
+        "lufs_mean": -18.65,
+        "lufs_sd": 1.89,
+        "comb_200hz_db_mean": 4.76,
+        "bands_db": {
+          "hf_3_6": -13.37,
+          "hf_6_8": -15.81,
+          "hf_8_16": -17.83,
+          "hf_8_20": -19.21
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.93,
+        "cer": 6.63,
+        "wl": 0.7658,
+        "we": 0.559,
+        "f1": 0.8453,
+        "rms": 0.9821,
+        "missing_interior_pct": 1.55,
+        "lufs_mean": -19.48,
+        "lufs_sd": 1.48,
+        "comb_200hz_db_mean": 5.74,
+        "bands_db": {
+          "hf_3_6": -16.42,
+          "hf_6_8": -19.37,
+          "hf_8_16": -22.15,
+          "hf_8_20": -23.56
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7624,
+        "we": 0.5712,
+        "f1": 0.951,
+        "rms": 0.9744,
+        "missing_interior_pct": 0.14,
+        "lufs_mean": -14.95,
+        "lufs_sd": 2.02,
+        "comb_200hz_db_mean": 5.98,
+        "bands_db": {
+          "hf_3_6": -17.72,
+          "hf_6_8": -23.61,
+          "hf_8_16": -26.06,
+          "hf_8_20": -27.4
+        }
+      }
+    },
+    "shiro_v3_zs_8step_ref": {
+      "en": {
+        "n": 52,
+        "wer": 5.81,
+        "cer": 2.38,
+        "wl": 0.7135,
+        "we": 0.1478,
+        "f1": 0.839,
+        "rms": 0.9549,
+        "missing_interior_pct": 0.61,
+        "lufs_mean": -18.61,
+        "lufs_sd": 1.89,
+        "comb_200hz_db_mean": 4.57,
+        "bands_db": {
+          "hf_3_6": -12.43,
+          "hf_6_8": -15.96,
+          "hf_8_16": -19.91,
+          "hf_8_20": -21.52
+        }
+      },
+      "es": {
+        "n": 40,
+        "wer": 13.32,
+        "cer": 6.5,
+        "wl": 0.7342,
+        "we": 0.1514,
+        "f1": 0.8491,
+        "rms": 0.9856,
+        "missing_interior_pct": 1.82,
+        "lufs_mean": -19.55,
+        "lufs_sd": 1.73,
+        "comb_200hz_db_mean": 5.87,
+        "bands_db": {
+          "hf_3_6": -15.86,
+          "hf_6_8": -19.78,
+          "hf_8_16": -24.21,
+          "hf_8_20": -25.82
+        }
+      },
+      "singers": {
+        "n": 36,
+        "wer": null,
+        "cer": null,
+        "wl": 0.7072,
+        "we": 0.2047,
+        "f1": 0.9584,
+        "rms": 0.9789,
+        "missing_interior_pct": 0.14,
+        "lufs_mean": -15.19,
+        "lufs_sd": 2.26,
+        "comb_200hz_db_mean": 5.91,
+        "bands_db": {
+          "hf_3_6": -19.55,
+          "hf_6_8": -22.73,
+          "hf_8_16": -26.34,
+          "hf_8_20": -27.94
+        }
+      },
+      "octave_up_12st": {
+        "n": 16,
+        "pitch_f1_50c": 0.6595,
+        "f0_cents_mae": 299.0,
+        "octave_err_pct": 23.88
+      }
+    }
+  }
+}

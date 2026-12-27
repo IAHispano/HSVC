@@ -1,0 +1,1225 @@
+{
+  "provenance": {
+    "suite": "vc-benchmark Suite 3 (p225, 128-clip screen + stress + +12st probe)",
+    "base_checkpoint": "HSVC V5 330k (21.8M params, 48 kHz, SpIn v2)",
+    "finetune_clips": 211,
+    "finetune_steps": 3600,
+    "merged_in_v52": [
+      "Cosine + norm-preserving + adaptive voiced-gated EmbeddedFeatureIndex (3.01 MB INT8, silent-frame filtered <= -52 dBFS)",
+      "Bottleneck De-Leak FT regularization (finetune_content_lr=0.0, c_noise=0.12, c_drop=0.10, z_noise=0.08, z_drop=0.08, timbre_lr=1e-3, decoder_lr=2.5e-4)",
+      "Optional offline 2x half-stride embedder TTA (--tta2x)",
+      "Optional integrated LUFS loudness matching (--match-loudness)"
+    ],
+    "rejected_in_v52": [
+      "Praat TD-PSOLA singing-range offline pitch/tempo augmentation (phaseC_singaug): only +0.008 Sing WE at ir=0 while softening transients under retrieval."
+    ]
+  },
+  "phaseA_zero_retrain_inference": {
+    "stress": {
+      "v5_base_ir0": {
+        "offline_10s_sec": 0.1276,
+        "offline_x_rt": 78.34,
+        "comb_200hz_db": 4.26
+      },
+      "v5_tta2x_ir0": {
+        "offline_10s_sec": 0.1511,
+        "offline_x_rt": 66.19,
+        "comb_200hz_db": 4.69
+      },
+      "v5_loud_ir0": {
+        "offline_10s_sec": 0.143,
+        "offline_x_rt": 69.93,
+        "comb_200hz_db": 4.04
+      },
+      "v5_ir75_raw": {
+        "offline_10s_sec": 0.1425,
+        "offline_x_rt": 70.15,
+        "comb_200hz_db": 4.92
+      },
+      "v5_ir75_smart_strict": {
+        "offline_10s_sec": 0.1313,
+        "offline_x_rt": 76.14,
+        "comb_200hz_db": 3.42
+      },
+      "v5_ir75_smart_bal": {
+        "offline_10s_sec": 0.1318,
+        "offline_x_rt": 75.87,
+        "comb_200hz_db": 4.97
+      },
+      "v5_ir75_smart_bal_tta2x_loud": {
+        "offline_10s_sec": 0.1684,
+        "offline_x_rt": 59.38,
+        "comb_200hz_db": 4.04
+      },
+      "v5_emb4k_adapt_bal": {
+        "offline_10s_sec": 0.1297,
+        "offline_x_rt": 77.11,
+        "comb_200hz_db": 4.21
+      }
+    },
+    "metrics": {
+      "v5_base_ir0": {
+        "en": {
+          "wer": 8.43,
+          "cer": 3.68,
+          "wl": 0.8463,
+          "we": 0.6377,
+          "f1": 0.8274,
+          "rms": 0.9395,
+          "lufs_sd": 0.6
+        },
+        "es": {
+          "wer": 13.75,
+          "cer": 6.99,
+          "wl": 0.7674,
+          "we": 0.6038,
+          "f1": 0.8228,
+          "rms": 0.9757,
+          "lufs_sd": 0.35
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7651,
+          "we": 0.4649,
+          "f1": 0.9547,
+          "rms": 0.9751,
+          "lufs_sd": 0.81
+        }
+      },
+      "v5_tta2x_ir0": {
+        "en": {
+          "wer": 6.98,
+          "cer": 3.32,
+          "wl": 0.8502,
+          "we": 0.6334,
+          "f1": 0.8251,
+          "rms": 0.9395,
+          "lufs_sd": 0.62
+        },
+        "es": {
+          "wer": 14.27,
+          "cer": 7.01,
+          "wl": 0.769,
+          "we": 0.6008,
+          "f1": 0.8206,
+          "rms": 0.9757,
+          "lufs_sd": 0.36
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7691,
+          "we": 0.4706,
+          "f1": 0.9524,
+          "rms": 0.9749,
+          "lufs_sd": 0.8
+        }
+      },
+      "v5_loud_ir0": {
+        "en": {
+          "wer": 8.43,
+          "cer": 3.54,
+          "wl": 0.8502,
+          "we": 0.6341,
+          "f1": 0.8248,
+          "rms": 0.9396,
+          "lufs_sd": 0.51
+        },
+        "es": {
+          "wer": 13.93,
+          "cer": 7.06,
+          "wl": 0.765,
+          "we": 0.5977,
+          "f1": 0.8231,
+          "rms": 0.9764,
+          "lufs_sd": 0.74
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7673,
+          "we": 0.4642,
+          "f1": 0.9544,
+          "rms": 0.9752,
+          "lufs_sd": 0.96
+        }
+      },
+      "v5_ir75_raw": {
+        "en": {
+          "wer": 9.3,
+          "cer": 4.33,
+          "wl": 0.9031,
+          "we": 0.675,
+          "f1": 0.8231,
+          "rms": 0.9388,
+          "lufs_sd": 0.6
+        },
+        "es": {
+          "wer": 31.33,
+          "cer": 13.48,
+          "wl": 0.8759,
+          "we": 0.696,
+          "f1": 0.8191,
+          "rms": 0.9732,
+          "lufs_sd": 0.38
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8259,
+          "we": 0.5574,
+          "f1": 0.9538,
+          "rms": 0.9731,
+          "lufs_sd": 0.78
+        }
+      },
+      "v5_ir75_smart_strict": {
+        "en": {
+          "wer": 9.01,
+          "cer": 3.39,
+          "wl": 0.8938,
+          "we": 0.6625,
+          "f1": 0.8263,
+          "rms": 0.9393,
+          "lufs_sd": 0.61
+        },
+        "es": {
+          "wer": 17.06,
+          "cer": 8.06,
+          "wl": 0.8002,
+          "we": 0.6316,
+          "f1": 0.8213,
+          "rms": 0.9751,
+          "lufs_sd": 0.35
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7899,
+          "we": 0.5018,
+          "f1": 0.954,
+          "rms": 0.9749,
+          "lufs_sd": 0.79
+        }
+      },
+      "v5_ir75_smart_bal": {
+        "en": {
+          "wer": 8.14,
+          "cer": 3.68,
+          "wl": 0.9038,
+          "we": 0.6687,
+          "f1": 0.825,
+          "rms": 0.9391,
+          "lufs_sd": 0.59
+        },
+        "es": {
+          "wer": 21.76,
+          "cer": 9.7,
+          "wl": 0.8371,
+          "we": 0.6604,
+          "f1": 0.8209,
+          "rms": 0.9747,
+          "lufs_sd": 0.37
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8084,
+          "we": 0.533,
+          "f1": 0.9529,
+          "rms": 0.9741,
+          "lufs_sd": 0.78
+        }
+      },
+      "v5_ir75_smart_bal_tta2x_loud": {
+        "en": {
+          "wer": 9.59,
+          "cer": 4.47,
+          "wl": 0.9037,
+          "we": 0.6728,
+          "f1": 0.8256,
+          "rms": 0.9386,
+          "lufs_sd": 0.48
+        },
+        "es": {
+          "wer": 21.67,
+          "cer": 9.79,
+          "wl": 0.8393,
+          "we": 0.6621,
+          "f1": 0.8166,
+          "rms": 0.9751,
+          "lufs_sd": 0.75
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8121,
+          "we": 0.536,
+          "f1": 0.9528,
+          "rms": 0.9738,
+          "lufs_sd": 0.97
+        }
+      },
+      "v5_emb4k_adapt_bal": {
+        "en": {
+          "wer": 9.59,
+          "cer": 4.11,
+          "wl": 0.9051,
+          "we": 0.6692,
+          "f1": 0.8226,
+          "rms": 0.9385,
+          "lufs_sd": 0.61
+        },
+        "es": {
+          "wer": 23.06,
+          "cer": 10.17,
+          "wl": 0.8418,
+          "we": 0.6694,
+          "f1": 0.8203,
+          "rms": 0.9745,
+          "lufs_sd": 0.37
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8133,
+          "we": 0.5306,
+          "f1": 0.9535,
+          "rms": 0.9739,
+          "lufs_sd": 0.79
+        }
+      }
+    }
+  },
+  "phaseB2_strong_deleak_ft": {
+    "config_delta": {
+      "finetune_content_lr": 0.0,
+      "finetune_timbre_lr": 0.001,
+      "finetune_decoder_lr": 0.00025,
+      "finetune_content_noise_std": 0.12,
+      "finetune_content_dropout": 0.1,
+      "finetune_bottleneck_noise_std": 0.08,
+      "finetune_bottleneck_dropout": 0.08,
+      "finetune_content_aug_prob": 0.85,
+      "finetune_prosody_f0_jitter_prob": 0.65,
+      "finetune_src_mag_drop_prob": 0.65,
+      "finetune_hf_drop_prob": 0.6
+    },
+    "stress": {
+      "v52_deleak_ir0": {
+        "offline_10s_sec": 0.1232,
+        "offline_x_rt": 81.17,
+        "comb_cepstral_5ms_db": 1.42,
+        "comb_fft_200hz_db": 4.77
+      },
+      "v52_deleak_tta2x_ir0": {
+        "offline_10s_sec": 0.1317,
+        "offline_x_rt": 75.91,
+        "comb_cepstral_5ms_db": 1.05,
+        "comb_fft_200hz_db": 3.56
+      },
+      "v52_deleak_smart_strict": {
+        "offline_10s_sec": 0.1228,
+        "offline_x_rt": 81.43,
+        "comb_cepstral_5ms_db": -3.64,
+        "comb_fft_200hz_db": 3.29
+      },
+      "v52_deleak_smart_bal": {
+        "offline_10s_sec": 0.1193,
+        "offline_x_rt": 83.82,
+        "comb_cepstral_5ms_db": -1.43,
+        "comb_fft_200hz_db": 3.47
+      },
+      "v52_deleak_emb4k_bal": {
+        "offline_10s_sec": 0.1203,
+        "offline_x_rt": 83.15,
+        "comb_cepstral_5ms_db": -0.62,
+        "comb_fft_200hz_db": 4.97
+      },
+      "v52_deleak_raw_ir75": {
+        "offline_10s_sec": 0.1388,
+        "offline_x_rt": 72.04,
+        "comb_cepstral_5ms_db": -1.16,
+        "comb_fft_200hz_db": 2.86
+      }
+    },
+    "metrics": {
+      "v52_deleak_ir0": {
+        "en": {
+          "wer": 8.14,
+          "cer": 3.75,
+          "wl": 0.8542,
+          "we": 0.6447,
+          "f1": 0.8268,
+          "rms": 0.9399,
+          "lufs_sd": 0.63,
+          "comb_cepstral_mean_db": -0.3
+        },
+        "es": {
+          "wer": 14.97,
+          "cer": 7.24,
+          "wl": 0.7736,
+          "we": 0.6143,
+          "f1": 0.8264,
+          "rms": 0.9718,
+          "lufs_sd": 0.33,
+          "comb_cepstral_mean_db": -0.48
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7823,
+          "we": 0.5074,
+          "f1": 0.953,
+          "rms": 0.9739,
+          "lufs_sd": 0.75,
+          "comb_cepstral_mean_db": -0.46
+        },
+        "octave_up_12st": {
+          "n": 16,
+          "pitch_f1_50c": 0.862,
+          "f0_cents_mae": 33.6,
+          "octave_err_pct": 1.6
+        }
+      },
+      "v52_deleak_tta2x_ir0": {
+        "en": {
+          "wer": 8.14,
+          "cer": 3.9,
+          "wl": 0.8565,
+          "we": 0.6417,
+          "f1": 0.8283,
+          "rms": 0.9397,
+          "lufs_sd": 0.63,
+          "comb_cepstral_mean_db": -0.47
+        },
+        "es": {
+          "wer": 15.14,
+          "cer": 7.29,
+          "wl": 0.7759,
+          "we": 0.6122,
+          "f1": 0.8253,
+          "rms": 0.9717,
+          "lufs_sd": 0.33,
+          "comb_cepstral_mean_db": -0.98
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7819,
+          "we": 0.5067,
+          "f1": 0.9511,
+          "rms": 0.9737,
+          "lufs_sd": 0.75,
+          "comb_cepstral_mean_db": -0.24
+        },
+        "octave_up_12st": {
+          "n": 16,
+          "pitch_f1_50c": 0.8591,
+          "f0_cents_mae": 35.7,
+          "octave_err_pct": 1.74
+        }
+      },
+      "v52_deleak_smart_strict": {
+        "en": {
+          "wer": 11.34,
+          "cer": 4.83,
+          "wl": 0.9016,
+          "we": 0.67,
+          "f1": 0.8243,
+          "rms": 0.9396,
+          "lufs_sd": 0.62,
+          "comb_cepstral_mean_db": 0.15
+        },
+        "es": {
+          "wer": 18.54,
+          "cer": 8.72,
+          "wl": 0.8149,
+          "we": 0.647,
+          "f1": 0.8246,
+          "rms": 0.9711,
+          "lufs_sd": 0.34,
+          "comb_cepstral_mean_db": -0.68
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8055,
+          "we": 0.537,
+          "f1": 0.9528,
+          "rms": 0.9731,
+          "lufs_sd": 0.78,
+          "comb_cepstral_mean_db": 0.16
+        }
+      },
+      "v52_deleak_smart_bal": {
+        "en": {
+          "wer": 12.21,
+          "cer": 5.84,
+          "wl": 0.9055,
+          "we": 0.668,
+          "f1": 0.824,
+          "rms": 0.9396,
+          "lufs_sd": 0.62,
+          "comb_cepstral_mean_db": -0.35
+        },
+        "es": {
+          "wer": 23.59,
+          "cer": 10.38,
+          "wl": 0.8451,
+          "we": 0.6679,
+          "f1": 0.8248,
+          "rms": 0.9706,
+          "lufs_sd": 0.35,
+          "comb_cepstral_mean_db": -0.56
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8169,
+          "we": 0.5517,
+          "f1": 0.9513,
+          "rms": 0.9727,
+          "lufs_sd": 0.81,
+          "comb_cepstral_mean_db": -0.14
+        },
+        "octave_up_12st": {
+          "n": 16,
+          "pitch_f1_50c": 0.8608,
+          "f0_cents_mae": 37.9,
+          "octave_err_pct": 1.92
+        }
+      },
+      "v52_deleak_emb4k_bal": {
+        "en": {
+          "wer": 11.63,
+          "cer": 5.27,
+          "wl": 0.9052,
+          "we": 0.6725,
+          "f1": 0.8215,
+          "rms": 0.9396,
+          "lufs_sd": 0.64,
+          "comb_cepstral_mean_db": -0.62
+        },
+        "es": {
+          "wer": 23.67,
+          "cer": 10.65,
+          "wl": 0.8498,
+          "we": 0.6719,
+          "f1": 0.8249,
+          "rms": 0.9705,
+          "lufs_sd": 0.35,
+          "comb_cepstral_mean_db": -0.4
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8243,
+          "we": 0.5556,
+          "f1": 0.9516,
+          "rms": 0.9727,
+          "lufs_sd": 0.83,
+          "comb_cepstral_mean_db": 0.11
+        }
+      },
+      "v52_deleak_raw_ir75": {
+        "en": {
+          "wer": 9.88,
+          "cer": 4.69,
+          "wl": 0.9071,
+          "we": 0.676,
+          "f1": 0.8195,
+          "rms": 0.9398,
+          "lufs_sd": 0.63,
+          "comb_cepstral_mean_db": -0.51
+        },
+        "es": {
+          "wer": 32.72,
+          "cer": 14.02,
+          "wl": 0.8817,
+          "we": 0.6989,
+          "f1": 0.8237,
+          "rms": 0.9691,
+          "lufs_sd": 0.37,
+          "comb_cepstral_mean_db": -0.18
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8237,
+          "we": 0.5773,
+          "f1": 0.9508,
+          "rms": 0.9717,
+          "lufs_sd": 0.85,
+          "comb_cepstral_mean_db": 0.2
+        }
+      }
+    }
+  },
+  "phaseB3_mid_deleak_ft": {
+    "config_delta": {
+      "finetune_content_lr": 0.0,
+      "finetune_timbre_lr": 0.0008,
+      "finetune_decoder_lr": 0.00022,
+      "finetune_content_noise_std": 0.06,
+      "finetune_content_dropout": 0.05,
+      "finetune_bottleneck_noise_std": 0.05,
+      "finetune_bottleneck_dropout": 0.05,
+      "finetune_content_aug_prob": 0.6,
+      "finetune_prosody_f0_jitter_prob": 0.55,
+      "finetune_src_mag_drop_prob": 0.55,
+      "finetune_hf_drop_prob": 0.55
+    },
+    "stress": {
+      "mid_ir0": {
+        "offline_10s_sec": 0.1197,
+        "offline_x_rt": 83.58,
+        "comb_cepstral_5ms_db": -0.77
+      },
+      "mid_tta2x_ir0": {
+        "offline_10s_sec": 0.147,
+        "offline_x_rt": 68.04,
+        "comb_cepstral_5ms_db": 0.04
+      },
+      "mid_smart_strict": {
+        "offline_10s_sec": 0.122,
+        "offline_x_rt": 81.96,
+        "comb_cepstral_5ms_db": 1.27
+      },
+      "mid_smart_bal": {
+        "offline_10s_sec": 0.1269,
+        "offline_x_rt": 78.81,
+        "comb_cepstral_5ms_db": 0.48
+      },
+      "mid_emb4k_bal": {
+        "offline_10s_sec": 0.1216,
+        "offline_x_rt": 82.21,
+        "comb_cepstral_5ms_db": -1.2
+      },
+      "mid_emb4k_strict": {
+        "offline_10s_sec": 0.1225,
+        "offline_x_rt": 81.62,
+        "comb_cepstral_5ms_db": 0.82
+      },
+      "mid_raw_ir75": {
+        "offline_10s_sec": 0.1325,
+        "offline_x_rt": 75.48,
+        "comb_cepstral_5ms_db": -2.22
+      }
+    },
+    "metrics": {
+      "mid_ir0": {
+        "en": {
+          "wer": 9.01,
+          "cer": 4.04,
+          "wl": 0.8445,
+          "we": 0.6388,
+          "f1": 0.8269,
+          "rms": 0.9407,
+          "comb_cepstral_mean_db": -0.09
+        },
+        "es": {
+          "wer": 13.75,
+          "cer": 6.99,
+          "wl": 0.7609,
+          "we": 0.606,
+          "f1": 0.8289,
+          "rms": 0.9749,
+          "comb_cepstral_mean_db": -0.7
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7753,
+          "we": 0.4828,
+          "f1": 0.9529,
+          "rms": 0.9759,
+          "comb_cepstral_mean_db": 0.56
+        }
+      },
+      "mid_tta2x_ir0": {
+        "en": {
+          "wer": 8.14,
+          "cer": 3.54,
+          "wl": 0.8488,
+          "we": 0.6402,
+          "f1": 0.8294,
+          "rms": 0.9403,
+          "comb_cepstral_mean_db": -0.74
+        },
+        "es": {
+          "wer": 13.84,
+          "cer": 6.91,
+          "wl": 0.7627,
+          "we": 0.6069,
+          "f1": 0.826,
+          "rms": 0.9747,
+          "comb_cepstral_mean_db": -0.78
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.772,
+          "we": 0.4864,
+          "f1": 0.952,
+          "rms": 0.975,
+          "comb_cepstral_mean_db": -0.08
+        }
+      },
+      "mid_smart_strict": {
+        "en": {
+          "wer": 10.17,
+          "cer": 4.4,
+          "wl": 0.8952,
+          "we": 0.6696,
+          "f1": 0.8261,
+          "rms": 0.9402,
+          "comb_cepstral_mean_db": -0.49
+        },
+        "es": {
+          "wer": 17.75,
+          "cer": 8.34,
+          "wl": 0.8062,
+          "we": 0.6467,
+          "f1": 0.8265,
+          "rms": 0.9742,
+          "comb_cepstral_mean_db": -1.04
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.802,
+          "we": 0.5224,
+          "f1": 0.9529,
+          "rms": 0.975,
+          "comb_cepstral_mean_db": 0.06
+        }
+      },
+      "mid_smart_bal": {
+        "en": {
+          "wer": 10.17,
+          "cer": 4.83,
+          "wl": 0.9016,
+          "we": 0.6673,
+          "f1": 0.8274,
+          "rms": 0.9403,
+          "comb_cepstral_mean_db": -0.02
+        },
+        "es": {
+          "wer": 20.71,
+          "cer": 9.7,
+          "wl": 0.8348,
+          "we": 0.6634,
+          "f1": 0.8263,
+          "rms": 0.9738,
+          "comb_cepstral_mean_db": -0.75
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8084,
+          "we": 0.542,
+          "f1": 0.9525,
+          "rms": 0.9745,
+          "comb_cepstral_mean_db": 0.21
+        }
+      },
+      "mid_emb4k_bal": {
+        "en": {
+          "wer": 10.17,
+          "cer": 4.83,
+          "wl": 0.9057,
+          "we": 0.6734,
+          "f1": 0.8261,
+          "rms": 0.9403,
+          "comb_cepstral_mean_db": -0.44
+        },
+        "es": {
+          "wer": 22.19,
+          "cer": 9.86,
+          "wl": 0.8401,
+          "we": 0.6727,
+          "f1": 0.8261,
+          "rms": 0.9736,
+          "comb_cepstral_mean_db": -0.77
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8132,
+          "we": 0.5462,
+          "f1": 0.9517,
+          "rms": 0.9745,
+          "comb_cepstral_mean_db": 0.06
+        }
+      },
+      "mid_emb4k_strict": {
+        "en": {
+          "wer": 9.59,
+          "cer": 4.18,
+          "wl": 0.8934,
+          "we": 0.6708,
+          "f1": 0.8274,
+          "rms": 0.94,
+          "comb_cepstral_mean_db": -0.79
+        },
+        "es": {
+          "wer": 17.58,
+          "cer": 8.2,
+          "wl": 0.8037,
+          "we": 0.65,
+          "f1": 0.8283,
+          "rms": 0.9741,
+          "comb_cepstral_mean_db": -0.82
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8042,
+          "we": 0.5225,
+          "f1": 0.953,
+          "rms": 0.9749,
+          "comb_cepstral_mean_db": 0.15
+        }
+      },
+      "mid_raw_ir75": {
+        "en": {
+          "wer": 9.3,
+          "cer": 4.26,
+          "wl": 0.903,
+          "we": 0.6706,
+          "f1": 0.8287,
+          "rms": 0.9402,
+          "comb_cepstral_mean_db": -0.26
+        },
+        "es": {
+          "wer": 30.03,
+          "cer": 12.95,
+          "wl": 0.8772,
+          "we": 0.698,
+          "f1": 0.8236,
+          "rms": 0.9723,
+          "comb_cepstral_mean_db": -0.5
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8169,
+          "we": 0.5626,
+          "f1": 0.9515,
+          "rms": 0.9732,
+          "comb_cepstral_mean_db": 0.16
+        }
+      }
+    }
+  },
+  "phaseC_praat_singaug_ft_rejected": {
+    "stress": {
+      "v52_singaug_ir0": {
+        "offline_10s_sec": 0.1276,
+        "offline_x_rt": 78.35,
+        "peak_vram_alloc_mb": 1923.6,
+        "silence_floor_dbfs": -240.0,
+        "comb_cepstral_5ms_db": -0.56,
+        "comb_fft_200hz_db": 3.35,
+        "probe_bands_db": {
+          "hf_3_6": -16.3,
+          "hf_6_8": -17.82,
+          "hf_8_16": -16.44,
+          "hf_8_20": -17.93
+        }
+      },
+      "v52_singaug_tta2x_ir0": {
+        "offline_10s_sec": 0.1504,
+        "offline_x_rt": 66.5,
+        "peak_vram_alloc_mb": 1929.3,
+        "silence_floor_dbfs": -240.0,
+        "comb_cepstral_5ms_db": 1.36,
+        "comb_fft_200hz_db": 3.81,
+        "probe_bands_db": {
+          "hf_3_6": -16.33,
+          "hf_6_8": -16.98,
+          "hf_8_16": -16.46,
+          "hf_8_20": -17.94
+        }
+      },
+      "v52_singaug_smart_strict": {
+        "offline_10s_sec": 0.1297,
+        "offline_x_rt": 77.13,
+        "peak_vram_alloc_mb": 1925.6,
+        "silence_floor_dbfs": -240.0,
+        "comb_cepstral_5ms_db": -0.72,
+        "comb_fft_200hz_db": 4.41,
+        "probe_bands_db": {
+          "hf_3_6": -17.01,
+          "hf_6_8": -17.75,
+          "hf_8_16": -16.17,
+          "hf_8_20": -17.65
+        }
+      },
+      "v52_singaug_smart_bal": {
+        "offline_10s_sec": 0.1302,
+        "offline_x_rt": 76.83,
+        "peak_vram_alloc_mb": 1925.6,
+        "silence_floor_dbfs": -240.0,
+        "comb_cepstral_5ms_db": -3.26,
+        "comb_fft_200hz_db": 3.21,
+        "probe_bands_db": {
+          "hf_3_6": -17.0,
+          "hf_6_8": -17.61,
+          "hf_8_16": -16.32,
+          "hf_8_20": -17.79
+        }
+      },
+      "v52_singaug_emb4k_bal": {
+        "offline_10s_sec": 0.1294,
+        "offline_x_rt": 77.29,
+        "peak_vram_alloc_mb": 1950.7,
+        "silence_floor_dbfs": -240.0,
+        "comb_cepstral_5ms_db": 0.4,
+        "comb_fft_200hz_db": 4.17,
+        "probe_bands_db": {
+          "hf_3_6": -17.22,
+          "hf_6_8": -17.61,
+          "hf_8_16": -16.06,
+          "hf_8_20": -17.54
+        }
+      },
+      "v52_singaug_raw_ir75": {
+        "offline_10s_sec": 0.1411,
+        "offline_x_rt": 70.85,
+        "peak_vram_alloc_mb": 1925.6,
+        "silence_floor_dbfs": -240.0,
+        "comb_cepstral_5ms_db": -1.25,
+        "comb_fft_200hz_db": 3.62,
+        "probe_bands_db": {
+          "hf_3_6": -17.1,
+          "hf_6_8": -18.01,
+          "hf_8_16": -16.29,
+          "hf_8_20": -17.73
+        }
+      }
+    },
+    "metrics": {
+      "v52_singaug_ir0": {
+        "en": {
+          "wer": 7.85,
+          "cer": 3.54,
+          "wl": 0.8418,
+          "we": 0.6243,
+          "f1": 0.8319,
+          "rms": 0.9269,
+          "lufs_sd": 0.59,
+          "comb_cepstral_mean_db": -0.34,
+          "bands_db": {
+            "hf_3_6": -13.94,
+            "hf_6_8": -16.82,
+            "hf_8_16": -19.43,
+            "hf_8_20": -20.84
+          }
+        },
+        "es": {
+          "wer": 13.58,
+          "cer": 6.82,
+          "wl": 0.7645,
+          "we": 0.5823,
+          "f1": 0.8226,
+          "rms": 0.9677,
+          "lufs_sd": 0.31,
+          "comb_cepstral_mean_db": -0.09,
+          "bands_db": {
+            "hf_3_6": -15.29,
+            "hf_6_8": -20.37,
+            "hf_8_16": -28.42,
+            "hf_8_20": -29.75
+          }
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.758,
+          "we": 0.473,
+          "f1": 0.9548,
+          "rms": 0.9739,
+          "lufs_sd": 0.65,
+          "comb_cepstral_mean_db": 0.66,
+          "bands_db": {
+            "hf_3_6": -15.26,
+            "hf_6_8": -22.06,
+            "hf_8_16": -26.5,
+            "hf_8_20": -28.0
+          }
+        },
+        "octave_up_12st": {
+          "n": 16,
+          "pitch_f1_50c": 0.8626,
+          "f0_cents_mae": 36.0,
+          "octave_err_pct": 1.82
+        }
+      },
+      "v52_singaug_tta2x_ir0": {
+        "en": {
+          "wer": 7.56,
+          "cer": 3.68,
+          "wl": 0.844,
+          "we": 0.6211,
+          "f1": 0.8346,
+          "rms": 0.9266,
+          "lufs_sd": 0.58,
+          "comb_cepstral_mean_db": -0.44,
+          "bands_db": {
+            "hf_3_6": -13.99,
+            "hf_6_8": -16.74,
+            "hf_8_16": -19.38,
+            "hf_8_20": -20.79
+          }
+        },
+        "es": {
+          "wer": 13.49,
+          "cer": 6.71,
+          "wl": 0.7659,
+          "we": 0.5804,
+          "f1": 0.8179,
+          "rms": 0.9674,
+          "lufs_sd": 0.31,
+          "comb_cepstral_mean_db": -0.24,
+          "bands_db": {
+            "hf_3_6": -15.36,
+            "hf_6_8": -20.28,
+            "hf_8_16": -28.58,
+            "hf_8_20": -29.9
+          }
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7572,
+          "we": 0.4783,
+          "f1": 0.9539,
+          "rms": 0.9735,
+          "lufs_sd": 0.64,
+          "comb_cepstral_mean_db": 0.54,
+          "bands_db": {
+            "hf_3_6": -15.18,
+            "hf_6_8": -21.99,
+            "hf_8_16": -26.44,
+            "hf_8_20": -27.93
+          }
+        },
+        "octave_up_12st": {
+          "n": 16,
+          "pitch_f1_50c": 0.8598,
+          "f0_cents_mae": 41.6,
+          "octave_err_pct": 2.32
+        }
+      },
+      "v52_singaug_smart_strict": {
+        "en": {
+          "wer": 9.88,
+          "cer": 4.47,
+          "wl": 0.8935,
+          "we": 0.6541,
+          "f1": 0.8322,
+          "rms": 0.9263,
+          "lufs_sd": 0.59,
+          "comb_cepstral_mean_db": -0.09,
+          "bands_db": {
+            "hf_3_6": -14.31,
+            "hf_6_8": -16.63,
+            "hf_8_16": -18.9,
+            "hf_8_20": -20.31
+          }
+        },
+        "es": {
+          "wer": 17.75,
+          "cer": 8.3,
+          "wl": 0.8082,
+          "we": 0.6204,
+          "f1": 0.8211,
+          "rms": 0.9666,
+          "lufs_sd": 0.31,
+          "comb_cepstral_mean_db": -0.67,
+          "bands_db": {
+            "hf_3_6": -15.82,
+            "hf_6_8": -20.22,
+            "hf_8_16": -27.02,
+            "hf_8_20": -28.37
+          }
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.7897,
+          "we": 0.5136,
+          "f1": 0.9549,
+          "rms": 0.9735,
+          "lufs_sd": 0.64,
+          "comb_cepstral_mean_db": 0.01,
+          "bands_db": {
+            "hf_3_6": -15.65,
+            "hf_6_8": -22.15,
+            "hf_8_16": -26.13,
+            "hf_8_20": -27.62
+          }
+        }
+      },
+      "v52_singaug_smart_bal": {
+        "en": {
+          "wer": 10.76,
+          "cer": 4.91,
+          "wl": 0.8988,
+          "we": 0.6589,
+          "f1": 0.8322,
+          "rms": 0.9265,
+          "lufs_sd": 0.57,
+          "comb_cepstral_mean_db": -0.24,
+          "bands_db": {
+            "hf_3_6": -14.39,
+            "hf_6_8": -16.69,
+            "hf_8_16": -18.81,
+            "hf_8_20": -20.23
+          }
+        },
+        "es": {
+          "wer": 21.15,
+          "cer": 9.51,
+          "wl": 0.836,
+          "we": 0.6416,
+          "f1": 0.8211,
+          "rms": 0.9658,
+          "lufs_sd": 0.31,
+          "comb_cepstral_mean_db": -0.04,
+          "bands_db": {
+            "hf_3_6": -16.08,
+            "hf_6_8": -20.11,
+            "hf_8_16": -26.41,
+            "hf_8_20": -27.78
+          }
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8019,
+          "we": 0.538,
+          "f1": 0.9547,
+          "rms": 0.973,
+          "lufs_sd": 0.65,
+          "comb_cepstral_mean_db": 0.45,
+          "bands_db": {
+            "hf_3_6": -15.88,
+            "hf_6_8": -22.13,
+            "hf_8_16": -26.03,
+            "hf_8_20": -27.52
+          }
+        },
+        "octave_up_12st": {
+          "n": 16,
+          "pitch_f1_50c": 0.8621,
+          "f0_cents_mae": 37.3,
+          "octave_err_pct": 1.95
+        }
+      },
+      "v52_singaug_emb4k_bal": {
+        "en": {
+          "wer": 9.59,
+          "cer": 4.47,
+          "wl": 0.901,
+          "we": 0.6595,
+          "f1": 0.8308,
+          "rms": 0.9263,
+          "lufs_sd": 0.59,
+          "comb_cepstral_mean_db": -0.03,
+          "bands_db": {
+            "hf_3_6": -14.41,
+            "hf_6_8": -16.62,
+            "hf_8_16": -18.91,
+            "hf_8_20": -20.33
+          }
+        },
+        "es": {
+          "wer": 23.32,
+          "cer": 10.26,
+          "wl": 0.8434,
+          "we": 0.6497,
+          "f1": 0.8212,
+          "rms": 0.9658,
+          "lufs_sd": 0.31,
+          "comb_cepstral_mean_db": -0.05,
+          "bands_db": {
+            "hf_3_6": -16.16,
+            "hf_6_8": -20.12,
+            "hf_8_16": -26.28,
+            "hf_8_20": -27.65
+          }
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8072,
+          "we": 0.5318,
+          "f1": 0.9539,
+          "rms": 0.9728,
+          "lufs_sd": 0.66,
+          "comb_cepstral_mean_db": 0.16,
+          "bands_db": {
+            "hf_3_6": -15.88,
+            "hf_6_8": -22.22,
+            "hf_8_16": -26.11,
+            "hf_8_20": -27.59
+          }
+        }
+      },
+      "v52_singaug_raw_ir75": {
+        "en": {
+          "wer": 9.59,
+          "cer": 4.98,
+          "wl": 0.9006,
+          "we": 0.6613,
+          "f1": 0.8342,
+          "rms": 0.9267,
+          "lufs_sd": 0.58,
+          "comb_cepstral_mean_db": -0.57,
+          "bands_db": {
+            "hf_3_6": -14.53,
+            "hf_6_8": -16.61,
+            "hf_8_16": -18.73,
+            "hf_8_20": -20.13
+          }
+        },
+        "es": {
+          "wer": 30.55,
+          "cer": 13.22,
+          "wl": 0.8817,
+          "we": 0.6719,
+          "f1": 0.8201,
+          "rms": 0.964,
+          "lufs_sd": 0.32,
+          "comb_cepstral_mean_db": -0.14,
+          "bands_db": {
+            "hf_3_6": -16.62,
+            "hf_6_8": -20.18,
+            "hf_8_16": -25.02,
+            "hf_8_20": -26.41
+          }
+        },
+        "singers": {
+          "wer": null,
+          "cer": null,
+          "wl": 0.8153,
+          "we": 0.562,
+          "f1": 0.9542,
+          "rms": 0.9713,
+          "lufs_sd": 0.67,
+          "comb_cepstral_mean_db": 0.65,
+          "bands_db": {
+            "hf_3_6": -16.61,
+            "hf_6_8": -22.28,
+            "hf_8_16": -25.79,
+            "hf_8_20": -27.26
+          }
+        }
+      }
+    }
+  }
+}

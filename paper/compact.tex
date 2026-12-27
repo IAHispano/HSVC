@@ -72,7 +72,7 @@
     \textbf{Code:} \href{https://github.com/IAHispano/HSVC}{\texttt{IAHispano/HSVC}} \enspace|\enspace
     \textbf{Bench:} \href{https://github.com/IAHispano/vc-benchmark}{\texttt{IAHispano/vc-benchmark}} \enspace|\enspace
     \textbf{Weights:} \href{https://huggingface.co/IAHispano/HSVC-Base-48k_v5_21M}{\texttt{HSVC-Base-48k\_v5\_21M}} \enspace|\enspace
-    \textbf{Full 20p:} \href{https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf}{\texttt{HSVC\_Paper.pdf}}
+    \textbf{Full Paper:} \href{https://github.com/IAHispano/HSVC/blob/main/paper/HSVC_Paper.pdf}{\texttt{HSVC\_Paper.pdf}}
   \par}
 \end{center}
 \vspace{2pt}
@@ -80,7 +80,7 @@
 \vspace{-4pt}
 \begin{abstract}
 \noindent\small
-Practical 48\,kHz speech and singing voice conversion (VC/SVC) faces a trilemma between full-band harmonic fidelity, strictly causal low-latency streaming on consumer hardware, and cross-lingual/noisy-input cleanliness. We present \textbf{HSVC V5}, a 21.80\,M single-pass 48\,kHz voice conversion foundation model trained from scratch on 756\,h (729.8\,h train) of multilingual speech and singing with native \texttt{spin-v2} linguistic conditioning, a 5.06\,M 12-head Multi-Domain Slicing Adversarial Network (\texttt{MultiDomainSANDiscriminator}), and a decoupled ContentVec cross-speaker phonetic anchor. HSVC V5 unifies a $2\times 2$ synthesis ecosystem---fine-tuned VC, zero-shot VC and vocal-color transfer via a 2.64\,M ($5.06$\,MiB FP16) \texttt{HSVCReferenceEncoder}, and 9-language flow-matching TTS (\textbf{HSTTS}, 30.64\,M)---around one frozen 48\,kHz generator. Its 200\,Hz harmonic--spectral STFT vocoder pairs closed-form $\mathcal{O}(C)$ bandlimited harmonic excitation and precomputed liftered minimum-phase bases with per-frame \texttt{CausalFreqGroupNorm} (exact $0.00$ future leakage past 50\,ms), half-hop polar harmonic synthesis, a $C^1$ linear-pass-through headroom limiter ($\pm 0.85$; $-151.5$\,dB sub-knee IMD), a $-240.0$\,dBFS silence gate, and modulation-gated \texttt{Auto-SR} ($16$--$48$\,kHz). Across 18,630 matched evaluations, an 804-utterance \texttt{p225} RVC v2 benchmark, and an 18-system, 10-paradigm external comparison on one RTX 3060 Ti, HSVC V5 achieves $78.4$--$79.1\times$\,RT isolated ($133.0\times$\,RT generator), $8.9$--$10.4$\,ms GPU / $16.6$\,ms 4-thread CPU causal ring-buffer streaming ($125$\,MB VRAM), \textbf{14.99\% Spanish WER} (\texttt{ir=0}; $16.71\%$ at \texttt{ir=0.30} vs.\ $21.22\%$ RVC v2, $p<10^{-4}$), 0.944--0.958 singing Pitch F1, $-1.79$\,dB 200\,Hz comb (vs.\ $2.48$--$8.68$\,dB external), $-240.0$\,dBFS silence (vs.\ $-28.4$ to $-98.4$\,dBFS external), and a $3.01$\,MB single-file pure-tensor embedded index ($36\times$ smaller, $15.4\times$ faster GPU lookup than CPU FAISS).
+Practical 48\,kHz speech and singing voice conversion (VC/SVC) faces a trilemma between full-band harmonic fidelity, strictly causal low-latency streaming on consumer hardware, and cross-lingual/noisy-input cleanliness. We present \textbf{HSVC V5}, a 21.80\,M single-pass 48\,kHz voice conversion foundation model trained from scratch on 756\,h (729.8\,h train) of multilingual speech and singing with native \texttt{spin-v2} linguistic conditioning, a 5.06\,M 12-head Multi-Domain Slicing Adversarial Network (\texttt{MultiDomainSANDiscriminator}), and a decoupled ContentVec cross-speaker phonetic anchor. HSVC V5 unifies a $2\times 2$ synthesis ecosystem---fine-tuned VC, zero-shot VC and vocal-color transfer via a 2.64\,M ($5.06$\,MiB FP16) \texttt{HSVCReferenceEncoder}, and 9-language flow-matching TTS (\textbf{HSTTS}, 30.64\,M)---around one frozen 48\,kHz generator. Its 200\,Hz harmonic--spectral STFT vocoder pairs closed-form $\mathcal{O}(C)$ bandlimited harmonic excitation and precomputed liftered minimum-phase bases with per-frame \texttt{CausalFreqGroupNorm} (exact $0.00$ future leakage past 50\,ms), half-hop polar harmonic synthesis, a $C^1$ linear-pass-through headroom limiter ($\pm 0.85$; $-151.5$\,dB sub-knee IMD), a $-240.0$\,dBFS silence gate, and modulation-gated \texttt{Auto-SR} ($16$--$48$\,kHz). Across 18,630 matched evaluations, an 804-utterance \texttt{p225} RVC v2 benchmark, and an 18-system, 10-paradigm external comparison on one RTX 3060 Ti, HSVC V5 achieves $78.4$--$79.1\times$\,RT isolated ($133.0\times$\,RT generator), $8.9$--$10.4$\,ms GPU / $16.6$\,ms 4-thread CPU causal ring-buffer streaming ($125$\,MB VRAM), \textbf{14.99\% Spanish WER} (\texttt{ir=0}; $16.71\%$ at \texttt{ir=0.30} vs.\ $21.22\%$ RVC v2, $p<10^{-4}$), 0.944--0.958 singing Pitch F1, $-1.79$\,dB 200\,Hz comb (vs.\ $2.48$--$8.68$\,dB external), $-240.0$\,dBFS silence (vs.\ $-28.4$ to $-98.4$\,dBFS external), and a $3.01$\,MB single-file cosine+norm-preserving embedded index ($36\times$ smaller, $15.4\times$ faster GPU), plus \textbf{v5.2} Bottleneck De-Leak FT ($+0.043$ \texttt{ir=0} singing WeSpeaker; $0.824/0.577$ at $72$--$83\times$\,RT, beating 123\,M \texttt{ShiroRVC v3}) and offline \texttt{--tta2x} ($6.98\%$ EN WER).
 \end{abstract}
 \vspace{-4pt}
 \noindent\rule{\textwidth}{0.5pt}
@@ -143,7 +143,7 @@ Replacing RVC v2's 71.41\,M LS-GAN discriminator, HSVC V5 trains under a 5.06\,M
 HSVC V5 is pretrained from scratch for 330k steps on an audited 729.80\,h training split (566,485 clips, 597 speakers, 15 languages; 755.97\,h total with $0$ clip and $0$ speaker overlap against the 21.80\,h holdout) using 75\% speech / 25\% singing XLS-R temperature sampling. Single-speaker fine-tuning uses active-RMS calibration ($-18$\,dBFS), single-pass feature preparation with soft-consensus pitch tracking (\texttt{HSVC\_Hybrid}), and training-only pitch/bandwidth/spectral augmentations, converging in \textbf{13\,min} (100 epochs) vs.\ 44\,min for 200-epoch RVC v2.
 
 \textbf{Unified $2\times 2$ ecosystem \& single-file embedded index.}
-Freezing the 21.80\,M generator unlocks three companion capabilities: (i) a 2.64\,M ($5.06$\,MiB FP16) \texttt{HSVCReferenceEncoder} predicting $(\bm{g}_s, \bm{V}_s)$ from 3--10\,s of unseen audio for zero-shot VC and within-singer vocal-color switching; (ii) \textbf{HSTTS-Base-48k\_v5\_31M} (30.64\,M), a 9-language eSpeak-IPA OT-CFM acoustic model predicting the identical 256-d bottleneck $\bm{z}_c$ and prosody directly into any trained or one-shot HSVC generator; and (iii) \textbf{\texttt{EmbeddedFeatureIndex} (\texttt{v5.1.0})}, which replaces external 108.53\,MB FP32 FAISS \texttt{.index} files with a $K=4{,}096$ INT8 prototype bank (+FP16 scales, strictly \texttt{weights\_only=True} safe, zero \texttt{faiss-cpu}) built in $0.74$\,s via GPU $k$-means and embedded directly inside \texttt{.pth} checkpoints ($3.01$\,MB, \textbf{36$\times$ smaller}, $1.12$\,ms GPU lookup vs.\ $17.25$\,ms CPU FAISS, \textbf{15.4$\times$ faster}).
+Freezing the 21.80\,M generator unlocks three companion capabilities: (i) a 2.64\,M ($5.06$\,MiB FP16) \texttt{HSVCReferenceEncoder} predicting $(\bm{g}_s, \bm{V}_s)$ from 3--10\,s of unseen audio for zero-shot VC and within-singer vocal-color switching; (ii) \textbf{HSTTS-Base-48k\_v5\_31M} (30.64\,M), a 9-language eSpeak-IPA OT-CFM acoustic model predicting the identical 256-d bottleneck $\bm{z}_c$ and prosody directly into any trained or one-shot HSVC generator; and (iii) \textbf{\texttt{EmbeddedFeatureIndex} + \texttt{v5.2} Bottleneck De-Leak}, replacing 108.53\,MB FAISS \texttt{.index} files with a $K=4{,}096$ INT8 silent-filtered cosine+norm-preserving bank inside \texttt{.pth} ($3.01$\,MB, \textbf{36$\times$ smaller}, $1.12$\,ms GPU lookup, \textbf{15.4$\times$ faster}, zero \texttt{faiss-cpu}), paired with frozen-content noise/dropout FT regularization and offline \texttt{--tta2x} ($6.98\%$ EN WER).
 
 \begin{table*}[b]
 \centering
@@ -184,7 +184,7 @@ Trained on identical 213 VCTK \texttt{p225} PCM-24 clips ($723.87$\,s) with bit-
 
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=0.80\textwidth]{figures/fig_sota_pareto.pdf}
+  \includegraphics[width=0.73\textwidth]{figures/fig_sota_pareto.pdf}
   \caption{\textbf{18-system, 10-paradigm Pareto frontier on RTX 3060 Ti.} (a) End-to-end speed vs.\ singing Pitch F1: HSVC V5 (FT and One-Shot) occupies the upper-right Pareto frontier ($41$--$74\times$\,RT, $0.953$--$0.958$ F1, native causal streaming), $12\times$--$21\times$ faster than 25-step 44.1\,kHz flow-matching SVC (\texttt{Seed-VC Singing}, \texttt{YingMusic-SVC}). (b) Silence floor vs.\ 200\,Hz comb: all 14 external baselines leak $-28.4$ to $-98.4$\,dBFS and exhibit $2.48$--$8.68$\,dB comb, whereas HSVC V5 hits exact $-240.0$\,dBFS and $-1.79$\,dB.}
   \label{fig:pareto}
 \end{figure*}
@@ -198,6 +198,7 @@ Across the matched 128-clip \texttt{p225} screen (EN 52 / ES 40 / Sing 36) plus 
 \label{tab:sota}
 \scriptsize
 \setlength{\tabcolsep}{3.1pt}
+\renewcommand{\arraystretch}{0.88}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}lrrrrrrrrrrr@{}}
 \toprule
@@ -205,9 +206,13 @@ Across the matched 128-clip \texttt{p225} screen (EN 52 / ES 40 / Sing 36) plus 
 \midrule
 RVC v2 (200e FT, HiFi-GAN) & 48k & 10.3 & $-52.8$ & 5.34 & 7.85\% & \textbf{0.919 / 0.730} & 20.89\% & 0.914 & --- & --- & Offline \\
 \rowdiv
-ShiroRVC Nagi2 (FT, Rect.\ Flow) & 44.1k & 26.7 & \textbf{$-$240.0} & 1.43 & 6.69\% & 0.896 / 0.655 & 18.36\% & 0.953 & --- & --- & Offline \\
+ShiroRVC Nagi2 (FT, Rect.\ Flow v1) & 44.1k & 26.7 & \textbf{$-$240.0} & 1.43 & 6.69\% & 0.896 / 0.655 & 18.36\% & 0.953 & --- & --- & Offline \\
+\rowdiv
+ShiroRVC v3 (FT, 123M, 8st, \texttt{0.75}) & 48k & 17.5 & \textbf{$-$240.0} & $-$1.38 & 8.43\% & 0.905 / 0.646 & 18.62\% & 0.953 & --- & 0.782 & Offline \\
 \rowdiv
 \textbf{HSVC V5 FT (\texttt{spin-v2}, \texttt{ir=0.30})} & \textbf{48k} & 41.2 & \textbf{$-$240.0} & \textbf{$-$1.79} & 7.56\% & 0.867 / 0.639 & 15.40\% & 0.953 & \textbf{67.8}$^\dagger$ & \textbf{0.918}$^\dagger$ & \textbf{Causal} \\
+\rowdiv
+\textbf{HSVC v5.2 De-Leak (\texttt{ir=0} / Emb4k)} & \textbf{48k} & \textbf{83.2} & \textbf{$-$240.0} & $-$0.62 & 8.1 / 11.6\% & 0.905 / 0.673 & 15.0 / 23.7\% & 0.953 & --- & 0.862 & \textbf{Causal} \\
 \rowdiv
 \textbf{HSVC V5 One-Shot (2.6M RefEnc)} & \textbf{48k} & 73.9 & \textbf{$-$240.0} & 4.10 & 7.56\% & 0.764 / 0.331 & 13.58\% & \textbf{0.958} & \textbf{67.6} & \textbf{0.922} & \textbf{Causal} \\
 \midrule
@@ -239,10 +244,11 @@ Isolating individual DSP safeguards on frozen V5 confirms: disabling the silence
 
 \begin{table*}[t]
 \centering
-\caption{\textbf{Controlled frozen-V5 component ablations (a) and six verified zero-retraining runtime/adaptation upgrades (b)} (RTX 3060 Ti + 4-thread CPU; \texttt{paper/data/v5\_component\_ablation.json}, \texttt{v5\_sota\_upgrades.json}, \texttt{embedded\_index\_bench.json}).}
+\caption{\textbf{Controlled frozen-V5 component ablations (a) and seven verified runtime/FT upgrades (b)} (RTX 3060 Ti + 4-thread CPU; \texttt{paper/data/v5\_component\_ablation.json}, \texttt{v5\_sota\_upgrades.json}, \texttt{embedded\_index\_bench.json}, \texttt{p225\_hsvc\_v52\_ablation.json}).}
 \label{tab:abl}
 \scriptsize
 \setlength{\tabcolsep}{3.4pt}
+\renewcommand{\arraystretch}{0.86}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{@{}llll@{}}
 \toprule
@@ -257,7 +263,7 @@ w/o Half-Hop Shifted Harmonics & $-$240.0 / $-$240.0 & $-$20.0\,dB ($+6.0$\,dB w
 \rowdiv
 Legacy Global $\tanh$ Limiter & $-$240.0 / $-$240.0 & $-$26.0\,dB / 0.635 ($-1.44$\,dB) / 0.040 & 133.3$\times$ (unnecessary sub-knee compression) \\
 \midrule
-\multicolumn{4}{l}{\textit{(b) Six Verified Zero-Retraining Upgrades on Frozen HSVC V5 \& HSTTS V5 Weights}} \\
+\multicolumn{4}{l}{\textit{(b) Seven Verified Runtime, Adaptation, Embedded-Index, and v5.2 De-Leak FT Upgrades}} \\
 \textbf{Upgrade} & \textbf{Baseline V5} & \textbf{Upgraded V5} & \textbf{Key Trade-Off / Safety Verification} \\
 \midrule
 \textbf{Stateful Ring-Buffer Streamer} & 40\,ms CPU 61.0\,ms ($\mathrm{RTF}_{95}=1.53$) & \textbf{16.6\,ms ($\mathrm{RTF}_{95}=0.42$, $3.67\times$)} & $-29.6\%$ GPU VRAM ($124.9$\,MB); EN WER $14.4\to 12.9\%$ \\
@@ -266,7 +272,9 @@ Legacy Global $\tanh$ Limiter & $-$240.0 / $-$240.0 & $-$26.0\,dB / 0.635 ($-1.4
 \rowdiv
 \textbf{Adaptive Cosine+Voiced Retrieval} & \texttt{flat\_0.75}: 30.20\% ES WER & \textbf{16.01\% ES WER ($-14.2\%$)} & Beats \texttt{flat\_0.30} on EN WER ($8.14\%$), SV, Sg F1 \\
 \rowdiv
-\textbf{Embedded Pure-Tensor Index (v5.1)} & Ext.\ FAISS: 108.53\,MB, 17.25\,ms CPU & \textbf{3.01\,MB ($36\times$), 1.12\,ms GPU ($15.4\times$)} & 0.74\,s build; 0 \texttt{faiss}; beats FAISS on all 4 SV metrics (\texttt{0.75}) \\
+\textbf{Embedded Pure-Tensor Index (v5.1--5.2)} & Ext.\ FAISS: 108.53\,MB, 17.25\,ms CPU & \textbf{3.01\,MB ($36\times$), 1.12\,ms GPU ($15.4\times$)} & Cosine+norm-pres.\; beats FAISS on all 4 SV metrics \\
+\rowdiv
+\textbf{v5.2 De-Leak FT + Offline \texttt{--tta2x}} & Base \texttt{ir=0}: 8.43\% EN / 0.465 Sg We & \textbf{6.98\% EN (\texttt{tta2x}); 0.507 / 0.577 Sg We} & 81--83$\times$\,RT; beats 123M Shiro v3 EN/Sg We \& +12\,st \\
 \rowdiv
 \textbf{6--10\,s 10\,s-Ref Adaptation (TTT/LoRA)} & One-Shot We: 0.330 EN / 0.234 ES & \textbf{0.506--0.551 EN / 0.397--0.508 ES} & 17\,KB TTT (6.1\,s) transfers zero-edit to HSTTS ($0.475$ We) \\
 \rowdiv
