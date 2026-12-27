@@ -14,7 +14,7 @@ import importlib.machinery
 import sys
 from typing import Dict
 
-__version__ = "5.1.0"
+__version__ = "5.2.0"
 
 _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.convert": "hsvc.vc.convert",
@@ -72,6 +72,7 @@ from hsvc.audio import (
     detect_clip_effective_bandwidth,
     detect_dataset_sample_rate,
     estimate_auto_pitch_shift,
+    match_integrated_loudness,
     mel_filterbank,
     mel_frequencies,
     quantize_hsvc_sample_rate,
@@ -220,6 +221,7 @@ __all__ = [
     "is_pretrained_variant",
     "load_embedder",
     "load_tts_config",
+    "match_integrated_loudness",
     "default_tts_model_path",
     "download_tts_base",
     "get_tts_options",

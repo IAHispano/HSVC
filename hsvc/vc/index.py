@@ -6,9 +6,10 @@ the ``.pth`` checkpoint itself:
 
 - 100% ``torch.load(..., weights_only=True)`` safe (tensors + primitive metadata only).
 - Zero ``faiss-cpu`` dependency required for building or querying.
-- Exact L2 top-k retrieval runs directly on GPU via FP16/FP32 matrix multiplication
-  (~1.1 ms per 10 s clip, ~15x faster than CPU FAISS IVF-Flat, zero CPU-GPU round-trip).
-- Supports standard linear blending and cosine+voiced adaptive retrieval natively.
+- Exact cosine/L2 top-k retrieval with norm preservation runs directly on GPU via FP16/FP32
+  matrix multiplication (~1.1 ms per 10 s clip, ~15x faster than CPU FAISS, zero round-trip).
+- Supports silent-frame exclusion on index build, norm-preserving retrieval, and adaptive
+  cosine + voiced-gated blending natively.
 """
 
 from __future__ import annotations
@@ -22,8 +23,17 @@ import torch
 import torch.nn.functional as F
 
 
-def _load_feature_file(path: str) -> Optional[np.ndarray]:
-    """Load 50 Hz ``[T, D]`` content features from a ``.npy`` or ``.npz`` file."""
+def _load_feature_file(
+    path: str,
+    *,
+    drop_silent_db: Optional[float] = -52.0,
+) -> Optional[np.ndarray]:
+    """Load 50 Hz ``[T, D]`` content features from a ``.npy`` or ``.npz`` file.
+
+    When loading ``.npz`` files containing ``energy_db`` and ``drop_silent_db`` is not
+    ``None``, frames with interpolated RMS energy ``<= drop_silent_db`` dBFS are dropped
+    so silence/pause vectors never pollute k-means centroids.
+    """
     low = path.lower()
     try:
         if low.endswith(".npy"):
@@ -32,13 +42,27 @@ def _load_feature_file(path: str) -> Optional[np.ndarray]:
                 return np.asarray(arr, dtype=np.float32)
         elif low.endswith(".npz"):
             with np.load(path) as d:
+                arr: Optional[np.ndarray] = None
                 if "content_q" in d.files and "content_scale" in d.files:
                     arr = d["content_q"].astype(np.float32) * d["content_scale"].astype(np.float32)[:, None]
-                    return arr
-                if "content_50hz" in d.files:
-                    return d["content_50hz"].astype(np.float32)
-                if "content" in d.files:
-                    return d["content"].astype(np.float32)
+                elif "content_50hz" in d.files:
+                    arr = d["content_50hz"].astype(np.float32)
+                elif "content" in d.files:
+                    arr = d["content"].astype(np.float32)
+                if arr is None or arr.ndim != 2 or arr.shape[0] == 0:
+                    return None
+                if drop_silent_db is not None and "energy_db" in d.files:
+                    e100 = d["energy_db"].astype(np.float32).reshape(-1)
+                    if e100.size > 0:
+                        e50 = np.interp(
+                            np.linspace(0.0, float(e100.size - 1), arr.shape[0]),
+                            np.arange(e100.size, dtype=np.float64),
+                            e100,
+                        )
+                        keep = e50 > float(drop_silent_db)
+                        if bool(keep.any()):
+                            arr = arr[keep]
+                return arr
     except Exception:
         return None
     return None
@@ -47,6 +71,8 @@ def _load_feature_file(path: str) -> Optional[np.ndarray]:
 def load_features_from_dir(
     feat_dir: str,
     max_source_frames: int = 250_000,
+    *,
+    drop_silent_db: Optional[float] = -52.0,
 ) -> np.ndarray:
     """Collect 50 Hz feature arrays from a directory of ``.npy`` or ``.npz`` files."""
     files: List[str] = []
@@ -60,7 +86,7 @@ def load_features_from_dir(
     arrays: List[np.ndarray] = []
     total_frames = 0
     for fp in files:
-        arr = _load_feature_file(fp)
+        arr = _load_feature_file(fp, drop_silent_db=drop_silent_db)
         if arr is None or arr.ndim != 2 or arr.shape[0] == 0:
             continue
         arrays.append(arr)
@@ -175,6 +201,8 @@ class EmbeddedFeatureIndex:
         self._bank_f32: Optional[torch.Tensor] = None
         self._bank_f16: Optional[torch.Tensor] = None
         self._bank_sq: Optional[torch.Tensor] = None
+        self._bank_norm_f32: Optional[torch.Tensor] = None
+        self._bank_norm_f16: Optional[torch.Tensor] = None
         self._set_bank(bank, dev)
 
     def _set_bank(self, bank: torch.Tensor, device: torch.device) -> None:
@@ -183,6 +211,9 @@ class EmbeddedFeatureIndex:
         self._bank_f32 = b32
         self._bank_f16 = b32.half() if device.type == "cuda" else None
         self._bank_sq = (b32 * b32).sum(dim=1, keepdim=True).T.contiguous()  # [1, K]
+        b_norm = F.normalize(b32, dim=-1).contiguous()
+        self._bank_norm_f32 = b_norm
+        self._bank_norm_f16 = b_norm.half() if device.type == "cuda" else None
 
     def to(self, device: Union[str, torch.device]) -> "EmbeddedFeatureIndex":
         dev = torch.device(device)
@@ -253,8 +284,9 @@ class EmbeddedFeatureIndex:
         embedder_model: str = "spin-v2",
         device: Optional[str] = None,
         seed: int = 42,
+        drop_silent_db: Optional[float] = -52.0,
     ) -> "EmbeddedFeatureIndex":
-        feats = load_features_from_dir(feat_dir)
+        feats = load_features_from_dir(feat_dir, drop_silent_db=drop_silent_db)
         return cls.from_features(
             feats,
             max_vectors=max_vectors,
@@ -378,12 +410,17 @@ class EmbeddedFeatureIndex:
         k: int = 8,
         f0_100: Optional[Union[np.ndarray, torch.Tensor]] = None,
         adaptive: bool = False,
-        cos_lo: float = 0.82,
-        cos_hi: float = 0.98,
+        cos_lo: float = 0.72,
+        cos_hi: float = 0.92,
+        protect: float = 0.35,
+        metric: str = "cosine",
+        norm_preserve: bool = True,
     ) -> torch.Tensor:
-        """Pure-PyTorch exact top-k L2 retrieval directly on ``feats.device``.
+        """Pure-PyTorch exact top-k cosine/L2 retrieval directly on ``feats.device``.
 
         Accepts ``[B, T, D]`` or ``[T, D]`` tensors and returns the same shape & dtype.
+        Defaults to cosine neighbor search with norm preservation so retrieved frames
+        match input speech energy without norm-collapse artifacts.
         """
         rate = float(index_rate)
         if rate <= 0.0 or self.ntotal <= 0:
@@ -403,24 +440,38 @@ class EmbeddedFeatureIndex:
         if q_in.device != self.device:
             self.to(q_in.device)
 
-        assert self._bank_f32 is not None and self._bank_sq is not None
+        assert self._bank_f32 is not None and self._bank_sq is not None and self._bank_norm_f32 is not None
         k_eff = min(max(1, int(k)), self.ntotal)
         bsz, t_len, dim = q_in.shape
         q_flat = q_in.reshape(bsz * t_len, dim).float()
 
-        if q_flat.is_cuda and self._bank_f16 is not None:
-            dot = torch.matmul(q_flat.half(), self._bank_f16.T).float()
+        use_cosine = str(metric).lower() != "l2"
+        if use_cosine:
+            q_unit = F.normalize(q_flat, dim=-1)
+            if q_flat.is_cuda and self._bank_norm_f16 is not None:
+                sim = torch.matmul(q_unit.half(), self._bank_norm_f16.T).float()
+            else:
+                sim = torch.matmul(q_unit, self._bank_norm_f32.T)
+            top_sim, idx = torch.topk(sim, k=k_eff, dim=1, largest=True)
+            dist = (2.0 - 2.0 * top_sim).clamp(min=1e-6)
         else:
-            dot = torch.matmul(q_flat, self._bank_f32.T)
+            if q_flat.is_cuda and self._bank_f16 is not None:
+                dot = torch.matmul(q_flat.half(), self._bank_f16.T).float()
+            else:
+                dot = torch.matmul(q_flat, self._bank_f32.T)
+            q_sq = (q_flat * q_flat).sum(dim=1, keepdim=True)
+            sq_dist = (q_sq + self._bank_sq - 2.0 * dot).clamp(min=1e-6)
+            dist, idx = torch.topk(sq_dist, k=k_eff, dim=1, largest=False)
 
-        q_sq = (q_flat * q_flat).sum(dim=1, keepdim=True)
-        sq_dist = (q_sq + self._bank_sq - 2.0 * dot).clamp(min=1e-6)
-        vals, idx = torch.topk(sq_dist, k=k_eff, dim=1, largest=False)
-        weights = 1.0 / (vals * vals).clamp(min=1e-12)
+        weights = 1.0 / (dist * dist).clamp(min=1e-12)
         weights = weights / weights.sum(dim=1, keepdim=True)
 
         neighbors = self._bank_f32[idx]  # [B*T, k, D]
         retrieved = (neighbors * weights.unsqueeze(-1)).sum(dim=1)  # [B*T, D]
+        if norm_preserve:
+            q_mag = q_flat.norm(dim=-1, keepdim=True)
+            r_mag = retrieved.norm(dim=-1, keepdim=True).clamp(min=1e-8)
+            retrieved = retrieved * (q_mag / r_mag)
 
         if adaptive:
             q_norm = F.normalize(q_flat, dim=-1)
@@ -436,7 +487,8 @@ class EmbeddedFeatureIndex:
                     v50 = F.interpolate(
                         v100[None, None, :], size=t_len, mode="linear", align_corners=False
                     )[0, 0].unsqueeze(-1)
-                    voice_mult: Union[float, torch.Tensor] = 0.10 + 0.90 * v50
+                    p_unv = float(max(0.0, min(1.0, protect)))
+                    voice_mult: Union[float, torch.Tensor] = p_unv + (1.0 - p_unv) * v50
                 else:
                     voice_mult = 1.0
             else:
@@ -458,8 +510,11 @@ class EmbeddedFeatureIndex:
         k: int = 8,
         f0_100: Optional[np.ndarray] = None,
         adaptive: bool = False,
-        cos_lo: float = 0.82,
-        cos_hi: float = 0.98,
+        cos_lo: float = 0.72,
+        cos_hi: float = 0.92,
+        protect: float = 0.35,
+        metric: str = "cosine",
+        norm_preserve: bool = True,
     ) -> np.ndarray:
         """NumPy convenience wrapper matching ``HSVCPipeline._apply_index_retrieval``."""
         if float(index_rate) <= 0.0 or self.ntotal <= 0:
@@ -473,6 +528,9 @@ class EmbeddedFeatureIndex:
             adaptive=adaptive,
             cos_lo=cos_lo,
             cos_hi=cos_hi,
+            protect=protect,
+            metric=metric,
+            norm_preserve=norm_preserve,
         )
         return out.detach().cpu().numpy().astype(np.float32)
 

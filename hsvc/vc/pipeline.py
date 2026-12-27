@@ -19,6 +19,7 @@ from hsvc.audio import (
     compute_broadband_noise_prob,
     compute_energy_100hz_torch,
     estimate_auto_pitch_shift,
+    match_integrated_loudness,
 )
 from hsvc.hub import download_hspe, download_rmvpe, load_embedder, resolve_model_path
 from hsvc.vc.adapt import adapt_reference_timbre
@@ -346,19 +347,21 @@ class HSVCPipeline:
         *,
         f0_100: Optional[np.ndarray] = None,
         adaptive: bool = False,
-        cos_lo: float = 0.82,
-        cos_hi: float = 0.98,
+        cos_lo: float = 0.72,
+        cos_hi: float = 0.92,
+        protect: float = 0.35,
+        norm_preserve: bool = True,
     ) -> np.ndarray:
-        """Blend 50 Hz content frames with top-k inverse-distance weighted neighbors.
+        """Blend 50/100 Hz content frames with top-k inverse-distance weighted neighbors.
 
         Uses an explicitly loaded external FAISS ``.index`` when present, otherwise falls back
         automatically to the pure-tensor ``EmbeddedFeatureIndex`` stored inside the ``.pth``
-        checkpoint (zero FAISS dependency, GPU-native).
+        checkpoint (zero FAISS dependency, GPU-native cosine + norm-preserving retrieval).
 
         When ``adaptive=True``, gates the blend ratio per frame by squared cosine similarity
         between the query and retrieved neighbor (plus voiced-frame protection when ``f0_100``
-        is supplied) so in-language vowels retrieve strongly while out-of-language phonemes and
-        unvoiced consonants stay clean.
+        is supplied) and preserves input feature norm so in-language vowels retrieve strongly
+        while out-of-language phonemes and unvoiced consonants stay clean.
         """
         if index_rate <= 0.0:
             return c50
@@ -372,6 +375,8 @@ class HSVCPipeline:
                     adaptive=adaptive,
                     cos_lo=cos_lo,
                     cos_hi=cos_hi,
+                    protect=protect,
+                    norm_preserve=norm_preserve,
                 )
             return c50
         k = min(k, self.faiss_index.ntotal)
@@ -389,14 +394,19 @@ class HSVCPipeline:
         retrieved = np.sum(self.faiss_feats[np.where(valid, ix, 0)] * weight[:, :, None], axis=1)
 
         if adaptive:
-            q_norm = npy / np.maximum(np.linalg.norm(npy, axis=1, keepdims=True), 1e-8)
-            r_norm = retrieved / np.maximum(np.linalg.norm(retrieved, axis=1, keepdims=True), 1e-8)
+            q_mag = np.linalg.norm(npy, axis=1, keepdims=True)
+            r_mag = np.linalg.norm(retrieved, axis=1, keepdims=True)
+            q_norm = npy / np.maximum(q_mag, 1e-8)
+            r_norm = retrieved / np.maximum(r_mag, 1e-8)
             cos_sim = np.sum(q_norm * r_norm, axis=1, keepdims=True)
+            if norm_preserve:
+                retrieved = retrieved * (q_mag / np.maximum(r_mag, 1e-8))
             gate = np.clip((cos_sim - float(cos_lo)) / max(float(cos_hi - cos_lo), 1e-5), 0.0, 1.0) ** 2
             if f0_100 is not None and len(f0_100) > 0:
                 v100 = (np.asarray(f0_100, dtype=np.float32) > 1.0).astype(np.float32)
                 v50 = np.interp(np.linspace(0, len(v100) - 1, len(npy)), np.arange(len(v100)), v100)[:, None]
-                voice_mult = 0.10 + 0.90 * v50
+                p_unv = float(max(0.0, min(1.0, protect)))
+                voice_mult = p_unv + (1.0 - p_unv) * v50
             else:
                 voice_mult = 1.0
             eff_rate = (float(index_rate) * gate * voice_mult).astype(np.float32)
@@ -414,9 +424,14 @@ class HSVCPipeline:
         orig_sr: int,
         index_rate: float = 0.0,
         *,
-        adaptive_index: bool = False,
+        adaptive_index: bool = True,
+        tta2x: bool = False,
     ):
-        """Extract aligned 100 Hz SpIn v2 / HuBERT, RMVPE F0/VUV confidence, and fullband/HF energy curves."""
+        """Extract aligned 100 Hz SpIn v2 / HuBERT, RMVPE F0/VUV confidence, and fullband/HF energy curves.
+
+        When ``tta2x=True`` (offline mode), runs a second half-stride (160-sample / 10 ms) shifted
+        embedder pass and interleaves the two 50 Hz streams into native 100 Hz content features.
+        """
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
         wav_sr = (
@@ -449,13 +464,43 @@ class HSVCPipeline:
         vuv_conf = _fit(vuv_conf)
 
         c50_raw = self.contentvec(audio_t)["last_hidden_state"][0].float().cpu().numpy()
-        c50 = c50_raw
+        if tta2x:
+            c50_shift = self.contentvec(F.pad(audio_t, (160, 160)))["last_hidden_state"][0].float().cpu().numpy()
+            t_raw = len(c50_raw)
+            t_sh = len(c50_shift)
+            if t_raw > 0 and t_sh > 0:
+                # Interleave half-stride (10 ms) shifted frames [shift[0], raw[0], shift[1], raw[1], ...]
+                # into native 100 Hz resolution aligned with RMVPE center=True frames.
+                t_pair = min(t_raw, t_sh)
+                has_tail = t_sh > t_pair
+                inter = np.empty((2 * t_pair + (1 if has_tail else 0), c50_raw.shape[1]), dtype=np.float32)
+                inter[0 : 2 * t_pair : 2] = c50_shift[:t_pair]
+                inter[1 : 2 * t_pair : 2] = c50_raw[:t_pair]
+                if has_tail:
+                    inter[-1] = c50_shift[t_pair]
+                c_raw = inter
+            else:
+                c_raw = c50_raw
+        else:
+            c_raw = c50_raw
+
+        c_use = c_raw
         if index_rate > 0.0 and self.has_index:
-            c50 = self._apply_index_retrieval(
-                c50_raw, index_rate=index_rate, f0_100=f0, adaptive=adaptive_index
+            c_use = self._apply_index_retrieval(
+                c_raw, index_rate=index_rate, f0_100=f0, adaptive=adaptive_index
             )
-        c50_t = torch.from_numpy(c50).T.unsqueeze(0)
-        content = F.interpolate(c50_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
+
+        def _align_content(arr: np.ndarray) -> np.ndarray:
+            if len(arr) == n_frames:
+                return arr
+            if tta2x and abs(len(arr) - n_frames) <= 2:
+                if len(arr) > n_frames:
+                    return arr[:n_frames]
+                return np.pad(arr, ((0, n_frames - len(arr)), (0, 0)), mode="edge")
+            arr_t = torch.from_numpy(arr).T.unsqueeze(0)
+            return F.interpolate(arr_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
+
+        content = _align_content(c_use)
 
         wav_sr_t = torch.from_numpy(wav_sr).to(self.device).unsqueeze(0)
         e_t, hf_t = compute_energy_100hz_torch(wav_sr_t, self.sr, n_frames)
@@ -465,8 +510,7 @@ class HSVCPipeline:
 
         # Protect low-energy unvoiced frames (room noise / pauses) from retrieval consonant hallucinations
         if index_rate > 0.0 and self.has_index:
-            c50_raw_t = torch.from_numpy(c50_raw).T.unsqueeze(0)
-            content_raw = F.interpolate(c50_raw_t, size=n_frames, mode="linear", align_corners=False)[0].T.numpy()
+            content_raw = _align_content(c_raw)
             unv_keep = torch.sigmoid((e_t - (voice_floor_db + 6.0)) / 3.0)
             keep_mask = torch.where(f0_t > 1.0, torch.ones_like(unv_keep), unv_keep)[0].cpu().numpy()[:, None]
             content = (content * keep_mask + content_raw * (1.0 - keep_mask)).astype(np.float32)
@@ -496,10 +540,13 @@ class HSVCPipeline:
         noise_gate_db: float = -100.0,
         *,
         reduce_artifacts: Optional[bool] = None,
-        adaptive_index: bool = False,
+        adaptive_index: bool = True,
         auto_pitch: float = 0.0,
         broadband_noise_guard: bool = True,
         stateful_streaming: bool = True,
+        tta2x: bool = False,
+        match_loudness: bool = False,
+        min_loudness_lufs: float = -18.0,
     ) -> np.ndarray:
         """Convert an in-memory waveform to the target speaker at ``self.sr``."""
         work_audio = audio
@@ -528,7 +575,11 @@ class HSVCPipeline:
         sid = 0 if ref_timbre is not None else self.resolve_speaker(speaker_id)
 
         content, f0, vuv_conf, energy_db, hf_energy_db = self.extract_features(
-            work_audio, orig_sr, index_rate=index_rate, adaptive_index=adaptive_index
+            work_audio,
+            orig_sr,
+            index_rate=index_rate,
+            adaptive_index=adaptive_index,
+            tta2x=(bool(tta2x) and not streaming),
         )
 
         eff_pitch = float(pitch_shift)
@@ -604,6 +655,16 @@ class HSVCPipeline:
             out = cleanup_audio(
                 out, self.sr, cleanup_mode, cleanup_strength, cache_dir=self.cache_dir
             )
+        if match_loudness:
+            ref_mono = work_audio.mean(axis=1) if work_audio.ndim > 1 else work_audio
+            ref_sr_wav = (
+                soxr.resample(ref_mono.astype(np.float32), orig_sr, self.sr, quality="HQ")
+                if orig_sr != self.sr
+                else ref_mono.astype(np.float32)
+            )
+            out = match_integrated_loudness(
+                out, ref_sr_wav, self.sr, min_loudness_lufs=float(min_loudness_lufs)
+            )
         return np.clip(out, -1.0, 1.0)
 
     def convert_file(
@@ -624,10 +685,13 @@ class HSVCPipeline:
         subtype: str = "PCM_16",
         *,
         reduce_artifacts: Optional[bool] = None,
-        adaptive_index: bool = False,
+        adaptive_index: bool = True,
         auto_pitch: float = 0.0,
         broadband_noise_guard: bool = True,
         stateful_streaming: bool = True,
+        tta2x: bool = False,
+        match_loudness: bool = False,
+        min_loudness_lufs: float = -18.0,
     ) -> str:
         """Convert an audio file on disk and write the converted waveform to ``output_path``."""
         wav, sr = sf.read(input_path, dtype="float32")
@@ -650,6 +714,9 @@ class HSVCPipeline:
             auto_pitch=auto_pitch,
             broadband_noise_guard=broadband_noise_guard,
             stateful_streaming=stateful_streaming,
+            tta2x=tta2x,
+            match_loudness=match_loudness,
+            min_loudness_lufs=min_loudness_lufs,
         )
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
         sf.write(output_path, out, self.sr, subtype=subtype)

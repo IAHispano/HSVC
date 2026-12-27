@@ -975,6 +975,10 @@ def train_hsvc(
                 net_g._ft_f0_jitter_semitones = float(tcfg.get("finetune_prosody_f0_jitter_semitones", 12.0))
                 net_g._ft_src_mag_drop_prob = float(tcfg.get("finetune_src_mag_drop_prob", 0.0))
                 net_g._ft_hf_drop_prob = float(tcfg.get("finetune_hf_drop_prob", 0.0))
+                net_g._ft_content_noise_std = float(tcfg.get("finetune_content_noise_std", 0.0))
+                net_g._ft_content_dropout = float(tcfg.get("finetune_content_dropout", 0.0))
+                net_g._ft_bottleneck_noise_std = float(tcfg.get("finetune_bottleneck_noise_std", 0.0))
+                net_g._ft_bottleneck_dropout = float(tcfg.get("finetune_bottleneck_dropout", 0.0))
                 if (
                     net_g._ft_f0_jitter_prob > 0.0
                     or net_g._ft_src_mag_drop_prob > 0.0
@@ -984,6 +988,18 @@ def train_hsvc(
                         f"[HSVC] Domain-invariant FT aug enabled (prosody F0 jitter p={net_g._ft_f0_jitter_prob:.2f} "
                         f"±{net_g._ft_f0_jitter_semitones:.1f} st, src_mag drop p={net_g._ft_src_mag_drop_prob:.2f}, "
                         f"hf_db drop p={net_g._ft_hf_drop_prob:.2f}).",
+                        flush=True,
+                    )
+                if (
+                    net_g._ft_content_noise_std > 0.0
+                    or net_g._ft_content_dropout > 0.0
+                    or net_g._ft_bottleneck_noise_std > 0.0
+                    or net_g._ft_bottleneck_dropout > 0.0
+                ):
+                    print(
+                        f"[HSVC] Bottleneck De-Leak FT reg enabled ("
+                        f"c_noise={net_g._ft_content_noise_std:.2f}, c_drop={net_g._ft_content_dropout:.2f}, "
+                        f"z_noise={net_g._ft_bottleneck_noise_std:.2f}, z_drop={net_g._ft_bottleneck_dropout:.2f}).",
                         flush=True,
                     )
             optim_g = torch.optim.AdamW(
@@ -1114,7 +1130,7 @@ def train_hsvc(
                 for item in getattr(ds, "items", []):
                     fp = item[1] if isinstance(item, tuple) and len(item) >= 2 else None
                     if isinstance(fp, str) and os.path.isfile(fp):
-                        arr = _load_feature_file(fp)
+                        arr = _load_feature_file(fp, drop_silent_db=-52.0)
                         if arr is not None and arr.ndim == 2 and arr.shape[0] > 0:
                             feat_arrays.append(arr)
                 if feat_arrays:

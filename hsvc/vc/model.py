@@ -363,13 +363,26 @@ class HSVCGenerator(nn.Module):
         return shifted_wave[..., offset:]
 
     def encode_content(self, content_100hz: torch.Tensor) -> torch.Tensor:
-        """Project 768-d ContentVec frames into the speaker-invariant 256-d content bottleneck."""
+        """Project 768-d ContentVec/SpIn frames into the speaker-invariant 256-d content bottleneck."""
         c_in = self.content_norm(content_100hz)
         if self.training:
             B = c_in.shape[0]
             ch_scale = 1.0 + 0.04 * torch.randn(B, 1, c_in.shape[-1], device=c_in.device, dtype=c_in.dtype)
-            c_in = F.dropout(c_in * ch_scale, p=0.04, training=True)
-        return self.content_down(c_in)
+            c_in = c_in * ch_scale
+            ft_c_noise = float(getattr(self, "_ft_content_noise_std", 0.0))
+            if ft_c_noise > 0.0:
+                c_in = c_in + ft_c_noise * torch.randn_like(c_in)
+            c_drop = max(0.04, float(getattr(self, "_ft_content_dropout", 0.0)))
+            c_in = F.dropout(c_in, p=c_drop, training=True)
+        z = self.content_down(c_in)
+        if self.training:
+            ft_z_noise = float(getattr(self, "_ft_bottleneck_noise_std", 0.0))
+            if ft_z_noise > 0.0:
+                z = z + ft_z_noise * torch.randn_like(z)
+            ft_z_drop = float(getattr(self, "_ft_bottleneck_dropout", 0.0))
+            if ft_z_drop > 0.0:
+                z = F.dropout(z, p=ft_z_drop, training=True)
+        return z
 
     def decode_from_content(
         self,

@@ -937,3 +937,53 @@ def estimate_auto_pitch_shift(
     delta = 12.0 * math.log2(float(target_median_f0_hz) / src_med) * float(strength)
     limit = abs(float(max_semitones))
     return float(max(-limit, min(limit, delta)))
+
+
+def match_integrated_loudness(
+    audio: np.ndarray,
+    reference: np.ndarray,
+    sample_rate: int,
+    *,
+    min_loudness_lufs: float = -18.0,
+    max_gain_db: float = 12.0,
+    peak_ceiling: float = 0.99,
+) -> np.ndarray:
+    """Match ITU-R BS.1770-4 integrated loudness (LUFS) of ``audio`` to ``reference``.
+
+    Enforces a floor of ``min_loudness_lufs`` so quiet targets remain audible, clamps gain
+    adjustments to ``[-max_gain_db, +max_gain_db]``, guards peaks at ``peak_ceiling``, and
+    leaves silent or very short (<400 ms) signals untouched.
+    """
+    out = np.asarray(audio, dtype=np.float32)
+    ref = np.asarray(reference, dtype=np.float32)
+    min_samples = max(1, int(round(0.4 * int(sample_rate))))
+    if out.ndim == 0 or ref.ndim == 0:
+        return out
+    out_mono = out.mean(axis=1) if out.ndim > 1 else out
+    ref_mono = ref.mean(axis=1) if ref.ndim > 1 else ref
+    if len(out_mono) < min_samples or len(ref_mono) < min_samples:
+        return out
+
+    try:
+        import torchaudio.functional as TAF
+
+        in_lufs = float(TAF.loudness(torch.from_numpy(ref_mono).unsqueeze(0), int(sample_rate)).item())
+        out_lufs = float(TAF.loudness(torch.from_numpy(out_mono).unsqueeze(0), int(sample_rate)).item())
+    except Exception:
+        return out
+
+    if not (math.isfinite(in_lufs) and math.isfinite(out_lufs)):
+        return out
+    # Never amplify digital silence or near-silent noise floors.
+    if in_lufs <= -60.0 or out_lufs <= -60.0:
+        return out
+
+    target_lufs = max(in_lufs, float(min_loudness_lufs))
+    limit = abs(float(max_gain_db))
+    gain_db = float(max(-limit, min(limit, target_lufs - out_lufs)))
+    scaled = out * float(10.0 ** (gain_db / 20.0))
+    peak = float(np.max(np.abs(scaled)))
+    ceil = float(peak_ceiling)
+    if peak > ceil > 0.0:
+        scaled = scaled * (ceil / peak)
+    return scaled.astype(np.float32, copy=False)

@@ -52,6 +52,9 @@ def _cmd_infer(args: argparse.Namespace) -> None:
         cleanup_strength=args.cleanup_strength,
         cleanup_stage=args.cleanup_stage,
         noise_gate_db=args.noise_gate_db,
+        tta2x=args.tta2x,
+        match_loudness=args.match_loudness,
+        min_loudness_lufs=args.min_loudness_lufs,
     )
 
     if os.path.isdir(args.input):
@@ -294,7 +297,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_inf.add_argument("--reduce-artifacts", action=argparse.BooleanOptionalAction, default=True, help="Control buzz, rumble, and high-frequency synthesis transients (default: enabled).")
     p_inf.add_argument("--index", default="", help="Optional external FAISS .index path (overrides embedded checkpoint index).")
     p_inf.add_argument("--index-rate", type=float, default=0.0, help="Feature retrieval blend ratio [0..1] (uses external .index or built-in embedded checkpoint index).")
-    p_inf.add_argument("--adaptive-index", action="store_true", help="Use cosine + voiced gated FAISS retrieval to protect cross-lingual intelligibility.")
+    p_inf.add_argument("--adaptive-index", action=argparse.BooleanOptionalAction, default=True, help="Use cosine + norm-preserving + voiced-gated retrieval to protect cross-lingual intelligibility (default: enabled).")
+    p_inf.add_argument("--tta2x", action="store_true", help="Run 2x half-stride (10 ms) embedder TTA in offline mode for sharper articulation and lower WER.")
+    p_inf.add_argument("--match-loudness", action="store_true", help="Match output integrated LUFS loudness to input audio (with min-loudness floor and peak guard).")
+    p_inf.add_argument("--min-loudness-lufs", type=float, default=-18.0, help="Minimum target loudness floor in LUFS when --match-loudness is enabled (default: -18.0).")
     p_inf.add_argument("--auto-pitch", type=float, default=0.0, help="Speech register auto-pitch matching strength [0..1] when ref-audio is supplied (0 disables; keep 0 for singing).")
     p_inf.add_argument("--broadband-noise-guard", action=argparse.BooleanOptionalAction, default=True, help="Suppress narrowband formant resonances on broadband pink/room noise (default: enabled).")
     p_inf.add_argument("--ref-audio", default="", help="Optional one-shot reference audio clip.")
