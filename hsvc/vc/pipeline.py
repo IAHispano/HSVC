@@ -50,7 +50,7 @@ class HSVCPipeline:
         target_sr: Optional[int] = None,
         ref_encoder_path: Optional[str] = None,
         cache_dir: Optional[str] = None,
-        f0_method: str = "rmvpe",
+        f0_method: str = "hspe",
         hspe_path: Optional[str] = None,
     ):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
@@ -70,7 +70,7 @@ class HSVCPipeline:
             else None
         )
         self._cached_ref_f0_hz: Optional[float] = None
-        self.f0_method = (f0_method or "rmvpe").strip().lower().replace("-", "_")
+        self.f0_method = (f0_method or "hspe").strip().lower().replace("-", "_")
         self.rmvpe: Optional[RMVPE0Predictor] = None
         self.hspe: Optional[HSPEPredictor] = None
 
@@ -133,7 +133,7 @@ class HSVCPipeline:
         target_sr: Optional[int] = None,
         embedder_name: str = "auto",
         cache_dir: Optional[str] = None,
-        f0_method: str = "rmvpe",
+        f0_method: str = "hspe",
         hspe_path: Optional[str] = None,
     ) -> "HSVCPipeline":
         """Create an ``HSVCPipeline`` backed by an official pretrained HSVC checkpoint."""

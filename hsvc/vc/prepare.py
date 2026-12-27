@@ -800,7 +800,7 @@ def extract_batch_features(
     rmvpe: Optional[RMVPE0Predictor],
     device: str,
     use_amp: bool = False,
-    f0_method: str = "rmvpe",
+    f0_method: str = "hspe",
     swift_predictor: Optional[SwiftF0Predictor] = None,
     hspe_predictor: Optional[HSPEPredictor] = None,
 ) -> List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
@@ -809,7 +809,7 @@ def extract_batch_features(
     """
     bsz = len(batch_wavs_16k)
     assert bsz == len(batch_n_frames) and bsz >= 1
-    method = (f0_method or "rmvpe").strip().lower().replace("-", "_")
+    method = (f0_method or "hspe").strip().lower().replace("-", "_")
     need_rmvpe = method in ("rmvpe", "rmvpe_high", "hybrid")
     need_swift = method in ("swiftf0", "hybrid")
     need_hspe = method in ("hspe", "hspe_fast")
@@ -1004,7 +1004,7 @@ def prepare_dataset_hsvc(
     overlap_len: float = 0.3,
     embedder: str = "spin-v2",
     embedder_label: Optional[str] = None,
-    f0_method: str = "rmvpe",
+    f0_method: str = "hspe",
     rmvpe_path: Optional[str] = None,
     swift_path: Optional[str] = None,
     hspe_path: Optional[str] = None,
@@ -1046,7 +1046,7 @@ def prepare_dataset_hsvc(
         raise ValueError(f"HSVC sample_rate must be in [16000, 48000] Hz (got {sr}).")
     hop = int(round(sr / 100.0))
 
-    method = (f0_method or "rmvpe").strip().lower().replace("-", "_")
+    method = (f0_method or "hspe").strip().lower().replace("-", "_")
     if method not in F0_METHODS:
         raise ValueError(f"Unknown f0_method '{f0_method}'. Choose from: {F0_METHODS}")
 
@@ -1489,7 +1489,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--overlap-len", type=float, default=0.3, help="Overlap length in seconds for Simple mode.")
     parser.add_argument("--embedder", type=str, default="spin-v2", help="Embedder name or local directory.")
     parser.add_argument("--embedder-label", type=str, default=None, help="Canonical embedder name saved in metadata.")
-    parser.add_argument("--f0-method", type=str, default="rmvpe", choices=F0_METHODS, help="Pitch/voicing frontend.")
+    parser.add_argument("--f0-method", type=str, default="hspe", choices=F0_METHODS, help="Pitch/voicing frontend.")
     parser.add_argument("--rmvpe-path", type=str, default=None, help="Optional local rmvpe.pt path.")
     parser.add_argument("--swift-path", type=str, default=None, help="Optional local swift.onnx path.")
     parser.add_argument("--hspe-path", type=str, default=None, help="Optional local hspe_offline.onnx or hspe_fast.onnx path.")

@@ -387,6 +387,7 @@ class TestHSVCPrepareDSP(unittest.TestCase):
                         "--dataset-dir", ds_dir,
                         "--exp-dir", exp_dir,
                         "--sample-rate", "auto",
+                        "--f0-method", "rmvpe",
                         "--device", "cpu",
                         "--workers", "1",
                         "--cut-mode", "Skip",
