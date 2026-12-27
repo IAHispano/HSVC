@@ -26,7 +26,8 @@ import torch
 from scipy import signal
 
 from hsvc.audio import compute_energy_100hz_torch, detect_dataset_sample_rate
-from hsvc.hub import download_rmvpe, download_swiftf0, load_embedder
+from hsvc.hub import download_hspe, download_rmvpe, download_swiftf0, load_embedder
+from hsvc.vc.predictors.hspe import HSPEPredictor
 from hsvc.vc.predictors.rmvpe import RMVPE0Predictor
 from hsvc.vc.predictors.swiftf0 import SwiftF0Predictor
 from hsvc.vc.prepare_pretrain import (
@@ -37,7 +38,7 @@ from hsvc.vc.prepare_pretrain import (
 )
 
 AUDIO_EXTS = (".wav", ".flac", ".ogg", ".mp3", ".m4a", ".opus", ".aac")
-F0_METHODS = ("rmvpe", "rmvpe_high", "swiftf0", "hybrid")
+F0_METHODS = ("rmvpe", "rmvpe_high", "swiftf0", "hybrid", "hspe", "hspe_fast")
 
 
 def _format_duration(seconds: float) -> str:
@@ -801,15 +802,17 @@ def extract_batch_features(
     use_amp: bool = False,
     f0_method: str = "rmvpe",
     swift_predictor: Optional[SwiftF0Predictor] = None,
+    hspe_predictor: Optional[HSPEPredictor] = None,
 ) -> List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]:
     """Run length-bucketed batched ContentVec + pitch/VUV extraction, returning
     ``[(content_q, content_scale, f0_100hz, vuv_conf), ...]``.
     """
     bsz = len(batch_wavs_16k)
     assert bsz == len(batch_n_frames) and bsz >= 1
-    method = (f0_method or "rmvpe").strip().lower()
+    method = (f0_method or "rmvpe").strip().lower().replace("-", "_")
     need_rmvpe = method in ("rmvpe", "rmvpe_high", "hybrid")
     need_swift = method in ("swiftf0", "hybrid")
+    need_hspe = method in ("hspe", "hspe_fast")
 
     if bsz == 1:
         wav_16k = batch_wavs_16k[0]
@@ -842,6 +845,10 @@ def extract_batch_features(
                 wav_16k, f0_r, vuv_r, rmvpe, n_frames, device=device, use_amp=use_amp
             )
             return [(cq, cscale, f0_hi, vuv_hi)]
+        if need_hspe:
+            assert hspe_predictor is not None
+            f0_h, vuv_h = hspe_predictor.infer_100hz(wav_16k, n_frames)
+            return [(cq, cscale, f0_h, vuv_h.astype(np.float16))]
         assert swift_predictor is not None
         if method == "swiftf0":
             f0_s, vuv_s = swift_predictor.infer_100hz(wav_16k, n_frames)
@@ -909,6 +916,10 @@ def extract_batch_features(
             assert swift_predictor is not None
             f0_s, vuv_s = swift_predictor.infer_100hz(batch_wavs_16k[i], n_frames)
             results.append((cq, cscale, f0_s, vuv_s.astype(np.float16)))
+        elif need_hspe:
+            assert hspe_predictor is not None
+            f0_h, vuv_h = hspe_predictor.infer_100hz(batch_wavs_16k[i], n_frames)
+            results.append((cq, cscale, f0_h, vuv_h.astype(np.float16)))
         else:
             assert swift_predictor is not None
             f0_s, vuv_s = swift_predictor.infer_100hz(batch_wavs_16k[i], n_frames, threshold=0.05)
@@ -996,6 +1007,7 @@ def prepare_dataset_hsvc(
     f0_method: str = "rmvpe",
     rmvpe_path: Optional[str] = None,
     swift_path: Optional[str] = None,
+    hspe_path: Optional[str] = None,
     filter_bad_slices: bool = False,
     device: Optional[str] = None,
     gpu: str = "",
@@ -1034,7 +1046,7 @@ def prepare_dataset_hsvc(
         raise ValueError(f"HSVC sample_rate must be in [16000, 48000] Hz (got {sr}).")
     hop = int(round(sr / 100.0))
 
-    method = (f0_method or "rmvpe").strip().lower()
+    method = (f0_method or "rmvpe").strip().lower().replace("-", "_")
     if method not in F0_METHODS:
         raise ValueError(f"Unknown f0_method '{f0_method}'. Choose from: {F0_METHODS}")
 
@@ -1098,6 +1110,7 @@ def prepare_dataset_hsvc(
         "cv": None,
         "rmvpe": None,
         "swift": None,
+        "hspe": None,
         "eff_bs": max(1, int(batch_size)) if resolved_dev.startswith("cuda") else 1,
         "use_amp": resolved_dev.startswith("cuda") and getattr(torch.version, "hip", None) is None,
     }
@@ -1136,10 +1149,21 @@ def prepare_dataset_hsvc(
             )
             swift_obj = SwiftF0Predictor(resolved_swift, device=dev, threads=max(1, min(4, workers)))
 
+        hspe_obj: Optional[HSPEPredictor] = None
+        if method in ("hspe", "hspe_fast"):
+            variant = "fast" if method == "hspe_fast" else "offline"
+            resolved_hspe = (
+                hspe_path
+                if (hspe_path and os.path.isfile(hspe_path))
+                else download_hspe(variant=variant, cache_dir=cache_dir)
+            )
+            hspe_obj = HSPEPredictor(resolved_hspe, device=dev, threads=max(1, min(4, workers)))
+
         models_state["dev"] = dev
         models_state["cv"] = cv_model
         models_state["rmvpe"] = rmvpe_obj
         models_state["swift"] = swift_obj
+        models_state["hspe"] = hspe_obj
         models_state["eff_bs"] = max(1, int(batch_size)) if dev.startswith("cuda") else 1
         models_state["use_amp"] = dev.startswith("cuda") and getattr(torch.version, "hip", None) is None
         models_state["loaded"] = True
@@ -1288,6 +1312,7 @@ def prepare_dataset_hsvc(
                     use_amp=models_state["use_amp"],
                     f0_method=method,
                     swift_predictor=models_state["swift"],
+                    hspe_predictor=models_state["hspe"],
                 )
             except RuntimeError as exc:
                 if "out of memory" in str(exc).lower() and len(bucket) > 1:
@@ -1305,6 +1330,7 @@ def prepare_dataset_hsvc(
                                 use_amp=models_state["use_amp"],
                                 f0_method=method,
                                 swift_predictor=models_state["swift"],
+                                hspe_predictor=models_state["hspe"],
                             )
                         )
                 else:
@@ -1466,6 +1492,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     parser.add_argument("--f0-method", type=str, default="rmvpe", choices=F0_METHODS, help="Pitch/voicing frontend.")
     parser.add_argument("--rmvpe-path", type=str, default=None, help="Optional local rmvpe.pt path.")
     parser.add_argument("--swift-path", type=str, default=None, help="Optional local swift.onnx path.")
+    parser.add_argument("--hspe-path", type=str, default=None, help="Optional local hspe_offline.onnx or hspe_fast.onnx path.")
     parser.add_argument("--filter-bad-slices", action="store_true", help="Quarantine heavily clipped or pure-noise slices.")
     parser.add_argument("--device", type=str, default=None, help="PyTorch device (cuda, cpu, mps).")
     parser.add_argument("--gpu", type=str, default="", help="GPU index string (e.g. '0' or '-').")
@@ -1503,6 +1530,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         f0_method=args.f0_method,
         rmvpe_path=args.rmvpe_path,
         swift_path=args.swift_path,
+        hspe_path=args.hspe_path,
         filter_bad_slices=args.filter_bad_slices,
         device=args.device,
         gpu=args.gpu,
