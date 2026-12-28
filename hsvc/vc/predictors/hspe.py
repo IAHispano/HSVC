@@ -63,15 +63,22 @@ class HSPEPredictor:
         meta = self.session.get_modelmeta().custom_metadata_map or {}
         self.causal = meta.get("causal", "").strip().lower() in ("1", "true")
 
-    def _run_window(self, audio: np.ndarray, fmin: float, fmax: float) -> Tuple[np.ndarray, np.ndarray]:
-        pitch, conf = self.session.run(
-            ["pitch", "confidence"],
-            {
-                "audio": audio[None, :].astype(np.float32, copy=False),
-                "fmin": np.asarray(fmin, dtype=np.float32),
-                "fmax": np.asarray(fmax, dtype=np.float32),
-            },
+        self._stateful = self.causal and any(
+            x.name == "history" for x in self.session.get_overridable_initializers()
         )
+
+    def _run_window(self, audio, fmin, fmax, history, save_state):
+        inputs = {
+            "audio": audio[None, :].astype(np.float32, copy=False),
+            "fmin": np.asarray(fmin, dtype=np.float32),
+            "fmax": np.asarray(fmax, dtype=np.float32),
+        }
+        if history is not None:
+            inputs["history"] = history
+        names = ["pitch", "confidence"]
+        if self._stateful and save_state:
+            names.append("states")
+        pitch, conf, *states = self.session.run(names, inputs)
         pitch = np.asarray(pitch[0], dtype=np.float32)
         conf = np.asarray(conf[0], dtype=np.float32)
         n = len(conf)
@@ -82,7 +89,7 @@ class HSPEPredictor:
             else:
                 peaks = np.full(n, float(np.abs(audio).max()) if len(audio) else 0.0, dtype=np.float32)
             conf[peaks < SILENCE_PEAK] = 0.0
-        return pitch, conf
+        return pitch, conf, states[0] if states else None
 
     def infer_100hz(
         self,
@@ -122,11 +129,15 @@ class HSPEPredictor:
         right_pad = FAST_RIGHT_FRAMES if self.causal else OFFLINE_RIGHT_FRAMES
         p_parts = []
         c_parts = []
+        history = None
         for start in range(0, n, OFFLINE_WINDOW_FRAMES):
             end = min(start + OFFLINE_WINDOW_FRAMES, n)
             left = max(0, start - left_pad)
             window = wav[left * HOP : (end + right_pad) * HOP] if end < n else wav[left * HOP :]
-            pw, cw = self._run_window(window, fmin, fmax)
+            pw, cw, states = self._run_window(window, fmin, fmax, history, end < n)
+            if states is not None:
+                # Carry only committed frames across overlapping windows.
+                history = states[:, max(0, end - left_pad) - left : end - left].copy()
             p_parts.append(pw[start - left : end - left])
             c_parts.append(cw[start - left : end - left])
 
