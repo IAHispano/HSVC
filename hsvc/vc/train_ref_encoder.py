@@ -327,13 +327,15 @@ def train_ref_encoder(args: argparse.Namespace) -> Path:
     optim = torch.optim.AdamW(ref_enc.parameters(), lr=args.lr, betas=(0.9, 0.98), weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(optim, T_max=total_steps, eta_min=args.lr_min)
 
-    use_amp = device.type == "cuda" and args.precision in ("bf16", "fp16")
-    amp_dtype = (
-        torch.bfloat16
-        if (use_amp and args.precision == "bf16" and torch.cuda.is_bf16_supported())
-        else (torch.float16 if use_amp else torch.float32)
-    )
-    scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
+    from hsvc.runtime import configure_training_runtime
+
+    rt = configure_training_runtime(device, precision=args.precision)
+    print(f"[HSVC-RefEnc] Runtime: {rt.summary_line()}", flush=True)
+    for note in rt.notes:
+        print(f"[HSVC-RefEnc] Note: {note}", flush=True)
+    use_amp = rt.use_amp
+    amp_dtype = rt.amp_dtype
+    scaler = torch.amp.GradScaler("cuda", enabled=rt.use_scaler)
 
     metadata = {
         "hsvc_sha256": hsvc_sha256,
@@ -533,7 +535,7 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--lr-min", type=float, default=1e-5)
     p.add_argument("--ema-decay", type=float, default=0.995)
-    p.add_argument("--precision", type=str, choices=["bf16", "fp16", "fp32"], default="bf16")
+    p.add_argument("--precision", type=str, choices=["auto", "bf16", "fp16", "fp32"], default="auto")
     p.add_argument("--num-workers", type=int, default=4)
     p.add_argument("--log-every", type=int, default=100)
     p.add_argument("--save-every", type=int, default=5000)

@@ -523,13 +523,23 @@ def train_hsvc(
     embed_index: bool = True,
     embed_index_k: int = 4096,
     embed_index_quant: str = "int8",
+    precision: str = "auto",
+    cudnn_benchmark: Optional[bool] = None,
+    allow_rocm_amp: bool = False,
 ) -> str:
     """Fine-tune or pretrain an HSVC voice conversion model and export ``<model_name>.pth``."""
+    from hsvc.runtime import configure_training_runtime
+
     resolved_dev = _resolve_device(device)
-    if resolved_dev.startswith("cuda"):
-        torch.backends.cuda.matmul.allow_tf32 = True
-        torch.backends.cudnn.allow_tf32 = True
-        torch.backends.cudnn.benchmark = True
+    rt = configure_training_runtime(
+        resolved_dev,
+        precision=precision,
+        cudnn_benchmark=cudnn_benchmark,
+        allow_rocm_amp=allow_rocm_amp,
+    )
+    print(f"[HSVC] Runtime: {rt.summary_line()}", flush=True)
+    for note in rt.notes:
+        print(f"[HSVC] Note: {note}", flush=True)
 
     resolved_cfg = get_config_path(config_path)
     with open(resolved_cfg, encoding="utf-8") as f:
@@ -854,7 +864,7 @@ def train_hsvc(
         valid_sids_t = torch.tensor([0], dtype=torch.long, device=resolved_dev)
         spk_med_f0 = torch.full((mcfg.num_speakers,), 180.0, device=resolved_dev)
 
-        use_fused = str(resolved_dev).startswith("cuda") and torch.cuda.is_bf16_supported()
+        use_fused = rt.use_fused_adamw
         if use_swap:
             spk_adv = UtteranceSpeakerAdversary(mcfg.bottleneck_dim, mcfg.num_speakers).to(resolved_dev)
             spk_critic = HardenedSpectralSpeakerCritic(mcfg.num_speakers, sr=mcfg.sample_rate).to(resolved_dev)
@@ -1167,21 +1177,22 @@ def train_hsvc(
                 "Sample Rate": f"{mcfg.sample_rate} Hz (use_spec_res={mcfg.use_spec_res})",
                 "Parameters": f"G={sum(p.numel() for p in net_g.parameters())/1e6:.2f}M · D={sum(p.numel() for p in net_d.parameters())/1e6:.2f}M",
                 "Dataset": f"{len(ds):,} clips ({dataset_length_str}) · {len(speaker_map)} speaker(s)",
-                "Training": f"{steps:,} steps · batch_size={batch_size} · swap={'on' if use_swap else 'off'}",
-                "Device": torch.cuda.get_device_name(0) if resolved_dev.startswith("cuda") and torch.cuda.is_available() else resolved_dev,
+                "Training": f"{steps:,} steps · batch_size={batch_size} · precision={rt.precision} · swap={'on' if use_swap else 'off'}",
+                "Device": rt.summary_line(),
             },
             use_swap=use_swap,
         )
         print(
-            f"[HSVC] Training '{model_name}' on {resolved_dev} for {steps} steps "
+            f"[HSVC] Training '{model_name}' on {resolved_dev} ({rt.precision}) for {steps} steps "
             f"({len(ds)} clips, {dataset_length_str}, batch_size={batch_size})...",
             flush=True,
         )
 
-        use_amp = resolved_dev.startswith("cuda")
-        amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
-        use_scaler = use_amp and (amp_dtype == torch.float16)
-        scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
+        use_amp = rt.use_amp
+        amp_dtype = rt.amp_dtype
+        use_scaler = rt.use_scaler
+        scaler_g = torch.amp.GradScaler("cuda", enabled=use_scaler)
+        scaler_d = torch.amp.GradScaler("cuda", enabled=use_scaler)
         epoch_recorder = EpochRecorder()
         preview_sample = None
         last_swap_tb = {}
@@ -1267,10 +1278,11 @@ def train_hsvc(
                         loss_d_val = float(loss_d.item())
                         optim_d.zero_grad(set_to_none=True)
                         if use_scaler:
-                            scaler.scale(loss_d).backward()
-                            scaler.unscale_(optim_d)
+                            scaler_d.scale(loss_d).backward()
+                            scaler_d.unscale_(optim_d)
                             grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
-                            scaler.step(optim_d)
+                            scaler_d.step(optim_d)
+                            scaler_d.update()
                         else:
                             loss_d.backward()
                             grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
@@ -1341,7 +1353,7 @@ def train_hsvc(
 
                     optim_g.zero_grad(set_to_none=True)
                     if use_scaler:
-                        scaler.scale(loss_g1).backward()
+                        scaler_g.scale(loss_g1).backward()
                     else:
                         loss_g1.backward()
 
@@ -1436,15 +1448,15 @@ def train_hsvc(
                         last_swap_tb["swap_rms_loss"] = float(loss_swap_rms.item())
                         last_swap_tb["swap_adv_loss"] = float(loss_swap_adv.item())
                         if use_scaler:
-                            scaler.scale(swap_ramp * swap_loss).backward()
+                            scaler_g.scale(swap_ramp * swap_loss).backward()
                         else:
                             (swap_ramp * swap_loss).backward()
 
                     if use_scaler:
-                        scaler.unscale_(optim_g)
+                        scaler_g.unscale_(optim_g)
                         grad_norm_g = float(torch.nn.utils.clip_grad_norm_(net_g.parameters(), 10.0))
-                        scaler.step(optim_g)
-                        scaler.update()
+                        scaler_g.step(optim_g)
+                        scaler_g.update()
                     else:
                         grad_norm_g = float(torch.nn.utils.clip_grad_norm_(net_g.parameters(), 10.0))
                         optim_g.step()
@@ -1619,6 +1631,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--embed-index", action=argparse.BooleanOptionalAction, default=True, help="Embed a compact pure-tensor retrieval index inside exported fine-tune checkpoints (default: enabled).")
     p.add_argument("--embed-index-k", type=int, default=4096, help="Max prototype vectors for the embedded feature index (default: 4096, ~3 MB INT8).")
     p.add_argument("--embed-index-quant", choices=("int8", "fp16"), default="int8", help="Storage precision for the embedded feature index (default: int8).")
+    p.add_argument("--precision", choices=("auto", "fp32", "fp16", "bf16"), default="auto", help="Training compute precision (default: auto; reads HSVC_PRECISION env var; safe fp32 on AMD ROCm/ZLUDA, bf16/fp16 on NVIDIA CUDA).")
+    p.add_argument("--cudnn-benchmark", action=argparse.BooleanOptionalAction, default=None, help="Override cuDNN/MIOpen auto-tuner (default: auto — enabled on NVIDIA CUDA, disabled on AMD ROCm/ZLUDA).")
+    p.add_argument("--allow-rocm-amp", action="store_true", default=False, help="Allow experimental fp16/bf16 AMP on Windows AMD ROCm (disabled by default to prevent MIOpen driver crashes).")
     args = p.parse_args(argv)
 
     out_dir = args.output_dir or args.exp_dir or os.path.join("logs", args.model_name)
@@ -1654,6 +1669,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         embed_index=args.embed_index,
         embed_index_k=args.embed_index_k,
         embed_index_quant=args.embed_index_quant,
+        precision=args.precision,
+        cudnn_benchmark=args.cudnn_benchmark,
+        allow_rocm_amp=args.allow_rocm_amp,
     )
 
 

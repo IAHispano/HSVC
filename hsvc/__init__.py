@@ -14,7 +14,7 @@ import importlib.machinery
 import sys
 from typing import Dict
 
-__version__ = "5.2.1"
+__version__ = "5.2.2"
 
 _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.convert": "hsvc.vc.convert",
@@ -89,6 +89,13 @@ from hsvc.hub import (
     load_embedder,
     resolve_model_path,
 )
+from hsvc.runtime import (
+    GPUEnvironment,
+    TrainingRuntimeConfig,
+    configure_training_runtime,
+    detect_gpu_environment,
+    is_amd_gpu,
+)
 from hsvc.tts import (
     HSTTS,
     HSTTSConfig,
@@ -159,6 +166,7 @@ __all__ = [
     "BandlimitedSourceGenerator",
     "EmbeddedFeatureIndex",
     "FreqCoordSpectralBlock",
+    "GPUEnvironment",
     "HardenedSpectralSpeakerCritic",
     "HarmonicPeakValleyLoss",
     "HSVCConfig",
@@ -170,6 +178,7 @@ __all__ = [
     "HSVCStreamer",
     "LinearLoRA",
     "StatefulHSVCStreamer",
+    "TrainingRuntimeConfig",
     "adapt_reference_timbre",
     "HSTTS",
     "HSTTSConfig",
@@ -200,7 +209,9 @@ __all__ = [
     "compute_clip_quality_score",
     "compute_broadband_noise_prob",
     "compute_energy_100hz_torch",
+    "configure_training_runtime",
     "convert_hsvc_checkpoint",
+    "detect_gpu_environment",
     "discriminator_loss",
     "download_hspe",
     "download_pretrained",
@@ -217,6 +228,7 @@ __all__ = [
     "inject_style_lora",
     "inspect_checkpoint",
     "inspect_embedded_index",
+    "is_amd_gpu",
     "is_hsvc_checkpoint",
     "is_pretrained_variant",
     "load_embedder",

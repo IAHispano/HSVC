@@ -450,15 +450,25 @@ def main(argv: Optional[List[str]] = None) -> None:
     parser.add_argument("--sub-f0-weight", type=float, default=1.5, help="Sub-fundamental noise penalty weight on voiced singing frames (f0 > 220 Hz).")
     parser.add_argument("--no-keep-milestones", action="store_true", help="Do not keep per-milestone <prefix>_<step>k.pth snapshots.")
     parser.add_argument("--compile", action="store_true", help="Use torch.compile on the discriminator when Triton is available.")
+    parser.add_argument("--precision", choices=("auto", "fp32", "fp16", "bf16"), default="auto", help="Training compute precision (default: auto; reads HSVC_PRECISION; safe fp32 on AMD ROCm/ZLUDA).")
+    parser.add_argument("--cudnn-benchmark", action=argparse.BooleanOptionalAction, default=None, help="Override cuDNN/MIOpen auto-tuner (default: auto — enabled on NVIDIA CUDA, disabled on AMD ROCm/ZLUDA).")
+    parser.add_argument("--allow-rocm-amp", action="store_true", default=False, help="Allow experimental fp16/bf16 AMP on Windows AMD ROCm.")
     args = parser.parse_args(argv)
 
-    torch.set_float32_matmul_precision("high")
-    if torch.cuda.is_available():
-        torch.backends.cuda.matmul.allow_tf32 = True
-        torch.backends.cudnn.allow_tf32 = True
-        torch.backends.cudnn.benchmark = True
+    from hsvc.runtime import configure_training_runtime
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    rt = configure_training_runtime(
+        device,
+        precision=args.precision,
+        cudnn_benchmark=args.cudnn_benchmark,
+        allow_rocm_amp=args.allow_rocm_amp,
+    )
+    if device == "cuda" and not rt.env.is_amd:
+        torch.set_float32_matmul_precision("high")
+    print(f"[HSVC-Pretrain] Runtime: {rt.summary_line()}", flush=True)
+    for note in rt.notes:
+        print(f"[HSVC-Pretrain] Note: {note}", flush=True)
     os.makedirs(args.out_dir, exist_ok=True)
     with open(get_config_path(args.config), encoding="utf-8") as f:
         cfg_json = json.load(f)
@@ -601,7 +611,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     lr_final_ratio = float(tcfg.get("lr_final_ratio", 0.05))
     g_param_groups = [{"params": list(net_g.parameters()) + list(spk_adv.parameters()), "lr": lr_g}]
 
-    use_fused = (device == "cuda") and torch.cuda.is_bf16_supported()
+    use_fused = rt.use_fused_adamw
     optim_g = torch.optim.AdamW(
         g_param_groups,
         lr=lr_g,
@@ -697,8 +707,9 @@ def main(argv: Optional[List[str]] = None) -> None:
     last_swap_acc = 0.0
     last_swap_csim = 0.0
     last_sc_acc = 0.0
-    amp_dtype = torch.bfloat16 if (device == "cuda" and torch.cuda.is_bf16_supported()) else torch.float16
-    use_scaler = (device == "cuda") and (amp_dtype == torch.float16)
+    use_amp = rt.use_amp
+    amp_dtype = rt.amp_dtype
+    use_scaler = rt.use_scaler
     scaler_g = torch.amp.GradScaler("cuda", enabled=use_scaler)
     scaler_d = torch.amp.GradScaler("cuda", enabled=use_scaler)
 
@@ -712,8 +723,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             "Parameters": f"G={params_g:.2f}M · D={params_d:.2f}M",
             "Dataset": f"{len(ds):,} clips · {manifest['num_speakers']} speakers",
             "Language Mix": lang_summary or "single",
-            "Training": f"{args.steps:,} steps · batch_size={tcfg['batch_size']} · swap={'on' if can_swap else 'off'}",
-            "Device": torch.cuda.get_device_name(0) if device == "cuda" else device,
+            "Training": f"{args.steps:,} steps · batch_size={tcfg['batch_size']} · precision={rt.precision} · swap={'on' if can_swap else 'off'}",
+            "Device": rt.summary_line(),
         },
         use_swap=can_swap,
     )
@@ -762,7 +773,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                 else:
                     content_g = content
 
-                with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                     y_hat, z_content, _ = net_g(
                         content_g,
                         f0,
@@ -783,7 +794,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                 loss_d_val = 0.0
                 grad_norm_d = None
                 if step >= adv_warmup:
-                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                         y_d_r, y_d_g, _, _ = net_d_pair(wave_d, yhat_d.detach(), san_training=True)
                         loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
                     if torch.isfinite(loss_d):
@@ -844,7 +855,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                 feat_match_val = 0.0
                 if adv_weight > 0.0:
                     net_d.requires_grad_(False)
-                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                         with torch.no_grad():
                             _, fmap_r = net_d_single(wave_d, san_training=False, return_fmaps=True)
                         y_d_g, fmap_g = net_d_single(yhat_d, san_training=False, return_fmaps=True)
@@ -870,7 +881,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     else:
                         ratio = (spk_med_f0[tgt_sid] / spk_med_f0[sid].clamp_min(60.0)).clamp(0.65, 1.55)
                     f0_swap = f0 * ratio.unsqueeze(1)
-                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                         y_swap = net_g(
                             content_g,
                             f0_swap,
@@ -883,7 +894,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     # Train discriminator on detached cross-speaker swaps so 48 kHz discriminators
                     # actively suppress periodic 4-10 kHz glottal-spike blind spots on y_swap.
                     if float(args.swap_disc_weight) > 0.0 and adv_weight > 0.0:
-                        with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                        with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                             y_d_r2, y_d_s2, _, _ = net_d_pair(
                                 wave_d, y_swap[..., d_start : d_start + disc_samples].detach(), san_training=True
                             )
@@ -961,7 +972,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                         loss_swap_low = torch.tensor(0.0, device=device)
 
                     net_d.requires_grad_(False)
-                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                    with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                         y_d_s, _ = net_d_single(
                             y_swap[..., d_start : d_start + disc_samples],
                             san_training=False,
@@ -995,7 +1006,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     )
                     if content_anchor is not None and ys_16k_all is not None:
                         n_ca = min(6, y_swap.shape[0])
-                        with torch.amp.autocast(device, dtype=amp_dtype, enabled=(device == "cuda")):
+                        with torch.amp.autocast(device, dtype=amp_dtype, enabled=use_amp):
                             cv_swap = content_anchor(ys_16k_all[:n_ca])["last_hidden_state"]
                             with torch.no_grad():
                                 cv_ref = content_anchor(w_16k_all[:n_ca])["last_hidden_state"]

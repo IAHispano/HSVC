@@ -144,7 +144,9 @@ def build_kmeans_centroids(
     init_idx = torch.randperm(n, generator=gen)[:k]
     centroids = x[init_idx].to(dev)
 
-    use_fp16_dot = dev.type == "cuda"
+    from hsvc.runtime import is_amd_gpu
+
+    use_fp16_dot = dev.type == "cuda" and not is_amd_gpu(dev)
     with torch.no_grad():
         for _ in range(max(1, int(iters))):
             perm = torch.randperm(n, generator=gen)
@@ -206,14 +208,17 @@ class EmbeddedFeatureIndex:
         self._set_bank(bank, dev)
 
     def _set_bank(self, bank: torch.Tensor, device: torch.device) -> None:
+        from hsvc.runtime import is_amd_gpu
+
         self.device = device
         b32 = bank.detach().to(device=device, dtype=torch.float32).contiguous()
+        use_fp16 = device.type == "cuda" and not is_amd_gpu(device)
         self._bank_f32 = b32
-        self._bank_f16 = b32.half() if device.type == "cuda" else None
+        self._bank_f16 = b32.half() if use_fp16 else None
         self._bank_sq = (b32 * b32).sum(dim=1, keepdim=True).T.contiguous()  # [1, K]
         b_norm = F.normalize(b32, dim=-1).contiguous()
         self._bank_norm_f32 = b_norm
-        self._bank_norm_f16 = b_norm.half() if device.type == "cuda" else None
+        self._bank_norm_f16 = b_norm.half() if use_fp16 else None
 
     def to(self, device: Union[str, torch.device]) -> "EmbeddedFeatureIndex":
         dev = torch.device(device)
