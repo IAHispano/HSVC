@@ -423,7 +423,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_info.add_argument("--cache-dir", default=None)
     p_info.set_defaults(func=_cmd_info)
 
-    # Passthrough subcommands for full training / preparation / pretraining CLIs
+    # Passthrough subcommands for full training / preparation / pretraining / UI CLIs
+    sub.add_parser("ui", add_help=False, help="Launch the minimal standalone Gradio web interface.")
     sub.add_parser("train", add_help=False, help="Fine-tune or train an HSVC voice model.")
     sub.add_parser("prepare", add_help=False, help="Unified HSVC dataset preprocessing, QA, and batched feature extraction.")
     sub.add_parser("prepare-pretrain", add_help=False, help="Build manifest and extract sharded .npz features for large pretraining corpora.")
@@ -435,8 +436,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Optional[List[str]] = None) -> None:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] in ("train", "prepare", "prepare-pretrain", "pretrain", "train-tts"):
+    if raw_argv and raw_argv[0] in ("ui", "train", "prepare", "prepare-pretrain", "pretrain", "train-tts"):
         cmd, rest = raw_argv[0], raw_argv[1:]
+        if cmd == "ui":
+            from hsvc.app import main as ui_main
+
+            ui_main(rest)
+            return
         if cmd == "train":
             from hsvc.vc.train import main as train_main
 

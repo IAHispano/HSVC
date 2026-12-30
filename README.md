@@ -30,7 +30,7 @@ HSVC replaces transposed-convolution waveform upsampling with a harmonic-plus-no
 | `+12 st` Pitch Stress (448 evals) | **0.918–0.922** Pitch F1 (`4.1–4.2%` oct err vs `17.0–50.5%` external SVC) |
 | Speed / VRAM (RTX 3060 Ti) | **79.1× RT** offline (`1,643 MiB`) · **9.9 / 14.4 ms** per 80 ms chunk |
 | Training corpus | 729.80 hours · 597 speaker IDs · 15 languages |
-| Interfaces | Python API, CLI (`hsvc`), and stateful streaming API |
+| Interfaces | Python API, CLI (`hsvc`), standalone Gradio UI (`hsvc ui` / `app.py`), and stateful streaming API |
 | Source code license | MIT |
 
 ## Features
@@ -139,6 +139,7 @@ pip install -e ".[all,dev]"
 <summary>Optional dependencies</summary>
 
 ```bash
+pip install "hsvc[ui]"       # Minimal standalone Gradio web UI (hsvc ui / python app.py)
 pip install "hsvc[train]"    # TensorBoard and spectrogram/audio diagnostics
 pip install "hsvc[faiss]"    # FAISS feature retrieval (.index support)
 pip install "hsvc[tts]"      # eSpeak IPA frontend for multilingual HSTTS
@@ -152,6 +153,15 @@ pip install "hsvc[dev]"      # pytest, build, twine
 > Install the PyTorch and torchaudio builds appropriate for your hardware (CUDA, ROCm, or CPU).
 
 ## Quickstart
+
+### Standalone Gradio Web UI (No Applio Required)
+
+Try Voice Conversion (Speaker, Fine-Tuned, One-Shot, Batch, and Streaming), Multilingual `HSTTS`, standalone Dataset Preparation & Training, and Checkpoint Tools in a single minimal Gradio app:
+
+```bash
+pip install "hsvc[ui]"
+hsvc ui              # or: python app.py  /  python -m hsvc.app --port 7860
+```
 
 ### Command line
 
@@ -358,6 +368,7 @@ hsvc info my_voice.pth
 
 | Command | Purpose |
 | :--- | :--- |
+| `hsvc ui` | Launch the minimal standalone Gradio web UI |
 | `hsvc infer` | Single-file, batch, and streaming inference |
 | `hsvc train` | Single-speaker fine-tuning or scratch training |
 | `hsvc prepare` | Dataset manifests and feature extraction |

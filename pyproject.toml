@@ -64,6 +64,9 @@ swiftf0 = [
 hspe = [
     "hspe>=2.0.0",
 ]
+ui = [
+    "gradio>=4.44.0",
+]
 all = [
     "tensorboard>=2.14.0",
     "matplotlib>=3.7.0",
