@@ -58,3 +58,30 @@ def test_download_hspe_invalid_variant():
 def test_hspe_predictor_missing_file():
     with pytest.raises(FileNotFoundError):
         HSPEPredictor("/nonexistent/hspe_offline.onnx")
+
+
+def test_hspe_predictor_crossfaded_rolling_windows():
+    """Long audio (>250 frames) uses crossfaded rolling windows without GRU drift."""
+    pred = HSPEPredictor.__new__(HSPEPredictor)
+    pred._pkg_detector = None
+    pred.causal = False
+    pred._fast_left_frames = 151
+    pred._stateful = False
+
+    calls = []
+
+    def fake_run(audio, fmin, fmax, history, save_state):
+        assert history is None
+        assert save_state is False
+        m = max(1, len(audio) // 160)
+        calls.append(m)
+        return np.full(m, 440.0, dtype=np.float32), np.full(m, 0.9, dtype=np.float32), None
+
+    pred._run_window = fake_run
+    wav = np.full(16000 * 6, 0.1, dtype=np.float32)  # 600 frames (> 250)
+    f0, conf = pred.infer_100hz(wav, n_frames=600)
+    assert len(calls) >= 3
+    assert f0.shape == (600,)
+    assert conf.shape == (600,)
+    assert np.allclose(f0, 440.0, atol=1e-3)
+    assert np.allclose(conf, 0.9, atol=1e-4)
