@@ -15,7 +15,7 @@ OFFLINE_LEFT_FRAMES = OFFLINE_RIGHT_FRAMES = 60
 OFFLINE_WINDOW_FRAMES = 3000
 FAST_LEFT_FRAMES = 112
 FAST_RIGHT_FRAMES = 4
-SILENCE_PEAK = 1e-3
+SILENCE_PEAK = 1e-5
 
 
 class HSPEPredictor:
@@ -62,6 +62,7 @@ class HSPEPredictor:
         self.session = ort.InferenceSession(model_path, opts, providers=providers)
         meta = self.session.get_modelmeta().custom_metadata_map or {}
         self.causal = meta.get("causal", "").strip().lower() in ("1", "true")
+        self._fast_left_frames = int(meta.get("stream_left_frames", FAST_LEFT_FRAMES))
 
         self._stateful = self.causal and any(
             x.name == "history" for x in self.session.get_overridable_initializers()
@@ -125,7 +126,7 @@ class HSPEPredictor:
             return np.asarray(f0, dtype=np.float32), np.clip(np.asarray(conf, dtype=np.float32), 0.0, 1.0)
 
         n = max(1, len(wav) // HOP)
-        left_pad = FAST_LEFT_FRAMES if self.causal else OFFLINE_LEFT_FRAMES
+        left_pad = self._fast_left_frames if self.causal else OFFLINE_LEFT_FRAMES
         right_pad = FAST_RIGHT_FRAMES if self.causal else OFFLINE_RIGHT_FRAMES
         p_parts = []
         c_parts = []
