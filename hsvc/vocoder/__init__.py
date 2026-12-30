@@ -23,6 +23,7 @@ from hsvc.vocoder.losses import (
     discriminator_loss,
     feature_loss,
     generator_loss,
+    lecam_discriminator_reg,
     relative_feature_loss,
 )
 from hsvc.vocoder.source import (
@@ -63,6 +64,7 @@ __all__ = [
     "discriminator_loss",
     "feature_loss",
     "generator_loss",
+    "lecam_discriminator_reg",
     "relative_feature_loss",
     "soft_headroom_limit",
     "upsample_source_f0",

@@ -20,9 +20,10 @@ import datetime
 import glob
 import hashlib
 import json
+import math
 import os
 import time
-from typing import List, Optional
+from typing import List, Optional, Union
 
 import numpy as np
 import soundfile as sf
@@ -63,6 +64,7 @@ from hsvc.vocoder.losses import (
     bigvsan_generator_loss,
     compute_10ms_log_rms,
     compute_band_log_energy,
+    lecam_discriminator_reg,
     relative_feature_loss,
 )
 from hsvc.vc.model import HSVCConfig, HSVCGenerator
@@ -834,11 +836,26 @@ def train_hsvc(
                 disc_loaded = True
                 print(f"[HSVC] Loaded pretrained discriminator ({type(net_d).__name__}): {resolved_disc}", flush=True)
             except RuntimeError:
-                print(
-                    f"[HSVC] Skipping incompatible pretrained discriminator {resolved_disc} "
-                    f"for {type(net_d).__name__}; initializing discriminator fresh.",
-                    flush=True,
-                )
+                cur_d_sd = net_d.state_dict()
+                matched_sd = {
+                    k: v
+                    for k, v in d_state.items()
+                    if k in cur_d_sd and tuple(v.shape) == tuple(cur_d_sd[k].shape)
+                }
+                if len(matched_sd) >= max(1, int(0.8 * len(cur_d_sd))):
+                    net_d.load_state_dict(matched_sd, strict=False)
+                    disc_loaded = True
+                    print(
+                        f"[HSVC] Loaded SR-adapted pretrained discriminator ({type(net_d).__name__}, "
+                        f"{len(matched_sd)}/{len(cur_d_sd)} tensors matched): {resolved_disc}",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[HSVC] Skipping incompatible pretrained discriminator {resolved_disc} "
+                        f"for {type(net_d).__name__}; initializing discriminator fresh.",
+                        flush=True,
+                    )
 
         criterion = HSVCLoss(sr=mcfg.sample_rate, hop_in=mcfg.hop_in).to(resolved_dev)
         env_loss_weight = float(tcfg.get("subband_env_weight", 1.0))
@@ -1037,7 +1054,21 @@ def train_hsvc(
 
         l2_sp_weight = float(tcfg.get("finetune_l2_sp_weight", 5e-4)) if finetune_mode else 0.0
         ft_adv_max = float(tcfg.get("finetune_adv_weight", 0.35))
-        ft_disc_lr = float(tcfg.get("finetune_disc_lr", 5e-5))
+        ft_disc_lr = float(tcfg.get("finetune_disc_lr", 6e-5))
+        ft_lecam_weight = float(tcfg.get("finetune_lecam_weight", 0.30)) if finetune_mode else 0.0
+        ft_d_gate_min = float(tcfg.get("finetune_d_gate_min", 0.35)) if finetune_mode else 0.0
+        ft_d_gate_max = float(tcfg.get("finetune_d_gate_max", 0.85)) if finetune_mode else 0.0
+        if finetune_mode and steps > 6000:
+            long_d_scale = max(0.5, (6000.0 / float(steps)) ** 0.25)
+            ft_disc_lr = ft_disc_lr * long_d_scale
+            if l2_sp_weight <= 0.0:
+                l2_sp_weight = 5e-5
+            print(
+                f"[HSVC] Long fine-tune ({steps:,} steps): scaled disc_lr={ft_disc_lr:.2e}, "
+                f"backbone l2_sp={l2_sp_weight:.1e}, lecam={ft_lecam_weight:.2f}, "
+                f"d_gate=[{ft_d_gate_min:.2f}, {ft_d_gate_max:.2f}].",
+                flush=True,
+            )
 
         optim_d = torch.optim.AdamW(
             net_d.parameters(),
@@ -1046,12 +1077,40 @@ def train_hsvc(
             weight_decay=tcfg["weight_decay"],
             fused=use_fused,
         )
-        sched_g = torch.optim.lr_scheduler.CosineAnnealingLR(optim_g, T_max=max(steps, 1), eta_min=tcfg["finetune_backbone_lr"] * 0.1)
-        sched_d = torch.optim.lr_scheduler.CosineAnnealingLR(optim_d, T_max=max(steps, 1), eta_min=5e-6 if finetune_mode else 1e-5)
+
+        def _make_warmup_cosine(optimizer: torch.optim.Optimizer, total_steps: int, w_steps: int, min_ratio: float):
+            total_s = max(1, int(total_steps))
+            w = max(0, min(int(w_steps), max(0, total_s - 1)))
+            floor = max(1e-4, min(1.0, float(min_ratio)))
+
+            def _lr_lambda(cur_step: int) -> float:
+                if w > 0 and cur_step < w:
+                    return 0.1 + 0.9 * (float(cur_step + 1) / float(w))
+                prog = float(max(0, cur_step - w)) / float(max(1, total_s - w))
+                prog = min(1.0, prog)
+                return floor + 0.5 * (1.0 - floor) * (1.0 + math.cos(math.pi * prog))
+
+            return torch.optim.lr_scheduler.LambdaLR(optimizer, _lr_lambda)
+
+        if finetune_mode:
+            ft_warmup = min(int(tcfg.get("finetune_warmup_steps", 150)), max(0, steps // 10))
+            g_min_ratio = max(0.05, min(0.25, (tcfg["finetune_backbone_lr"] * 0.1) / max(tcfg["finetune_backbone_lr"], 1e-8)))
+            d_min_ratio = max(0.05, min(0.25, 5e-6 / max(ft_disc_lr, 1e-8)))
+            sched_g = _make_warmup_cosine(optim_g, steps, ft_warmup, g_min_ratio)
+            sched_d = _make_warmup_cosine(optim_d, steps, ft_warmup, d_min_ratio)
+        else:
+            pt_warmup = min(int(tcfg.get("warmup_steps", 0)), max(0, steps // 10))
+            lr_floor = float(tcfg.get("lr_final_ratio", 0.05))
+            sched_g = _make_warmup_cosine(optim_g, steps, pt_warmup, lr_floor)
+            sched_d = _make_warmup_cosine(optim_d, steps, pt_warmup // 2, lr_floor)
 
         step = 0
         epoch_idx = 0
         lowest_value = {"step": 0, "value": float("inf"), "epoch": 0}
+        ema_loss_d: Optional[float] = None
+        lecam_ema_real: Optional[List[float]] = None
+        lecam_ema_fake: Optional[List[float]] = None
+        ema_d_update_rate: float = 1.0
         resume_ckpt = os.path.join(output_dir, "G_hsvc_latest.pt")
         if (not cleanup) and os.path.isfile(resume_ckpt):
             try:
@@ -1073,26 +1132,41 @@ def train_hsvc(
                 step = int(ck.get("step", 0))
                 epoch_idx = int(ck.get("epoch", 0))
                 if "sched_g" in ck:
-                    sched_g.load_state_dict(ck["sched_g"])
+                    try:
+                        sched_g.load_state_dict(ck["sched_g"])
+                    except Exception:
+                        sched_g.last_epoch = step
                 elif step > 0:
                     sched_g.last_epoch = step
                 if "sched_d" in ck:
-                    sched_d.load_state_dict(ck["sched_d"])
+                    try:
+                        sched_d.load_state_dict(ck["sched_d"])
+                    except Exception:
+                        sched_d.last_epoch = step
                 elif step > 0:
                     sched_d.last_epoch = step
                 if isinstance(ck.get("lowest_value"), dict):
                     lowest_value.update(ck["lowest_value"])
+                if ck.get("ema_loss_d") is not None:
+                    ema_loss_d = float(ck["ema_loss_d"])
+                if isinstance(ck.get("lecam_ema_real"), list):
+                    lecam_ema_real = [float(x) for x in ck["lecam_ema_real"]]
+                if isinstance(ck.get("lecam_ema_fake"), list):
+                    lecam_ema_fake = [float(x) for x in ck["lecam_ema_fake"]]
+                if ck.get("ema_d_update_rate") is not None:
+                    ema_d_update_rate = float(ck["ema_d_update_rate"])
                 print(f"[HSVC] Resumed training from epoch {epoch_idx}, step {step}.", flush=True)
             except Exception as exc:
                 print(f"[HSVC] Could not resume from {resume_ckpt} ({exc}); starting fresh.", flush=True)
 
         disc_samples = tcfg["disc_frames"] * mcfg.hop_in
         if finetune_mode and disc_loaded:
-            adv_warmup = 0
+            adv_warmup = min(int(tcfg.get("finetune_adv_warmup_steps", 100)), max(0, steps // 10))
         elif finetune_mode:
-            adv_warmup = 150
+            adv_warmup = min(150, max(0, steps // 5))
         else:
             adv_warmup = tcfg["adv_warmup_steps"]
+        adv_ramp_steps = float(min(300, max(50, steps // 5))) if finetune_mode else 1000.0
         dataset_length_str = _format_duration(getattr(ds, "total_duration_s", 0.0))
         creation_date = datetime.datetime.now().isoformat()
 
@@ -1119,6 +1193,10 @@ def train_hsvc(
                 "optim_d": optim_d.state_dict(),
                 "sched_g": sched_g.state_dict(),
                 "sched_d": sched_d.state_dict(),
+                "ema_loss_d": ema_loss_d,
+                "lecam_ema_real": lecam_ema_real,
+                "lecam_ema_fake": lecam_ema_fake,
+                "ema_d_update_rate": ema_d_update_rate,
             }
             if use_swap and spk_adv is not None and spk_critic is not None and optim_sc is not None:
                 payload["spk_adv"] = spk_adv.state_dict()
@@ -1201,6 +1279,7 @@ def train_hsvc(
         while step < steps:
             epoch_idx += 1
             ep_loss_g_sum = 0.0
+            ep_loss_recon_sum = 0.0
             ep_batches = 0
             with tqdm(
                 total=min(len(loader), max(1, steps - step)),
@@ -1266,28 +1345,67 @@ def train_hsvc(
                     wave_d, yhat_d = wave[..., d_start : d_start + disc_samples], y_hat[..., d_start : d_start + disc_samples]
 
                     if finetune_mode:
-                        adv_weight = ft_adv_max * min(1.0, max(0.0, (step - adv_warmup) / 200.0))
+                        adv_weight = ft_adv_max * min(1.0, max(0.0, (step - adv_warmup) / adv_ramp_steps))
                     else:
                         adv_weight = min(1.0, max(0.0, (step - adv_warmup) / 1000.0))
                     loss_d_val = 0.0
+                    lecam_val = 0.0
                     grad_norm_d = None
                     if step >= adv_warmup:
                         with torch.amp.autocast(device_type="cuda", dtype=amp_dtype, enabled=use_amp):
                             y_d_r, y_d_g, _, _ = net_d(wave_d, yhat_d.detach(), san_training=True)
                             loss_d, _, _ = bigvsan_discriminator_loss(y_d_r, y_d_g)
                         loss_d_val = float(loss_d.item())
-                        optim_d.zero_grad(set_to_none=True)
-                        if use_scaler:
-                            scaler_d.scale(loss_d).backward()
-                            scaler_d.unscale_(optim_d)
-                            grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
-                            scaler_d.step(optim_d)
-                            scaler_d.update()
-                        else:
-                            loss_d.backward()
-                            grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
-                            optim_d.step()
-                        net_d.normalize_san_weights()
+
+                        do_d_step = bool(torch.isfinite(loss_d))
+                        loss_d_opt = loss_d
+                        if do_d_step and finetune_mode:
+                            loss_lecam, r_means, f_means = lecam_discriminator_reg(
+                                y_d_r, y_d_g, lecam_ema_real, lecam_ema_fake
+                            )
+                            lecam_val = float(loss_lecam.item())
+                            ema_loss_d = loss_d_val if ema_loss_d is None else (0.90 * ema_loss_d + 0.10 * loss_d_val)
+                            if ft_d_gate_min > 0.0 and (loss_d_val <= 0.15 or ema_loss_d <= ft_d_gate_min):
+                                do_d_step = False
+                            elif ft_d_gate_max > ft_d_gate_min and ema_loss_d < ft_d_gate_max:
+                                p_d = (ema_loss_d - ft_d_gate_min) / max(1e-6, ft_d_gate_max - ft_d_gate_min)
+                                do_d_step = bool(np.random.rand() < p_d)
+                            if do_d_step and ft_lecam_weight > 0.0:
+                                loss_d_opt = loss_d + ft_lecam_weight * loss_lecam
+                            if all(math.isfinite(x) for x in r_means) and all(math.isfinite(x) for x in f_means):
+                                if lecam_ema_real is None or len(lecam_ema_real) != len(r_means):
+                                    lecam_ema_real = list(r_means)
+                                    lecam_ema_fake = list(f_means)
+                                else:
+                                    lecam_ema_real = [0.98 * e + 0.02 * v for e, v in zip(lecam_ema_real, r_means)]
+                                    lecam_ema_fake = [0.98 * e + 0.02 * v for e, v in zip(lecam_ema_fake, f_means)]
+                            ema_d_update_rate = 0.95 * ema_d_update_rate + 0.05 * (1.0 if do_d_step else 0.0)
+                        elif not do_d_step:
+                            print(f"[HSVC] WARNING: skipped non-finite D loss at step {step}", flush=True)
+
+                        if do_d_step and torch.isfinite(loss_d_opt):
+                            optim_d.zero_grad(set_to_none=True)
+                            if use_scaler:
+                                scaler_d.scale(loss_d_opt).backward()
+                                scaler_d.unscale_(optim_d)
+                                grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
+                                if math.isfinite(grad_norm_d):
+                                    scaler_d.step(optim_d)
+                                    scaler_d.update()
+                                    net_d.normalize_san_weights()
+                                else:
+                                    optim_d.zero_grad(set_to_none=True)
+                                    scaler_d.update()
+                                    print(f"[HSVC] WARNING: skipped non-finite D grad at step {step}", flush=True)
+                            else:
+                                loss_d_opt.backward()
+                                grad_norm_d = float(torch.nn.utils.clip_grad_norm_(net_d.parameters(), 10.0))
+                                if math.isfinite(grad_norm_d):
+                                    optim_d.step()
+                                    net_d.normalize_san_weights()
+                                else:
+                                    optim_d.zero_grad(set_to_none=True)
+                                    print(f"[HSVC] WARNING: skipped non-finite D grad at step {step}", flush=True)
 
                     losses = criterion(wave, y_hat, energy_db=energy_db)
                     loss_g1 = (
@@ -1309,6 +1427,8 @@ def train_hsvc(
                     if finetune_mode:
                         loss_sub_f0 = _compute_sub_f0_noise_loss(y_hat, wave, f0, energy_db, mcfg.sample_rate, mcfg.hop_in)
                         loss_g1 = loss_g1 + 2.5 * loss_sub_f0
+                    loss_recon_val = float(loss_g1.item())
+                    if finetune_mode:
                         if backbone_init is not None and l2_sp_weight > 0.0:
                             l2_sp = sum((p - backbone_init[n]).pow(2).sum() for n, p in backbone_named_params)
                             if decoder_init is not None and decoder_named_params and decoder_l2_scale > 0.0:
@@ -1455,20 +1575,31 @@ def train_hsvc(
                     if use_scaler:
                         scaler_g.unscale_(optim_g)
                         grad_norm_g = float(torch.nn.utils.clip_grad_norm_(net_g.parameters(), 10.0))
-                        scaler_g.step(optim_g)
-                        scaler_g.update()
+                        if math.isfinite(grad_norm_g) and torch.isfinite(loss_g1):
+                            scaler_g.step(optim_g)
+                            scaler_g.update()
+                        else:
+                            optim_g.zero_grad(set_to_none=True)
+                            scaler_g.update()
+                            print(f"[HSVC] WARNING: skipped non-finite G step at step {step}", flush=True)
                     else:
                         grad_norm_g = float(torch.nn.utils.clip_grad_norm_(net_g.parameters(), 10.0))
-                        optim_g.step()
+                        if math.isfinite(grad_norm_g) and torch.isfinite(loss_g1):
+                            optim_g.step()
+                        else:
+                            optim_g.zero_grad(set_to_none=True)
+                            print(f"[HSVC] WARNING: skipped non-finite G step at step {step}", flush=True)
                     sched_g.step()
                     if step >= adv_warmup:
                         sched_d.step()
                     ema_target = float(tcfg.get("finetune_ema_decay", 0.995)) if finetune_mode else float(tcfg["ema_decay"])
-                    update_ema(ema_g, net_g, decay=min(ema_target, (1.0 + step) / (10.0 + step)))
+                    if math.isfinite(grad_norm_g) and torch.isfinite(loss_g1):
+                        update_ema(ema_g, net_g, decay=min(ema_target, (1.0 + step) / (10.0 + step)))
                     step += 1
                     step_ms = (time.perf_counter() - step_t0) * 1000.0
                     last_loss_g_val = float(loss_g1.item())
                     ep_loss_g_sum += last_loss_g_val
+                    ep_loss_recon_sum += loss_recon_val
                     ep_batches += 1
 
                     if tb.enabled and (step == 1 or step % 25 == 0 or step == steps):
@@ -1480,6 +1611,9 @@ def train_hsvc(
                             adv_gen=adv_gen_val,
                             feat_match=feat_match_val,
                             adv_weight=adv_weight,
+                            loss_recon=loss_recon_val,
+                            lecam_loss=lecam_val if finetune_mode else None,
+                            d_update_rate=ema_d_update_rate if finetune_mode else None,
                             optim_g=optim_g,
                             optim_d=optim_d,
                             grad_norm_g=grad_norm_g,
@@ -1506,9 +1640,9 @@ def train_hsvc(
                     pbar.update(1)
                 pbar.refresh()
 
-            avg_ep_loss_g = ep_loss_g_sum / max(1, ep_batches)
-            if avg_ep_loss_g < lowest_value["value"]:
-                lowest_value["value"] = avg_ep_loss_g
+            avg_ep_loss_recon = ep_loss_recon_sum / max(1, ep_batches)
+            if math.isfinite(avg_ep_loss_recon) and avg_ep_loss_recon < lowest_value["value"]:
+                lowest_value["value"] = avg_ep_loss_recon
                 lowest_value["epoch"] = epoch_idx
                 lowest_value["step"] = step
             lowest_value_rounded = round(lowest_value["value"], 3)

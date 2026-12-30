@@ -1,6 +1,6 @@
 """Phase-invariant multi-resolution spectral, mel, delta, dynamics, and silence losses for HSVC."""
 
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 import torch
@@ -422,6 +422,41 @@ def bigvsan_generator_loss(disc_outputs):
         loss = loss + l
         gen_losses.append(float(l.item()))
     return loss / float(n), gen_losses
+
+
+def lecam_discriminator_reg(
+    disc_real_outputs,
+    disc_generated_outputs,
+    ema_real: Optional[List[float]] = None,
+    ema_fake: Optional[List[float]] = None,
+):
+    """Per-head LeCam GAN logit regularization (Tseng et al., CVPR 2021).
+
+    Prevents SAN discriminator heads from drifting into unbounded negative margin
+    collapse during single-speaker or limited-diversity fine-tuning while adding
+    zero bias at Nash equilibrium.
+    """
+    n = max(1, len(disc_real_outputs))
+    r_means: List[float] = []
+    f_means: List[float] = []
+    for dr, dg in zip(disc_real_outputs, disc_generated_outputs):
+        rf = dr[0] if isinstance(dr, (list, tuple)) else dr
+        ff = dg[0] if isinstance(dg, (list, tuple)) else dg
+        r_means.append(float(rf.detach().float().mean().item()))
+        f_means.append(float(ff.detach().float().mean().item()))
+    if ema_real is None or len(ema_real) != len(r_means):
+        ema_real = list(r_means)
+    if ema_fake is None or len(ema_fake) != len(f_means):
+        ema_fake = list(f_means)
+    reg = None
+    for (dr, dg), er, ef in zip(zip(disc_real_outputs, disc_generated_outputs), ema_real, ema_fake):
+        rf = (dr[0] if isinstance(dr, (list, tuple)) else dr).float()
+        ff = (dg[0] if isinstance(dg, (list, tuple)) else dg).float()
+        term = F.relu(rf - float(ef)).square().mean() + F.relu(float(er) - ff).square().mean()
+        reg = term if reg is None else (reg + term)
+    if reg is None:
+        return torch.tensor(0.0), r_means, f_means
+    return reg / float(n), r_means, f_means
 
 
 def relative_feature_loss(fmap_r, fmap_g):

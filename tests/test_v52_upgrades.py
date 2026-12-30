@@ -31,7 +31,7 @@ from hsvc.vc.pipeline import HSVCPipeline
 
 
 def test_version_and_v52_config_deleak_defaults():
-    assert __version__ == "5.2.4"
+    assert __version__ == "5.2.5"
     cfg_path = get_config_path("48000_v5")
     with open(cfg_path, encoding="utf-8") as f:
         cfg = json.load(f)

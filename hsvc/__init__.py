@@ -14,7 +14,7 @@ import importlib.machinery
 import sys
 from typing import Dict
 
-__version__ = "5.2.4"
+__version__ = "5.2.5"
 
 _LEGACY_MODULE_MAP: Dict[str, str] = {
     "hsvc.convert": "hsvc.vc.convert",
@@ -158,6 +158,7 @@ from hsvc.vocoder import (
     discriminator_loss,
     feature_loss,
     generator_loss,
+    lecam_discriminator_reg,
     relative_feature_loss,
 )
 
@@ -231,6 +232,7 @@ __all__ = [
     "is_amd_gpu",
     "is_hsvc_checkpoint",
     "is_pretrained_variant",
+    "lecam_discriminator_reg",
     "load_embedder",
     "load_tts_config",
     "match_integrated_loudness",

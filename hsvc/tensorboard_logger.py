@@ -305,7 +305,8 @@ _METRIC_GUIDE_MD = """| Section / Metric | Direction | Healthy Target | What It 
 |---|---|---|---|
 | `01_Overview/mel_loss` | Lower | `0.35–0.55` | Overall timbre & harmonic accuracy |
 | `01_Overview/stft_mag_loss` | Lower | `0.55–0.78` | Multi-resolution crispness & transients |
-| `01_Overview/discriminator_loss` | Balanced | `0.8–2.2` | `<0.1` D overpowering G · `>3.5` D collapse |
+| `01_Overview/recon_loss` | Lower | `20–35` | Pure spectral reconstruction (excludes GAN offset) |
+| `01_Overview/discriminator_loss` | Balanced | `0.5–2.2` | `<0.35` triggers auto D-equilibrium pause in fine-tuning · `>3.5` D collapse |
 | `01_Overview/rms_dynamics_corr` | Higher | `> 0.92` | Loudness contour & breathing expression |
 | `01_Overview/silence_floor_dbfs` | Lower | `< -85 dBFS` | Background hiss / hum during pauses |
 | `02_Spectral_And_GAN/hf_balance_err_db` | Near `0` | `-2 to +2 dB` | `8–20 kHz` air/sibilance boost or dullness |
@@ -435,6 +436,9 @@ class HSVCTensorBoardLogger:
         adv_gen: float = 0.0,
         feat_match: float = 0.0,
         adv_weight: float = 0.0,
+        loss_recon: Optional[float] = None,
+        lecam_loss: Optional[float] = None,
+        d_update_rate: Optional[float] = None,
         optim_g: Optional[torch.optim.Optimizer] = None,
         optim_d: Optional[torch.optim.Optimizer] = None,
         grad_norm_g: Optional[float] = None,
@@ -461,6 +465,8 @@ class HSVCTensorBoardLogger:
         # 01_Overview — headline curves
         w.add_scalar("01_Overview/mel_loss", mel_v, step)
         w.add_scalar("01_Overview/stft_mag_loss", stft_mag_v, step)
+        if loss_recon is not None and np.isfinite(loss_recon):
+            w.add_scalar("01_Overview/recon_loss", float(loss_recon), step)
         w.add_scalar("01_Overview/generator_total", float(loss_g_total), step)
         w.add_scalar("01_Overview/discriminator_loss", float(loss_d), step)
 
@@ -486,6 +492,10 @@ class HSVCTensorBoardLogger:
         w.add_scalar("02_Spectral_And_GAN/adv_gen", float(adv_gen), step)
         w.add_scalar("02_Spectral_And_GAN/feature_matching", float(feat_match), step)
         w.add_scalar("02_Spectral_And_GAN/adv_weight", float(adv_weight), step)
+        if lecam_loss is not None and np.isfinite(lecam_loss):
+            w.add_scalar("02_Spectral_And_GAN/lecam_reg", float(lecam_loss), step)
+        if d_update_rate is not None and np.isfinite(d_update_rate):
+            w.add_scalar("02_Spectral_And_GAN/d_update_rate", float(d_update_rate), step)
         for bk, bv in band_errs.items():
             if np.isfinite(bv):
                 w.add_scalar(f"02_Spectral_And_GAN/{bk}", bv, step)
