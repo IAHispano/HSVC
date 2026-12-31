@@ -71,10 +71,10 @@ EMBEDDER_SUBDIRS: Dict[str, str] = {
 
 RMVPE_URL = f"{DEFAULT_ASSET_BASE_URL}/predictors/rmvpe.pt"
 SWIFT_URL = f"{DEFAULT_ASSET_BASE_URL}/predictors/swift.onnx"
-HSPE_OFFLINE_URL = "https://huggingface.co/IAHispano/HSPE/resolve/main/v2.0.0/hspe_offline.onnx"
-HSPE_OFFLINE_SHA256 = "c410a98ca3c3033c20bd26c0123ffdba8fd5822110b30a48f257aad4f4de357a"
-HSPE_FAST_URL = "https://huggingface.co/IAHispano/HSPE/resolve/main/v2.0.0/hspe_fast.onnx"
-HSPE_FAST_SHA256 = "690cbbdd7637d8b26ae25842798fde17656f6ab28206709370decc91c3161632"
+HSPE_OFFLINE_URL = "https://huggingface.co/IAHispano/HSPE/resolve/main/v2.1.0/hspe_offline.onnx"
+HSPE_OFFLINE_SHA256 = "73831bdde2f94ab31297d86fa36d8a76e4b8deb08d14509f46900338cf7695fd"
+HSPE_FAST_URL = "https://huggingface.co/IAHispano/HSPE/resolve/main/v2.1.0/hspe_fast.onnx"
+HSPE_FAST_SHA256 = "fcb28b09dc165072ca3610918f9cdc93bca7c72a6460aec3a5b652acd21fec35"
 
 
 def get_cache_dir(cache_dir: Optional[str] = None) -> Path:
@@ -208,10 +208,10 @@ def download_hspe(
     """Download and verify the HSPE ONNX predictor (``variant="offline"`` or ``"fast"``)."""
     key = variant.strip().lower().replace("-", "_")
     if key in ("fast", "hspe_fast", "realtime"):
-        dest = get_cache_dir(cache_dir) / "predictors" / "hspe_fast_v2.0.0.onnx"
+        dest = get_cache_dir(cache_dir) / "predictors" / "hspe_fast_v2.1.0.onnx"
         return str(download_file(HSPE_FAST_URL, dest, sha256=HSPE_FAST_SHA256, force=force))
     if key in ("offline", "hspe", "hspe_offline"):
-        dest = get_cache_dir(cache_dir) / "predictors" / "hspe_offline_v2.0.0.onnx"
+        dest = get_cache_dir(cache_dir) / "predictors" / "hspe_offline_v2.1.0.onnx"
         return str(download_file(HSPE_OFFLINE_URL, dest, sha256=HSPE_OFFLINE_SHA256, force=force))
     raise ValueError(f"Unknown HSPE variant '{variant}'. Choose 'offline' or 'fast'.")
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hsvc"
-version = "5.2.5"
+version = "5.2.6"
 description = "HSVC — Unified 48 kHz Harmonic-Spectral Voice Suite (Voice-to-Voice, One-Shot Real-Time, and Multilingual HSVC-TTS)"
 readme = "README.md"
 license = "MIT"
@@ -62,7 +62,7 @@ swiftf0 = [
     "onnxruntime>=1.17.0",
 ]
 hspe = [
-    "hspe>=2.0.1",
+    "hspe>=2.1.0",
 ]
 ui = [
     "gradio>=4.44.0",

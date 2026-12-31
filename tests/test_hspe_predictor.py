@@ -64,8 +64,10 @@ def test_hspe_predictor_crossfaded_rolling_windows():
     """Long audio (>250 frames) uses crossfaded rolling windows without GRU drift."""
     pred = HSPEPredictor.__new__(HSPEPredictor)
     pred._pkg_detector = None
+    pred._windowed_offline = False
     pred.causal = False
     pred._fast_left_frames = 151
+    pred._bounded = pred._local_rms = False
     pred._stateful = False
 
     calls = []
@@ -85,3 +87,30 @@ def test_hspe_predictor_crossfaded_rolling_windows():
     assert conf.shape == (600,)
     assert np.allclose(f0, 440.0, atol=1e-3)
     assert np.allclose(conf, 0.9, atol=1e-4)
+
+
+def test_fast_long_file_carries_only_committed_states():
+    pred = HSPEPredictor.__new__(HSPEPredictor)
+    pred._pkg_detector = None
+    pred._windowed_offline = False
+    pred.causal = pred._bounded = pred._stateful = True
+    pred._fast_left_frames = 151
+    starts = []
+
+    def run(audio, fmin, fmax, history, save_state):
+        start = int(audio[0])
+        starts.append(start)
+        if start:
+            np.testing.assert_array_equal(history[0, :, 0], np.arange(start, start + 151))
+        else:
+            assert history is None
+        frames = audio[::160]
+        states = frames[None, :, None] if save_state else None
+        return np.full_like(frames, 220), np.full_like(frames, 0.9), states
+
+    pred._run_window = run
+    wav = np.repeat(np.arange(6001, dtype=np.float32), 160)
+    pitch, conf = pred.infer_100hz(wav, 6001)
+    assert starts == [0, 2849, 5849]
+    np.testing.assert_allclose(pitch, 220)
+    np.testing.assert_allclose(conf, 0.9)
