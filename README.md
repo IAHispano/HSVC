@@ -502,10 +502,10 @@ Report suspected misuse to [blaise@applio.org](mailto:blaise@applio.org).
 If you use HSVC in your research, please cite the paper:
 
 ```bibtex
-@article{aznar2026hsvc,
+@article{aznar2027hsvc,
   title={{HSVC}: Harmonic--Spectral Voice Conversion},
   author={Aznar, Pascal},
-  year={2026},
+  year={2027},
   journal={Preprint},
   url={https://github.com/IAHispano/HSVC}
 }
